@@ -1,0 +1,211 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.specification;
+
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.OptionalDouble;
+
+/**
+ * The cable car specification of one scenario, as read from {@code cablecar.xml}. The records only hold data and
+ * keep the order of the file. Semantic checks belong to the validator.
+ *
+ * @param geoAnchor geographic position of the coordinate origin, or {@code null} if the file gives none
+ */
+public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTypes, List<ProfileSpec> profiles,
+		List<SharingRule> sharingRules, List<Station> stations, List<Line> lines) {
+
+	/** Key of the specification as a scenario element. */
+	public static final String ELEMENT_NAME = "cablecarSpecification";
+
+	public CablecarSpecification {
+		cabinTypes = List.copyOf(cabinTypes);
+		profiles = List.copyOf(profiles);
+		sharingRules = List.copyOf(sharingRules);
+		stations = List.copyOf(stations);
+		lines = List.copyOf(lines);
+	}
+
+	public Station station(String id) {
+		return stations.stream().filter(s -> s.id().equals(id)).findFirst()
+				.orElseThrow(() -> new NoSuchElementException("unknown station '" + id + "'"));
+	}
+
+	public ProfileSpec profile(String id) {
+		return profiles.stream().filter(p -> p.id().equals(id)).findFirst()
+				.orElseThrow(() -> new NoSuchElementException("unknown profile '" + id + "'"));
+	}
+
+	public SharingRule sharingRule(String id) {
+		return sharingRules.stream().filter(r -> r.id().equals(id)).findFirst()
+				.orElseThrow(() -> new NoSuchElementException("unknown sharing rule '" + id + "'"));
+	}
+
+	public CabinType cabinType(String id) {
+		return cabinTypes.stream().filter(c -> c.id().equals(id)).findFirst()
+				.orElseThrow(() -> new NoSuchElementException("unknown cabin type '" + id + "'"));
+	}
+
+	public record GeoAnchor(double lon, double lat) {
+	}
+
+	public record CabinType(String id, int capacity) {
+	}
+
+	/** Sharing rule of design section 5.7. */
+	public record SharingRule(String id, int partySize, int aloneUpToQueue, int fullFromQueue) {
+	}
+
+	public record Station(String id, String name, double x, double y, OptionalDouble z) {
+	}
+
+	public record Line(String id, String cabinTypeId, List<Section> sections, List<Route> routes) {
+		public Line {
+			sections = List.copyOf(sections);
+			routes = List.copyOf(routes);
+		}
+	}
+
+	public record Section(String id, String fromStation, String toStation, double travelTimeSeconds,
+			OptionalDouble distanceMeters, Optional<Geometry> geometry) {
+	}
+
+	public record Geometry(List<Vertex> vertices) {
+		public Geometry {
+			vertices = List.copyOf(vertices);
+		}
+	}
+
+	public sealed interface Vertex permits StationVertex, PointVertex {
+	}
+
+	public record StationVertex(String stationId) implements Vertex {
+	}
+
+	public record PointVertex(double x, double y, OptionalDouble z, OptionalDouble supportHeight) implements Vertex {
+	}
+
+	public record Route(String id, double firstDeparture, double lastDeparture, double headwaySeconds,
+			List<RouteStop> stops) {
+		public Route {
+			stops = List.copyOf(stops);
+		}
+	}
+
+	/**
+	 * A stop of a route. All offsets are seconds relative to the cabin's arrival at the station.
+	 *
+	 * @param waitingAreaSquareMeters area of this station and direction (design section 7.3)
+	 */
+	public record RouteStop(String stationId, double alightingClose, OptionalDouble boardingOpen,
+			OptionalDouble boardingClose, OptionalDouble ropeCoupling, Optional<String> alightingProfile,
+			Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters) {
+	}
+
+	public sealed interface ProfileSpec permits Constant, Triangular, Gamma, LogNormal, Empirical {
+		String id();
+
+		double supportMin();
+
+		double supportMax();
+
+		/** Whether the support is finite, truncation applied. */
+		default boolean bounded() {
+			return !Double.isInfinite(supportMax()) && !Double.isInfinite(supportMin());
+		}
+	}
+
+	public record Constant(String id, double value) implements ProfileSpec {
+		@Override
+		public double supportMin() {
+			return value;
+		}
+
+		@Override
+		public double supportMax() {
+			return value;
+		}
+	}
+
+	public record Triangular(String id, double min, double mode, double max, Optional<Truncation> truncation)
+			implements ProfileSpec {
+		@Override
+		public double supportMin() {
+			return truncation.map(t -> Math.max(min, t.min())).orElse(min);
+		}
+
+		@Override
+		public double supportMax() {
+			return truncation.map(t -> Math.min(max, t.max())).orElse(max);
+		}
+	}
+
+	public record Gamma(String id, double shape, double scale, Optional<Truncation> truncation)
+			implements ProfileSpec {
+		@Override
+		public double supportMin() {
+			return truncation.map(t -> Math.max(0.0, t.min())).orElse(0.0);
+		}
+
+		@Override
+		public double supportMax() {
+			return truncation.map(Truncation::max).orElse(Double.POSITIVE_INFINITY);
+		}
+	}
+
+	public record LogNormal(String id, double mu, double sigma, Optional<Truncation> truncation)
+			implements ProfileSpec {
+		@Override
+		public double supportMin() {
+			return truncation.map(t -> Math.max(0.0, t.min())).orElse(0.0);
+		}
+
+		@Override
+		public double supportMax() {
+			return truncation.map(Truncation::max).orElse(Double.POSITIVE_INFINITY);
+		}
+	}
+
+	public record Empirical(String id, List<CdfPoint> points, Optional<Truncation> truncation)
+			implements ProfileSpec {
+		public Empirical {
+			points = List.copyOf(points);
+		}
+
+		@Override
+		public double supportMin() {
+			double first = points.get(0).value();
+			return truncation.map(t -> Math.max(first, t.min())).orElse(first);
+		}
+
+		@Override
+		public double supportMax() {
+			double last = points.get(points.size() - 1).value();
+			return truncation.map(t -> Math.min(last, t.max())).orElse(last);
+		}
+	}
+
+	public record Truncation(double min, double max) {
+	}
+
+	public record CdfPoint(double value, double cumulativeProbability) {
+	}
+}

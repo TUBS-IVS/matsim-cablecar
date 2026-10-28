@@ -1,0 +1,220 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.io;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Empirical;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
+import org.matsim.testcases.MatsimTestUtils;
+
+class CablecarXmlTest {
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private static URL resource(String name) {
+		return CablecarXmlTest.class.getResource("/cablecar/" + name);
+	}
+
+	private static URL fileUrl(String path) {
+		try {
+			return new File(path).toURI().toURL();
+		} catch (MalformedURLException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** Writes a variant of the grid file, with one literal text replaced, and returns its URL. */
+	private URL variant(String name, String from, String to) throws IOException {
+		String text;
+		try (var in = resource("grid-cablecar.xml").openStream()) {
+			text = new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+		}
+		assertThat(text).contains(from);
+		File file = new File(utils.getOutputDirectory() + name);
+		Files.writeString(file.toPath(), text.replace(from, to), StandardCharsets.UTF_8);
+		return file.toURI().toURL();
+	}
+
+	@Test
+	void roundTripGivesEqualSpecification() {
+		CablecarSpecification first = CablecarReader.read(resource("grid-cablecar.xml"));
+		CablecarWriter.write(first, utils.getOutputDirectory() + "roundtrip.xml");
+		assertThat(CablecarReader.read(fileUrl(utils.getOutputDirectory() + "roundtrip.xml"))).isEqualTo(first);
+	}
+
+	@Test
+	void gridFileHasExpectedContent() {
+		CablecarSpecification spec = CablecarReader.read(resource("grid-cablecar.xml"));
+		assertThat(spec.stations()).extracting(Station::id).containsExactly("A", "B", "C");
+		Line line = spec.lines().get(0);
+		assertThat(line.sections()).extracting(Section::id).containsExactly("AB", "BC");
+		assertThat(line.sections().get(1).geometry()).isEmpty();
+		assertThat(line.routes().get(0).stops().get(1).boardingClose()).hasValue(20.0);
+		assertThat(spec.profile("board").supportMax()).isEqualTo(2.0);
+		assertThat(line.routes().get(0).stops().get(0).waitingAreaSquareMeters()).hasValue(60.0); // route AC at A
+		assertThat(line.routes().get(1).stops().get(0).waitingAreaSquareMeters()).hasValue(40.0); // route CA at C
+		assertThat(line.routes().get(0).stops().get(1).waitingAreaSquareMeters()).isEmpty();
+		assertThat(spec.sharingRule("leisure")).isEqualTo(new SharingRule("leisure", 2, 5, 20));
+		assertThat(line.routes()).flatExtracting(Route::stops)
+				.allSatisfy(s -> assertThat(s.sharingRule()).isEmpty());
+	}
+
+	@Test
+	void defaultsApply() {
+		CablecarSpecification spec = CablecarReader.read(resource("grid-cablecar.xml"));
+		Route ac = spec.lines().get(0).routes().get(0);
+		assertThat(ac.stops().get(0).alightingClose()).isZero();
+		assertThat(ac.firstDeparture()).isEqualTo(6 * 3600.0);
+		assertThat(ac.stops().get(2).ropeCoupling()).isEmpty();
+	}
+
+	@Test
+	void ropeCouplingDefaultsToBoardingClose() throws IOException {
+		URL url = variant("rope.xml", " ropeCoupling=\"16\"", "");
+		Route ac = CablecarReader.read(url).lines().get(0).routes().get(0);
+		assertThat(ac.stops().get(0).ropeCoupling()).hasValue(12.0);
+	}
+
+	@Test
+	void nameDefaultsToId() throws IOException {
+		URL url = variant("name.xml", " name=\"Valley\"", "");
+		assertThat(CablecarReader.read(url).station("A").name()).isEqualTo("A");
+	}
+
+	@Test
+	void unknownStationFails() {
+		assertThatThrownBy(() -> CablecarReader.read(resource("invalid-unknown-station.xml")))
+				.isInstanceOf(CablecarFormatException.class).hasMessageContaining("unknown station 'X'")
+				.hasMessageContaining("route 'AC'");
+	}
+
+	@Test
+	void stopsWithoutJoiningSectionFail() {
+		assertThatThrownBy(() -> CablecarReader.read(resource("invalid-section-order.xml")))
+				.isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("no section of line 'L1' joins 'A' and 'C'");
+	}
+
+	@Test
+	void geometryMustRunBetweenItsStations() {
+		assertThatThrownBy(() -> CablecarReader.read(resource("invalid-geometry-endpoint.xml")))
+				.isInstanceOf(CablecarFormatException.class).hasMessageContaining("section 'AB'")
+				.hasMessageContaining("must start at station 'A'");
+	}
+
+	@Test
+	void unknownAttributeFails() throws IOException {
+		URL url = variant("attr.xml", "<station id=\"C\"", "<station foo=\"1\" id=\"C\"");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("unknown attribute 'foo'").hasMessageContaining("station 'C'");
+	}
+
+	@Test
+	void unknownElementFails() throws IOException {
+		URL url = variant("element.xml", "<geoAnchor", "<bogus/><geoAnchor");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("unknown element 'bogus'");
+	}
+
+	@Test
+	void missingAttributeFails() throws IOException {
+		URL url = variant("missing.xml", " capacity=\"10\"", "");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("missing attribute 'capacity'").hasMessageContaining("cabinType 'cabin10'");
+	}
+
+	@Test
+	void duplicateIdFails() throws IOException {
+		URL url = variant("duplicate.xml", "<station id=\"C\"", "<station id=\"B\"");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("duplicate station id 'B'");
+	}
+
+	@Test
+	void nonIntegerSharingRuleFails() throws IOException {
+		URL url = variant("sharing.xml", "partySize=\"2\"", "partySize=\"2.5\"");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("sharingRule 'leisure'").hasMessageContaining("'partySize'")
+				.hasMessageContaining("not an integer");
+	}
+
+	@Test
+	void elementsOutOfOrderFail() throws IOException {
+		URL url = variant("order.xml", "<station id=\"A\"", "<line id=\"L0\" cabinType=\"cabin10\"/><station id=\"A\"");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("element 'station' must come before 'line'");
+	}
+
+	@Test
+	void routeVisitingStationTwiceFails() throws IOException {
+		URL url = variant("twice.xml",
+				"<stop station=\"C\" alightingClose=\"12\" alightingProfile=\"alight\"/>\n\t\t</route>\n\t\t<route id=\"CA\"",
+				"<stop station=\"B\" alightingClose=\"12\"/>\n\t\t</route>\n\t\t<route id=\"CA\"");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("route 'AC'").hasMessageContaining("station 'B' twice");
+	}
+
+	@Test
+	void supportOnStationVertexFails() throws IOException {
+		URL url = variant("support.xml", "<vertex station=\"A\"/>",
+				"<vertex station=\"A\"><support height=\"3\"/></vertex>");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("support").hasMessageContaining("station vertex");
+	}
+
+	@Test
+	void profilesOfEveryTypeRoundTrip() throws IOException {
+		URL url = variant("profiles.xml", "<sharingRule id=\"leisure\"",
+				"<serviceTimeProfile id=\"c\" type=\"constant\" value=\"1.5\"/>\n"
+						+ "\t<serviceTimeProfile id=\"g\" type=\"gamma\" shape=\"2.0\" scale=\"0.5\" truncMin=\"0.3\" truncMax=\"4.0\"/>\n"
+						+ "\t<serviceTimeProfile id=\"l\" type=\"lognormal\" mu=\"0.1\" sigma=\"0.4\"/>\n"
+						+ "\t<serviceTimeProfile id=\"e\" type=\"empirical\" truncMin=\"0.6\" truncMax=\"2.5\">\n"
+						+ "\t\t<point value=\"0.5\" cumulativeProbability=\"0\"/>\n"
+						+ "\t\t<point value=\"1.0\" cumulativeProbability=\"0.4\"/>\n"
+						+ "\t\t<point value=\"3.0\" cumulativeProbability=\"1\"/>\n"
+						+ "\t</serviceTimeProfile>\n"
+						+ "\t<sharingRule id=\"leisure\"");
+		CablecarSpecification first = CablecarReader.read(url);
+		assertThat(first.profiles()).hasSize(6);
+		assertThat(first.profile("g").supportMin()).isEqualTo(0.3);
+		assertThat(first.profile("l").bounded()).isFalse();
+		assertThat(first.profile("e")).isInstanceOf(Empirical.class);
+		assertThat(first.profile("e").supportMax()).isEqualTo(2.5);
+		CablecarWriter.write(first, utils.getOutputDirectory() + "profiles-out.xml");
+		assertThat(CablecarReader.read(fileUrl(utils.getOutputDirectory() + "profiles-out.xml"))).isEqualTo(first);
+	}
+}
