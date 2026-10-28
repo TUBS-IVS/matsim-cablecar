@@ -29,6 +29,7 @@ import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator;
 import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
 import org.matsim.contrib.cablecar.evaluation.CablecarReportWriter;
 import org.matsim.contrib.cablecar.evaluation.CablecarReportWriter.PassengerFile;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -41,7 +42,7 @@ import org.matsim.core.controler.listener.IterationStartsListener;
 import org.matsim.core.controler.listener.StartupListener;
 
 /**
- * Starts the events analysis in every iteration and, in the iterations that write outputs, evaluates its measures and
+ * Writes the geometry once at startup if {@code writeGeometry} is on. Starts the events analysis in every iteration and, in the iterations that write outputs, evaluates its measures and
  * writes the three analysis files (§7.5). An iteration writes if {@code writeAnalysisInterval > 0} and it is the
  * first, the last or a multiple of the interval. The analysis runs in every iteration; it only observes.
  */
@@ -65,7 +66,10 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 
 	@Override
 	public void notifyStartup(StartupEvent event) {
-		// nothing yet; the run-level outputs hook in here
+		if (ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).isWriteGeometry()) {
+			CablecarGeometryExporter.write(spec, CablecarGeometryExporter.toWgs84(config, spec),
+					io.getOutputFilename(CablecarGeometryExporter.FILE));
+		}
 	}
 
 	@Override

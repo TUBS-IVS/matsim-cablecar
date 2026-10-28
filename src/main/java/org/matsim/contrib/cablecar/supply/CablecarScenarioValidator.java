@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
@@ -51,7 +53,27 @@ public final class CablecarScenarioValidator {
 	public static List<ValidationProblem> validate(Config config, CablecarSpecification spec) {
 		List<ValidationProblem> problems = new ArrayList<>(validateConfig(config));
 		problems.addAll(validateSpecification(spec));
+		checkGeoTransform(config, spec, problems);
 		return problems;
+	}
+
+	/** The outputs need a way to WGS84: a geoAnchor, or a CRS that the TransformationFactory knows. */
+	private static void checkGeoTransform(Config config, CablecarSpecification spec, List<ValidationProblem> problems) {
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		boolean writesOutputs = !(group instanceof CablecarConfigGroup cablecar)
+				|| cablecar.isWriteGeometry() || cablecar.getWriteAnalysisInterval() > 0;
+		if (!writesOutputs || spec.geoAnchor() != null) {
+			return;
+		}
+		String crs = config.global().getCoordinateSystem();
+		try {
+			CablecarGeometryExporter.toWgs84(config, spec);
+		} catch (RuntimeException e) {
+			problems.add(new ValidationProblem(Code.GEO_TRANSFORM, "config global",
+					"the coordinate system '" + crs + "' cannot be transformed to WGS84 and cablecar.xml has no geoAnchor; add a "
+							+ "geoAnchor to cablecar.xml, or switch the outputs off (cablecar.writeGeometry=false and "
+							+ "cablecar.writeAnalysisInterval=0)"));
+		}
 	}
 
 	/** Throws a {@link CablecarValidationException} if the list is not empty. */

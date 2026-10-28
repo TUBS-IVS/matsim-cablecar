@@ -86,6 +86,7 @@ The existing groups stay in charge, and the cable car module never changes them 
 | `qsim.numberOfThreads` = 1 | `THREADS` |
 | `qsim.flowCapFactor` and `qsim.storageCapFactor` = 1 | `SAMPLE_SIZE` |
 | `transit.useTransit` and `transit.usingTransitInMobsim` true | `TRANSIT_OFF` |
+| a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that `TransformationFactory` can transform to WGS84 (a fictional CRS such as `Atlantis` cannot), while `writeGeometry` is on or `writeAnalysisInterval > 0` | `GEO_TRANSFORM` |
 
 ## The `cablecar.xml` format
 
@@ -104,6 +105,20 @@ The reader checks the structure (elements, attributes, references, order). The v
 | `NON_POSITIVE_DURATION` | The smallest possible duration of a profile is <= 0. |
 | `SHARING_RULE` | `partySize < 1`, `aloneUpToQueue < 0` or `fullFromQueue <= aloneUpToQueue`; a stop references a rule with a `partySize` above the line's capacity; or a stop that does not board references a rule. |
 | `WAITING_AREA` | `waitingAreaSquareMeters <= 0`, or a stop that does not board gives an area. |
+
+## Geometry
+
+Geometry is for display only and never changes operations: the same specification with and without `<geometry>` gives identical events, routes and scores (T19). With `writeGeometry` on, the run writes `cablecar_geometry.geojson` to the output directory at startup, a GeoJSON `FeatureCollection` in WGS84 with three layers:
+
+| Layer | Geometry | Properties |
+|---|---|---|
+| `station` | `Point` | `id`, `name` |
+| `alignment` | one `LineString` per section | `line`, `section`, `from`, `to`, `schematic`, `distanceMeters` (the operational distance), `geometricLength` (the 2-D arc length of the drawn line) |
+| `tower` | `Point`, deduplicated by coordinate across all sections and lines | `section`, `heightAboveGround` |
+
+A section without `<geometry>` is a straight line between its stations and has `schematic=true`; no towers are invented. A section may be run in reverse by the opposite route (`CablecarGeometry.of(spec, section, true)`). Heights are never invented: a coordinate of an alignment carries z only if every vertex of the section, the stations included, has one; a tower carries z if its vertex has one. Missing heights stay missing.
+
+The coordinates are transformed with the `geoAnchor` of `cablecar.xml` if there is one, otherwise with `TransformationFactory` from `global.coordinateSystem`. The anchor is the longitude and latitude of the coordinate origin, and the display transform is equirectangular with R = 6 371 000 m: `lat = lat0 + y / R` and `lon = lon0 + x / (R cos lat0)`, in degrees. Use it for fictional CRSs such as `Atlantis`. If neither works and the geometry or analysis files are written, the validator reports `GEO_TRANSFORM`; fix it by adding a `geoAnchor` or by switching the outputs off (`writeGeometry=false`, `writeAnalysisInterval=0`).
 
 ## Service time draws
 

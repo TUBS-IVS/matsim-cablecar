@@ -172,6 +172,28 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
+	void geoTransformIsReportedForAnUnknownCrsWithoutAnchorAndWhileOutputsAreOn() throws Exception {
+		init();
+		CablecarSpecification noAnchor = new CablecarSpecification(null, spec.cabinTypes(), spec.profiles(),
+				spec.sharingRules(), spec.stations(), spec.lines());
+		config.global().setCoordinateSystem("Atlantis");
+
+		List<ValidationProblem> problems = CablecarScenarioValidator.validate(config, noAnchor);
+		assertThat(problems).extracting(ValidationProblem::code).containsExactly(Code.GEO_TRANSFORM);
+		assertThat(problems.get(0).message()).contains("geoAnchor").contains("switch the outputs off");
+
+		// an anchor, a known CRS, or both outputs off make it fine
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+		config.global().setCoordinateSystem("EPSG:25832");
+		assertThat(CablecarScenarioValidator.validate(config, noAnchor)).isEmpty();
+		config.global().setCoordinateSystem("Atlantis");
+		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		group.setWriteGeometry(false);
+		group.setWriteAnalysisInterval(0);
+		assertThat(CablecarScenarioValidator.validate(config, noAnchor)).isEmpty();
+	}
+
+	@Test
 	void validGridHasNoProblems() throws Exception {
 		init();
 		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
