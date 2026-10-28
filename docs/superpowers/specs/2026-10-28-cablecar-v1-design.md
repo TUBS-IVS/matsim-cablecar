@@ -1,7 +1,7 @@
 # MATSim Cablecar v1: Design
 
 **Date:** 2026-10-28
-**Status:** approved (2026-10-28)
+**Status:** approved (2026-10-28), amended after the plan review on the same day (§14)
 **Repository:** TUBS-IVS/matsim-cablecar
 **Supersedes:** the external planning package `matsim_cablecar_architekturpaket_v14` (revisions V5–V14, 2026-10-20). That package stays outside the repository. This document is the only binding design.
 
@@ -28,12 +28,12 @@ The extension is tested first on a small grid scenario and then applied to the S
 
 ### 2.1 Goals (v1)
 
-1. **Input:** cable car lines are described in a separate file `cablecar.xml` with stations, sections, headway, cabin type, station service windows, service time profiles and optional geometry. **(decided)**
+1. **Input:** cable car lines are described in a separate file `cablecar.xml` with stations, sections, headway, cabin type, station service windows, service time profiles, and optionally sharing rules, waiting areas per direction and geometry. **(decided)**
 2. **Supply:** a generator turns this file into standard MATSim public transport data before the controller starts: network links, stop facilities, a transit line with one route per direction, departures, a vehicle type and one vehicle per departure. **(decided)**
 3. **Operation:** cabins run exactly on schedule on the SBB deterministic transit engine, with only the mode `cablecar` deterministic. All other public transport keeps running as before. **(proposed)**
-4. **Station service:** fixed alighting and boarding windows per cabin visit, finite capacity, a FIFO queue, alighting before boarding, and per-person service times (constant or drawn from a distribution) that are reproducible from the MATSim seed. **(decided:** stochastic service times; the detailed rules in §5 are **proposed)**
+4. **Station service:** fixed alighting and boarding windows per cabin visit, finite capacity, a FIFO queue, alighting before boarding, and per-person service times (constant or drawn from a distribution) that are reproducible from the MATSim seed. An optional sharing rule lets cabins leave with free seats while the queue is short (§5.7). **(decided:** stochastic service times; the sharing rule, off by default; the detailed rules in §5 are **proposed)**
 5. **Routing:** SwissRailRaptor on the standard controller path, plus capacity learning (`useCapacityConstraints`) in the learning profile of the examples. Capacity learning stays off by default until a MATSim build with the fix of §6 is used. **(decided)**
-6. **Evaluation:** waiting times and queue lengths per station from the event stream during the run, classified with Flesser's waiting-time LOS and area requirement. **(decided)**
+6. **Evaluation:** waiting times and queue lengths per station from the event stream during the run, classified with Flesser's waiting-time LOS and area requirement, plus the paper's throughput measures. **(decided)**
 7. **Visualization:** alignment with vertices, towers and heights; GeoJSON export; cabin trajectories for animation. **(decided)**
 8. **Scenarios:** a small grid test scenario first; Sioux Falls as the first larger application once the grid works. **(decided)**
 
@@ -45,6 +45,7 @@ The extension is tested first on a small grid scenario and then applied to the S
 - XSD schema with security validation, versioned stable hashing with golden vectors, a result snapshot store with publish/acknowledge, JMH microbenchmarks and the B00–B06 load protocol. **(decided)**
 - Physical rope circulation, line-wide stops, speed changes, evacuation, wind, energy.
 - DSim and multi-threaded QSim. Unsupported setups fail before the run.
+- Explicit parties of travelers who ride together. The sharing rule of §5.7 represents them statistically (Appendix C). **(proposed)**
 
 ### 2.3 Anti-goals
 
@@ -139,7 +140,7 @@ Example (V14 case S3): durations 1.0, 1.4, 1.7, 1.5, 1.6 and 1.8 s in an 8 s win
 Several cabins of the same station and direction may board at the same time, so their boarding windows may overlap. In real detachable gondola stations several cabins are often in the boarding zone at once. A limit of one window per queue would underestimate capacity: with a 12 s headway it allows at most 12 s of boarding per cabin.
 
 - **Station-wide in-service marker.** A shared state per stop facility holds the persons whose boarding has started. Such a person stays in MATSim's waiting list until the callback completes, so without the marker a second cabin could pick the same person. The marker also covers windows that touch, for example a 12 s window at a 12 s headway. There, cabin n completes its last services at its closing call in the same second in which cabin n+1 opens, and SBB orders same-second calls of different vehicles by driver id. This is a marker on the existing waiting list, not a second queue.
-- **Assignment rule (proposed).** Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in queue order (the head). The head goes to the boarding cabin that closes first among those that can serve it by their close, given each cabin's channel free time and a free seat. A cabin starts the head only if it is that cabin. Otherwise it leaves the head for the other cabin and starts nobody else in this call. The carry-over clock of §5.4 ensures that waiting for the next call costs no simulated time.
+- **Assignment rule (proposed).** Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in queue order (the head). The head goes to the boarding cabin that closes first among those that can serve it by their close, given each cabin's channel free time, a free seat and the fill limit of §5.7. A cabin starts the head only if it is that cabin. Otherwise it leaves the head for the other cabin and starts nobody else in this call. The carry-over clock of §5.4 ensures that waiting for the next call costs no simulated time.
 - **No overtaking.** If the head fits in no boarding cabin, nobody behind starts, and cabins whose window closes leave with free seats. This is the rule of §5.3, applied across the station.
 - With only one cabin boarding at a time, the rules reduce to §5.3.
 
@@ -153,6 +154,22 @@ The author's answer to Z2 (Appendix A) may refine the assignment rule.
 - Random numbers come from a Commons RNG source seeded by a stable key: global seed, person id, leg index, station and process. The same seed gives the same draws regardless of event order; another seed gives an independent replication. The concrete key function is the builder's choice, but it must be documented and covered by a reproducibility test.
 
 All numbers in the examples are synthetic placeholders. No empirical boarding data is available yet (Appendix A, Z1).
+
+### 5.7 Sharing rule (decided: part of v1, off by default; the details are proposed)
+
+While the queue is short, people often keep a cabin to their own party, and the next party waits for the next cabin. As the queue grows they accept strangers, and at peak times staff fill the cabins. MATSim agents travel alone, so v1 represents parties statistically, by a fill limit per cabin visit.
+
+- **Rule.** `cablecar.xml` may define sharing rules with three integers: `partySize` p, `aloneUpToQueue` qa and `fullFromQueue` qf, with 1 ≤ p ≤ capacity and 0 ≤ qa < qf. A route stop that boards may reference one rule. Without a rule the fill limit is the capacity, and boarding works exactly as in §5.3–§5.5.
+- **Queue pressure.** For cabin c deciding at virtual time t, q is the number of people who started boarding c during this visit plus the number of people waiting at the stop facility who were first seen at or before t and are not in service, the head included. Counting the people who already boarded c keeps the limit from falling while the cabin fills: q is the demand present for this cabin. Through passengers do not count.
+- **Fill limit.** L(q) = p for q ≤ qa, the capacity for q ≥ qf, and p + ⌊(capacity − p)·(q − qa)/(qf − qa)⌋ in between.
+- **Decision.** The head may start boarding c only if c's occupancy is below L(q). Occupancy counts everyone on board, through passengers included, plus a boarding in progress. Otherwise the head declines c for now, and by the no-overtaking rule nobody behind boards c either.
+- **Re-evaluation and causality.** The rule is checked again at every call while the window is open. If later arrivals raise the limit, boarding resumes in the same cabin, but the head's virtual start is no earlier than the time those arrivals were first seen.
+- **Parallel boarding.** A cabin at its limit cannot serve the head (§5.5), so the head goes to another boarding cabin that can, if there is one.
+- **Close reason.** A cabin that leaves with free seats because its head declined it closes with `SHARING_LIMIT` (§7.4). The head keeps its service time draw for the next cabin.
+- **Validation.** The validator rejects p < 1, p above the capacity of a line that uses the rule, qa < 0, qf ≤ qa, and a rule on a stop that does not board.
+- **Cost.** Only stops with a rule read the full waiting list of their facility. Without a rule nothing is computed and nothing changes.
+
+Example with 6 seats and p = 2, qa = 4, qf = 8: with three people waiting the cabin takes two and the third rides in the next cabin; with six waiting four board; with nine waiting the cabin fills up. All values are placeholders until observations are available (Appendix A, Z3).
 
 ## 6. Routing
 
@@ -168,7 +185,7 @@ All numbers in the examples are synthetic placeholders. No empirical boarding da
 
 At a 12 s headway most cabins leave without boarders off-peak, so the effect dominates the learning results rather than biasing them. No clean local workaround exists: `buildCache` is private and the data classes are package-private.
 
-T0 confirmed this on 2026-10-28 on 2026.0 and on 2027.0-2026w44. Arrivals at 06:59, 07:03 and 07:23 were routed to 07:20, 07:20 and no route, instead of 07:00, 07:10 and 07:30. A three-line fix that normalizes each stop in `buildCache` makes the reproduction pass, and all 102 tests in `ch.sbb.matsim.routing.pt.raptor` stay green. The defect is reported upstream as matsim-org/matsim-libs#5236, with the test and the proposed fix; there is no pull request yet.
+T0 confirmed this on 2026-10-28 on 2026.0 and on 2027.0-2026w44. Arrivals at 06:59, 07:03 and 07:23 were routed to 07:20, 07:20 and no route, instead of 07:00, 07:10 and 07:30. A three-line fix that normalizes each stop in `buildCache` makes the reproduction pass, and all 102 tests in `ch.sbb.matsim.routing.pt.raptor` stay green. The defect is reported upstream as matsim-org/matsim-libs#5236, with the test and the proposed fix. The owner decided on 2026-10-28 not to open a pull request for now.
 
 **Decision (decided):** v1 builds on 2026.0 with capacity learning off by default. The learning profile and T13 run in a second CI job against the first MATSim weekly build that contains the fix. The switch is cheap because this code depends only on core interfaces that are the same in 2026.0 and main.
 
@@ -180,7 +197,8 @@ A fresh analysis runs per iteration and reads the live event stream. It only obs
 
 - **Waiting time per person:** service start minus queue entry. Queue entry is the `AgentWaitingForPtEvent` at the station's stop facility; there is one facility per station and direction. Reported additionally: the time until boarding is complete and the time until the cabin departs.
 - **Queue over time:** the number of people waiting (not yet in service) and in service, integrated piecewise-constant, plus the mean and maximum per minute.
-- **Counts:** boardings and alightings, cabins that left with free seats while people waited, and the queue remaining at the end (censored, with each person's minimum wait so far).
+- **Counts:** boardings and alightings, cabins that left with free seats while people waited, visits closed by the sharing rule, the mean occupancy at departure, and the queue remaining at the end (censored, with each person's minimum wait so far).
+- **Throughput, in the terms of the paper's Tables 1 and 2:** queue entries per minute (arrival rate λ); the nominal capacity μ = 60 · capacity / headway in persons per minute, which is the paper's μ: capacity per hour and direction divided by 60, with full cabins (Table 2); boardings started per minute (achieved μ) and their peak; ρ = λ/μ per minute; seat utilisation, that is the mean occupancy at departure divided by the capacity. **(proposed)**
 
 ### 7.2 Flesser LOS for waiting time
 
@@ -190,19 +208,25 @@ Classification per Table 3 of the paper, from unrounded seconds:
 |---|---|---|---|---|---|---|
 | Wait [min] | < 5 | 5 – < 10 | 10 – < 15 | 15 – < 20 | 20 – < 30 | ≥ 30 |
 
-The paper states these classes for connections with a trip duration below 60 min. The report shows the LOS distribution of the individual waits and their course per minute in the peak hour. Flesser's `W` is an aggregate queue measure, `(L₀+L)/μ`, so individual waits are a related but different quantity. The report says so.
+The paper states these classes for trips shorter than 60 min. Each wait is therefore tagged with the duration of its trip, from the end of the previous activity to the start of the next one, with `pt interaction` activities ignored. The LOS shares count only waits of trips under 60 min. Waits of longer trips and of trips still open at the end are counted separately. **(proposed)**
+
+- **Peak hour:** per stop facility, the 60-minute window with the most queue entries; ties go to the earliest. The report gives the LOS shares for the whole day and for the peak hour, the queue at the end of the peak hour and the minutes until it first empties. **(proposed)**
+- **Course per minute:** by queue-entry minute, the mean and maximum wait, the LOS counts and the number of waits of 20 min or more. The paper takes LOS D, a maximum wait of 20 min, as its benchmark (p. 5). This is the agent-based counterpart of the W curves in the paper's Figures 3 and 4.
+
+Flesser's `W` is an aggregate queue measure, `(L₀+L)/μ`, so individual waits are a related but different quantity. The report says so.
 
 ### 7.3 Waiting area
 
-- **Required area:** 0.30 m²/person × maximum number of waiting persons. This is the LOS D lower bound from TCQSM, as used in the paper.
-- If `waitingAreaSquareMeters` is given for a station, the report also shows the area per waiting person at the peak and its class: A ≥ 1.20, B 0.90–1.20, C 0.70–0.90, D 0.30–0.70, E 0.20–0.30, F < 0.20 m²/person. A value exactly on a bound belongs to the better class. This is an implementation convention; the paper's notation leaves the bounds open (Appendix A, F06).
+- **Required area:** 0.30 m²/person × maximum number of waiting persons. This is the LOS D lower bound from TCQSM, as used in the paper. The maximum is the exact one from events; the paper works with one-minute values, so its maximum can be lower. The report says so.
+- Each station and direction, that is each stop facility, has its own optional waiting area `waitingAreaSquareMeters`, given on the route stop in `cablecar.xml`. Areas of different directions are never added up. **(decided)** The validator rejects an area ≤ 0 and an area on a stop that does not board.
+- If an area is given, the report also shows the area per waiting person at that facility's peak and its class: A ≥ 1.20, B 0.90–1.20, C 0.70–0.90, D 0.30–0.70, E 0.20–0.30, F < 0.20 m²/person. A value exactly on a bound belongs to the better class. This is an implementation convention; the paper's notation leaves the bounds open (Appendix A, F06).
 - There is no combined grade from letters.
 
 ### 7.4 Custom events
 
 - `cablecarPassengerService`, kind `SERVICE_STARTED`: person, vehicle, stop, process, virtual start, virtual end, drawn duration.
-- `cablecarPassengerService`, kind `DURATION_ASSIGNED`: only for a head that did not fit, so that its draw is visible.
-- `cablecarStopVisitClosed`, once per cabin visit: vehicle, stop, boarded, alighted, occupancy at departure, people still waiting, close reason.
+- `cablecarPassengerService`, kind `DURATION_ASSIGNED`: only for a head that did not board the cabin, because it did not fit or declined the cabin under the sharing rule, so that its draw is visible.
+- `cablecarStopVisitClosed`, once per cabin visit: vehicle, stop, boarded, alighted, occupancy at departure, people still waiting, close reason (`FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY` or `TERMINUS`).
 
 Standard boarding and alighting events are not duplicated. All events go through the normal `EventsManager` and into the normal events file. The analysis does not need a separate event reader.
 
@@ -210,9 +234,9 @@ Standard boarding and alighting events are not duplicated. All events go through
 
 Written to the iteration directories through `OutputDirectoryHierarchy`, every `writeAnalysisInterval` iterations:
 
-- `cablecar_stations.csv`: per station and direction, boardings, alightings, waits (mean, median, p95, max), maximum queue, LOS shares, required area, censored count.
-- `cablecar_queue_per_minute.csv`: per station, direction and minute, the mean and maximum number waiting and the mean number in service.
-- `cablecar_passengers.csv.gz`: one row per completed or censored service (detail output).
+- `cablecar_stations.csv`: per station and direction, boardings, alightings, waits (mean, median, p95, max), maximum queue, LOS shares for the day and the peak hour, waits of 20 min or more, waits of long and of open trips, required area, the area per person at the peak and its class where an area is given, nominal and achieved peak μ, seat utilisation, cabins that left with free seats, visits closed by the sharing rule, mean occupancy at departure, the queue at the end of the peak hour and the minutes until it empties, censored count.
+- `cablecar_queue_per_minute.csv`: per station, direction and minute: queue entries (λ), boardings started, ρ, the mean and maximum number waiting, the number waiting at the end of the minute and the mean number in service; and, by queue-entry minute, the mean and maximum wait, the LOS counts and the waits of 20 min or more.
+- `cablecar_passengers.csv.gz`: one row per completed or censored service, with its trip duration (detail output).
 
 Exact columns are the builder's choice and must be documented in the README.
 
@@ -273,19 +297,19 @@ Activation: install `CablecarModule` and `SBBTransitModule` explicitly. The SBB 
 | `CablecarModule` | root | Binds config, specification and service index; installs the analysis listeners and `CablecarQSimModule` as an overriding QSim module. Installs neither SBB nor Raptor. |
 | `CablecarConfigGroup` | `config` | The three parameters of §9 and their consistency checks. |
 | `CablecarReader`, `CablecarWriter` | `io` | Read and write `cablecar.xml` with MATSim's XML parser and writer infrastructure. Structural checks in the reader, no XSD. |
-| `CablecarSpecification` | `specification` | Immutable domain model: stations, service windows, profiles, lines, routes, sections, frequencies, geometry (nested records). |
+| `CablecarSpecification` | `specification` | Immutable domain model: stations, service windows, profiles, sharing rules, waiting areas, lines, routes, sections, frequencies, geometry (nested records). |
 | `CablecarSupplyBuilder` | `supply` | Adds nodes, links (mode `cablecar`, a separate subnetwork), one stop facility per station and direction, the line, routes, departures, vehicle type and vehicles. Implements the offsets of §5.1. Stable ids with prefix `cc_`. Rejects id collisions before changing the scenario. |
-| `CablecarScenarioValidator` | `supply` | All pre-run checks of §5.2, §5.5 and §9. Reports every problem with a code and location. |
+| `CablecarScenarioValidator` | `supply` | All pre-run checks of §5.2, §5.5, §5.7, §7.3 and §9. Reports every problem with a code and location. |
 | `CablecarServiceIndex` | `supply` | Vehicle → service (departure plus a shared route template with relative windows). |
 | `CablecarQSimModule` | `qsim` | Binds the original factory under a qualifier and overrides `TransitStopHandlerFactory`. |
 | `CablecarTransitStopHandlerFactory` | `qsim` | Cable car vehicle → new `CablecarTransitStopHandler`; any other vehicle → delegate. A DSim message variant for a cable car vehicle throws `UnsupportedOperationException`. |
 | `CablecarTransitStopHandler` | `qsim` | Adapter between the SBB call and `CablecarStopService`. Uses the real agent objects and callbacks only. |
-| `CablecarStopService` | `qsim` | State machine of one visit (§5.2–5.5) with the carry-over clock. Testable without QSim through a small port interface. |
-| `CablecarStationState` | `qsim` | One per stop facility, shared by the handlers of all cabins there: the in-service marker and the active visits with their channel free times and closes. Applies the assignment rule of §5.5. Cleared per iteration. |
+| `CablecarStopService` | `qsim` | State machine of one visit (§5.2–5.5, §5.7) with the carry-over clock. Testable without QSim through a small port interface. |
+| `CablecarStationState` | `qsim` | One per stop facility, shared by the handlers of all cabins there: the in-service marker and the active visits with their channel free times and closes. Applies the assignment rule of §5.5 and, at stops with a sharing rule, counts the queue pressure of §5.7. Cleared per iteration. |
 | `PassengerServiceTimeModel`, `DistributionServiceTimeModel` | `service` | Service time profiles of §5.6. |
 | `ServiceTimeRegistry` | `service` | One draw per open process; kept on retry; removed on completion; cleared per iteration. |
 | `CablecarPassengerServiceEvent`, `CablecarStopVisitClosedEvent` | `events` | The custom events of §7.4. |
-| `CablecarEventsAnalysis` | `analysis` | Measures of §7.1 from events. Keeps only open episodes in memory. |
+| `CablecarEventsAnalysis` | `analysis` | Measures of §7.1–7.3 from events. Keeps only open episodes, rows of trips in progress and one activity end time per person in memory. |
 | `CablecarAnalysisListener` | `analysis` | At the end of an iteration: evaluate and write the outputs of §7.5. |
 | `FlesserLevelOfService`, `CablecarEvaluator`, `CablecarReportWriter` | `evaluation` | §7.2 and §7.3, then CSV output. |
 | `CablecarGeometry` | `geometry` | Polyline with vertices, heights and towers; cumulative lengths. |
@@ -309,16 +333,16 @@ The base is MATSim's `pt-tutorial` scenario, loaded with `ExamplesUtils.getTestS
   - **fixed:** handcrafted plans for the exact operation tests;
   - **routed:** trips without a predefined transit route, for the Raptor tests;
   - **learning:** several iterations with capacity constraints on;
-- geometry with vertices, towers and heights, plus a `geoAnchor`, so the example can be shown on a map.
+- geometry with vertices, towers and heights, plus a `geoAnchor`, so the example can be shown on a map;
+- a **pulse** case for the paper's case 1 (batch arrivals from full feeder vehicles): 200 persons every 5 min at A for one hour, the load of one BRT vehicle in Table 1, all of them transferring, with low demand before and after. It runs on a separate fixture with an MDG line as in Table 2: 8 persons per cabin and 450 cabins per hour, that is a cabin every 8 s, 3,600 persons/h and μ = 60 persons/min, with overlapping boarding windows. This checks the model under the paper's arrival pattern; it is not a reproduction of the paper.
 
 All inputs are generated locally. Tests download nothing.
 
 ### 11.2 Sioux Falls (first larger application, decided)
 
-Demand comes from the calibrated state of matsim-siouxfalls-ptopt (about 26 % public transport). The calibrated parameters and inputs are copied into this repository at a recorded ptopt commit. The Sioux Falls runner lives here, and matsim-siouxfalls-ptopt stays untouched. Because ptopt was calibrated with the standard transit engine, step 1 checks the engine switch.
+Demand comes from the calibrated state of matsim-siouxfalls-ptopt (about 26 % public transport). The calibrated parameters and inputs are copied into this repository at a recorded ptopt commit. The Sioux Falls runner lives here, and matsim-siouxfalls-ptopt stays untouched. The Sioux Falls base schedule has 2,040 departures with one vehicle each on 10 bus routes, which fits SBB's one run per departure.
 
-1. **Baseline:** take one set of plans and run one mobsim pass (no replanning) with the standard engine and one with the SBB engine, with buses on the network as before and no cable car. Compare boardings per line, public transport trips and mean travel times. This isolates the engine; it is not an equilibrium run. Differences must be explained before going on, and recalibration is not part of v1. **(proposed)** The Sioux Falls base schedule has 2,040 departures with one vehicle each on 10 bus routes, which fits SBB's one run per departure.
-2. **First cable car line:** add one line (placement to be chosen later) and run it with capacity learning.
+v1 makes **one example run** with a first cable car line **(decided)**. The builder places the line sensibly, near strong demand and near bus stops, and documents the choice; the owner may override it **(decided:** placement left to the builder). The run uses the SBB engine on 2026.0 without capacity learning and a modest iteration count. It shows the extension at scale; it is neither an equilibrium run nor a policy comparison. A check of the engine switch, comparison runs without the cable car and a run with capacity learning are later work (Appendix C).
 
 ## 12. Acceptance tests (v1)
 
@@ -331,7 +355,7 @@ Demand comes from the calibrated state of matsim-siouxfalls-ptopt (about 26 % pu
 | T4 | Cutoff equality | Completion exactly at close accepted; a positive service starting at close rejected. |
 | T5 | Head deferral | The head does not fit and nobody behind boards; the cabin leaves with free seats. |
 | T6 | Draws | Same person on the next cabin keeps the draw. Same seed gives the same draws; another seed gives different ones. |
-| T7 | Validation | Missing reference, alighting budget, boarding support, `cablecar` not deterministic, step ≠ 1 s, DSim: each fails before the run with a specific message. |
+| T7 | Validation | Missing reference, alighting budget, boarding support, invalid sharing rule, `cablecar` not deterministic, step ≠ 1 s, DSim: each fails before the run with a specific message. |
 | T8 | Factory delegation | A bus gets the default handler and the cable car its own. Without `CablecarModule` there are no cable car events. |
 | T9 | First and last station | First boarding after initialization; at the terminal everyone alights and continues the plan. |
 | T10 | Causality | An agent joining between two calls never starts before `firstSeen`; no event lies before an earlier one. |
@@ -347,36 +371,51 @@ Demand comes from the calibrated state of matsim-siouxfalls-ptopt (about 26 % pu
 | T20 | GeoJSON | Valid WGS84; towers deduplicated; heights kept; schematic flag without geometry. |
 | T21 | Trajectories | Monotone progress, correct endpoints, correct reverse direction; a missing arrival is marked incomplete. |
 | T22 | Parallel boarding | Two cabins with overlapping windows serve one queue. Nobody is served twice, and the head goes to the cabin that closes first. Touching windows (close and open in the same second, in both call orders) never select a person twice. Throughput exceeds that of one cabin at a time. |
+| T23 | Sharing rule, fill limit | 6 seats, p = 2, qa = 4, qf = 8, constant 1 s: 3 waiting → 2 board and the cabin closes with `SHARING_LIMIT`, the third boards the next cabin; 6 waiting → 4 board; 9 waiting → 6 board (`FULL`). With 2 through passengers and 3 waiting nobody boards. Without a rule all 3 board the first cabin. |
+| T24 | Sharing rule, growing queue | The head is declined; arrivals first seen at 5 s raise the limit; the head boards the same cabin with virtual start 5 s, not earlier. |
+| T25 | Sharing rule, parallel boarding | A cabin at its limit leaves the head to another boarding cabin that can take it; nobody is served twice, in both call orders. |
+| T26 | Paper case 1, feeder pulse | 200 persons every 5 min at A on the MDG-like fixture (8 seats every 8 s): nominal μ = 60 persons/min; the queue entries per minute show the pulses; the queue builds at each pulse and is empty before the next; every person boards; required area = 0.30 m² × maximum queue. |
+| T27 | Paper measures | From synthetic events: λ, ρ, achieved μ and the waits by queue-entry minute are exact; the peak hour is the window with the most queue entries; a wait whose trip lasts 60 min or more is left out of the LOS shares and counted, and a wait of a trip still open at the end is counted as open. |
 
 ## 13. Order of work
 
-0. Done: T0 confirmed the Raptor defect, reported as matsim-org/matsim-libs#5236. A pull request with the fix is not part of this plan unless the owner asks for it.
+0. Done: T0 confirmed the Raptor defect, reported as matsim-org/matsim-libs#5236. A pull request with the fix is not part of this plan; the owner decided against one for now.
 1. Project skeleton: Maven, MATSim 2026.0, Java 25, CI build, license file. Grid baseline with stock SBB, with the cable car as an ordinary deterministic line and the default stop handler.
 2. `cablecar.xml` reader and writer, specification, supply generator, validator (T7, T18).
 3. Service time model and registry (T6).
-4. Stop service state machine and station state against a fake port (T1–T5 and T22 as unit tests).
+4. Stop service state machine and station state against a fake port (T1–T5, T22 and the sharing rule T23–T25 as unit tests).
 5. SBB integration: handler, factory, QSim module, custom events (T3 in a full run, T8–T10).
-6. Analysis, Flesser evaluation and outputs (T16, T17).
+6. Analysis, Flesser evaluation and outputs (T16, T17, T27), then the feeder pulse on the grid (T26).
 7. Raptor tests on the grid (T11–T15; T13 in the weekly-build CI job).
 8. Geometry, GeoJSON, trajectories (T19–T21).
-9. Sioux Falls: copy the calibrated ptopt inputs, run the baseline comparison, then add the first cable car line.
+9. Sioux Falls: copy the calibrated ptopt inputs, add the first cable car line and make the example run.
 
-## 14. Decisions after the builder check (2026-10-28)
+## 14. Owner decisions (2026-10-28)
 
 The builder check raised four questions. All are decided:
 
-- **Version strategy** if T0 confirms the defect: 2026.0 with capacity learning off by default, the fix goes upstream, and the learning profile runs against the first weekly build with the fix (§6).
+- **Version strategy** if T0 confirms the defect: 2026.0 with capacity learning off by default, the defect is reported upstream, and the learning profile runs against the first weekly build with the fix (§6).
 - **Parallel boarding** is part of v1, with a station-wide in-service marker (§5.5).
 - **Sioux Falls:** the calibrated state of matsim-siouxfalls-ptopt; the runner lives in this repository (§11.2).
 - **License:** GPL-2.0-or-later (§3).
+
+The review of the implementation plan added these decisions:
+
+- **Sharing rule:** part of v1, off by default (§5.7). Explicit parties stay later work (Appendix C).
+- **Waiting areas:** one optional area per station and direction (§7.3).
+- **Sioux Falls:** one example run, with a line that the builder places and documents (§11.2); no comparison runs.
+- **Paper alignment:** the paper's elements are covered where possible. v1 adds the observation-only measures of §7.1–7.3 and the pulse case T26; feeder-headway sweeps, the event-arrival case and station layout stay later work (Appendix C). The selection follows a check against the paper's full text on 2026-10-28.
+- **Upstream fix:** no pull request for now; the issue stays open as reported (§6).
+- **Repository:** stays private for now.
+- **Plan decisions:** all builder decisions listed in the plan are accepted, except the waiting area, which the owner changed as above, and the Sioux Falls engine baseline, which was dropped.
 
 No open decisions remain for v1.
 
 ---
 
-## Appendix A: Questions for the author (Flesser)
+## Appendix A: Questions for the author (Morten Flesser)
 
-These open points come from the V14 review of the paper. Items F01–F08 concern the analytical model; Z1–Z2 concern the agent-based model.
+These open points come from the V14 review of the paper and from the plan review. Items F01–F08 concern the analytical model; Z1–Z4 concern the agent-based model, for which the paper gives no boarding parameters. None of the answers blocks v1: they refine placeholder values and rules later.
 
 - **F01, Eq. (1), auxiliary term A.** The printed denominator is μ·t·(1−C). For C = 1, the case used in the paper, this divides by zero. Both boundary conditions hold only with denominator μt + (1−C) and a minus sign before 2(1−C)(L₀+ρμt), as in Kimber & Hollis (1979): L(0) = L₀ and the Pollaczek-Khinchine steady state. The printed form gives L ≈ 0 instead of 10 at the start for L₀ = 10. Is that the form used for the results?
 - **F02, update and W.** Is L in Eq. (1) the total queue at the end of the interval or only the increase? In the Kimber & Hollis form it is the total, and then W = (L₀+L)/μ counts the initial queue twice. Is t the interval length (1 min), and does L at the end of a minute become L₀ of the next?
@@ -388,6 +427,8 @@ These open points come from the V14 review of the paper. Items F01–F08 concern
 - **F08, script and 7.5-minute headway.** Are the calculation script and the curve data of the figures available? How was a feeder pulse every 7.5 min assigned to the one-minute intervals?
 - **Z1, service times.** Are there measurements or literature on boarding and alighting time per person, and on how long a cabin spends in the boarding and alighting zones?
 - **Z2, parallel boarding.** How many cabins are loaded at the same time in a real station, and how are people distributed among them? v1 implements the rule of §5.5; the answer may refine it.
+- **Z3, sharing.** How full do cabins leave, depending on the queue when they arrive? Of interest are typical party sizes, the queue length from which strangers share a cabin, and whether staff fill cabins at peak times. v1 implements the fill limit of §5.7 with placeholder values; observations would calibrate `partySize`, `aloneUpToQueue` and `fullFromQueue`.
+- **Z4, waiting areas.** Do stations have separate waiting areas per direction, for example at intermediate stations? Does the area rule of Table 3 apply per direction? v1 takes one optional area per station and direction (§7.3).
 
 ## Appendix B: Changes versus V14
 
@@ -410,6 +451,12 @@ These open points come from the V14 review of the paper. Items F01–F08 concern
 - Simple keyed seeding instead of a versioned hash with golden vectors.
 - Three config parameters instead of four (`supplySource` dropped together with `existingTransit`).
 - Parallel boarding with a station-wide in-service marker instead of one boarding window per queue.
+- Waiting areas per station and direction instead of per station.
+
+**Added:**
+
+- A sharing rule, so that cabins can leave with free seats while the queue is short (§5.7).
+- Measures in the paper's terms: λ, μ and ρ, waits by queue-entry minute, the peak hour by queue entries and the 60-minute trip condition of the LOS classes (§7.1–7.3), plus the pulse case T26.
 
 **Dropped for v1:**
 
@@ -428,3 +475,16 @@ V14's plan step U04 still mentions a "custom-event mapper" and the test `Cableca
   - SBB simulates only the cable car, which needs a route filter that SBB does not have yet;
   - mode choice sees the queue only through Raptor's capacity learning, because `PtPredictor` reads the routed waiting time.
 - **Samples below 100 %:** cabins with 6–10 seats cannot be scaled down. Preferred approach: background demand at the station, that is, virtual persons from the arrival profile of previous iterations, with zero background at 100 %. Alternatives: corridor upsampling with car PCE weighting, or a separate 100 % corridor model for station design.
+- **Explicit parties:** friends who travel together, for example from joint plans, board one cabin as a group, instead of the statistical party size of §5.7.
+- **Sharing sensitivity:** the Sioux Falls line with and without the sharing rule, to show how much capacity riding alone costs once Z3 gives realistic values.
+- **Sioux Falls studies:** a check of the engine switch (one mobsim pass with the standard and the SBB engine on the same plans), comparison runs without the cable car, and a run with capacity learning once a MATSim build contains the fix of §6.
+- **From the paper:**
+  - feeder-headway sweeps that give simulated counterparts of Tables 4 and 5, after F03 and F07;
+  - the event-arrival case (continuous inflow of 3,600–8,200 persons/h) compared with Figure 5, after F05;
+  - presets for the technologies of Table 2 (MDG, BDG, TDG, TDG-TRI), after F04;
+  - the service variability C, estimated from the times between boardings, together with the analytical reproduction;
+  - the interpersonal-distance classes of Table 3 and station layout or pedestrian flow, which the paper names as future research;
+  - a hard limit on the waiting area with an overflow queue (an idea from the V5 notes, not from the paper);
+  - station access levers the paper names, such as longer walkways and ticket validation in closed systems, as extra access time;
+  - the effect of feeder headway variability on waits, which the paper names as future work; the simulated feeders of v1 already vary.
+- Aerial tramways stay out of scope, as in the paper.
