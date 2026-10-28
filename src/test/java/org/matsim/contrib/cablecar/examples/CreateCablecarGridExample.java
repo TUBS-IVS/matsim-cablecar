@@ -206,6 +206,32 @@ public final class CreateCablecarGridExample {
 	 */
 	public static void addFixedTravelers(Scenario s, String routeId, String fromStation, String toStation, int count,
 			double firstEnd, double spacing, String idPrefix) {
+		addFixedTravelers(s, routeId, fromStation, toStation, 0, count, firstEnd, spacing, idPrefix);
+	}
+
+	/**
+	 * Adds {@code pulses} batches of {@code batchSize} travelers whose {@code h} activity ends in the same second, one
+	 * batch every {@code pulseHeadway} from {@code firstPulse}; a batch stands for the passengers of one feeder vehicle,
+	 * all of whom transfer. Background travelers come one every {@code backgroundSpacing} seconds, during
+	 * {@code backgroundSeconds} before the first pulse and during {@code backgroundSeconds} from one
+	 * {@code pulseHeadway} after the last pulse. Person ids are {@code idPrefix + k + "_" + i} for batch k and
+	 * {@code idPrefix + "bg_" + i} for the background.
+	 */
+	public static void addPulseTravelers(Scenario s, String routeId, String fromStation, String toStation, int batchSize,
+			double firstPulse, double pulseHeadway, int pulses, double backgroundSpacing, double backgroundSeconds,
+			String idPrefix) {
+		for (int k = 0; k < pulses; k++) {
+			addFixedTravelers(s, routeId, fromStation, toStation, batchSize, firstPulse + k * pulseHeadway, 0.0, idPrefix + k + "_");
+		}
+		int perWindow = (int) Math.round(backgroundSeconds / backgroundSpacing);
+		addFixedTravelers(s, routeId, fromStation, toStation, 0, perWindow, firstPulse - backgroundSeconds, backgroundSpacing,
+			idPrefix + "bg_");
+		addFixedTravelers(s, routeId, fromStation, toStation, perWindow, perWindow,
+			firstPulse + (pulses - 1) * pulseHeadway + pulseHeadway, backgroundSpacing, idPrefix + "bg_");
+	}
+
+	private static void addFixedTravelers(Scenario s, String routeId, String fromStation, String toStation, int firstIndex,
+			int count, double firstEnd, double spacing, String idPrefix) {
 		TransitLine line = null;
 		TransitRoute route = null;
 		for (TransitLine candidate : s.getTransitSchedule().getTransitLines().values()) {
@@ -228,7 +254,7 @@ public final class CreateCablecarGridExample {
 
 		PopulationFactory pf = s.getPopulation().getFactory();
 		for (int i = 0; i < count; i++) {
-			Person person = pf.createPerson(Id.createPersonId(idPrefix + i));
+			Person person = pf.createPerson(Id.createPersonId(idPrefix + (firstIndex + i)));
 			Plan plan = pf.createPlan();
 			Activity home = pf.createActivityFromCoord("h", from.getCoord());
 			home.setLinkId(from.getLinkId());
