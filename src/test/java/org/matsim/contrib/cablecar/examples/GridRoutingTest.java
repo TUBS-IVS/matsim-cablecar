@@ -1,0 +1,213 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.examples;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readMinutes;
+import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
+
+import java.util.List;
+import java.util.function.Consumer;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Coord;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.events.ActivityStartEvent;
+import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.population.Leg;
+import org.matsim.api.core.v01.population.Plan;
+import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.testing.AnalysisFiles.MinuteRow;
+import org.matsim.contrib.cablecar.testing.RecordedEvents;
+import org.matsim.contrib.cablecar.testing.SimulationRun;
+import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
+import org.matsim.core.config.Config;
+import org.matsim.core.utils.misc.Time;
+import org.matsim.pt.routes.TransitPassengerRoute;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitRouteStop;
+import org.matsim.testcases.MatsimTestUtils;
+import org.matsim.vehicles.Vehicle;
+
+/** T11, T12, T14, T15: SwissRailRaptor routes travelers through the cable car on the grid. */
+class GridRoutingTest {
+
+	private static final Coord A = new Coord(1050, 2000);
+	private static final Coord C = new Coord(3900, 3000);
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private Scenario scenario;
+	private RecordedEvents events;
+	private String outputDirectory;
+
+	@Test
+	void t11DoorToDoorThroughTheCablecar() {
+		run("t11", s -> CreateCablecarGridExample.addRoutedTravelers(s, "routed_", 1, new Coord(1050, 2010),
+			new Coord(3900, 3010), t("07:30:00"), 0));
+
+		assertThat(ptRoutes(selectedPlan("routed_0"))).anySatisfy(r -> assertThat(r.getLineId()).hasToString("cc_L1"));
+		assertThat(activityStarts("routed_0", "w")).hasSize(1);
+	}
+
+	@Test
+	void t12ArrivalAfterBoardingCloseGoesToTheNextCabin() {
+		// late_0 ends 07:00:01; control_0 ends 06:59:59; 07:00:00 is a boarding close at A
+		run("t12", s -> {
+			CreateCablecarGridExample.addRoutedTravelers(s, "late_", 1, A, C, t("07:00:01"), 0);
+			CreateCablecarGridExample.addRoutedTravelers(s, "control_", 1, A, C, t("06:59:59"), 0);
+		});
+
+		assertThat(cablecarBoardingTime("late_0")).isEqualTo(t("07:00:12"));
+		assertThat(cablecarBoardingTime("control_0")).isEqualTo(t("07:00:00"));
+		assertThat(boardedVehicle("late_0")).isEqualTo(vehicleOfDepartureClosingAt("cc_AC", "A", t("07:00:12")));
+	}
+
+	@Test
+	void t14FeederTransfer() {
+		// 20 travelers leave h (1010, 1010) at 07:28:00 + i * 3 s: 7 transfer to the cable car, 13 stay local
+		run("t14", s -> {
+			CreateCablecarGridExample.addRoutedTravelers(s, "xfer_", 7, new Coord(1010, 1010), C, t("07:28:00"), 3);
+			CreateCablecarGridExample.addRoutedTravelers(s, "local_", 13, new Coord(1010, 1010), new Coord(1000, 1990),
+				t("07:28:21"), 3);
+		});
+
+		assertThat(cablecarBoardingsAt("cc_AC_A")).hasSize(7).allMatch(p -> p.startsWith("xfer_"));
+		assertThat(personsEnteringVehiclesStartingWith("bus_F_")).hasSize(20);
+	}
+
+	@Test
+	void t15TwoDirectionsOverloadAndDrain() {
+		run("t15", s -> {
+			CreateCablecarGridExample.addRoutedTravelers(s, "ac_", 300, A, C, t("07:30:00"), 1);
+			CreateCablecarGridExample.addRoutedTravelers(s, "ca_", 300, C, A, t("07:30:00"), 1);
+		});
+
+		String stations = iterationFile("cablecar_stations.csv");
+		assertThat(stationsRow(stations, "A", "AC").maxWaiting()).isGreaterThanOrEqualTo(50);
+		assertThat(stationsRow(stations, "C", "CA").maxWaiting()).isGreaterThanOrEqualTo(50);
+		assertThat(stationsRow(stations, "A", "AC").boardings()).isEqualTo(300);
+		assertThat(stationsRow(stations, "C", "CA").boardings()).isEqualTo(300);
+		assertThat(stationsRow(stations, "A", "AC").censored() + stationsRow(stations, "C", "CA").censored()).isZero();
+		assertThat(activityStarts(null, "w")).hasSize(600);
+		// The file has rows only for minutes in which somebody queued, so a drained queue shows as "no row from 08:00
+		// on" and as an empty queue at the end of the last row.
+		List<MinuteRow> minutes = readMinutes(iterationFile("cablecar_queue_per_minute.csv"));
+		for (String[] direction : new String[][] { { "A", "AC" }, { "C", "CA" } }) {
+			List<MinuteRow> rows = minutes.stream()
+				.filter(r -> r.station().equals(direction[0]) && r.route().equals(direction[1])).toList();
+			assertThat(rows).filteredOn(r -> r.minute() >= 480).allSatisfy(r -> assertThat(r.maxWaiting()).isZero());
+			assertThat(rows.getLast().minute()).isLessThan(480);
+			assertThat(rows.getLast().waitingAtEnd()).isZero();
+		}
+	}
+
+	// --- setup -------------------------------------------------------------------------------------------------
+
+	private void run(String name, Consumer<Scenario> population) {
+		outputDirectory = utils.getOutputDirectory() + name + "/";
+		Config config = CreateCablecarGridExample.createConfig(outputDirectory, "grid-cablecar.xml");
+		scenario = CreateCablecarGridExample.createScenario(config);
+		population.accept(scenario);
+		events = SimulationRun.run(scenario, new CablecarModule());
+	}
+
+	private String iterationFile(String name) {
+		return outputDirectory + "ITERS/it.0/0." + name;
+	}
+
+	private static double t(String time) {
+		return Time.parseTime(time);
+	}
+
+	// --- plan and event extraction -----------------------------------------------------------------------------
+
+	private Plan selectedPlan(String person) {
+		return scenario.getPopulation().getPersons().get(Id.createPersonId(person)).getSelectedPlan();
+	}
+
+	private static List<TransitPassengerRoute> ptRoutes(Plan plan) {
+		return plan.getPlanElements().stream().filter(Leg.class::isInstance).map(Leg.class::cast)
+			.map(Leg::getRoute).filter(TransitPassengerRoute.class::isInstance).map(TransitPassengerRoute.class::cast).toList();
+	}
+
+	/** The boarding time that Raptor planned for the person's cable car leg. */
+	private double cablecarBoardingTime(String person) {
+		List<TransitPassengerRoute> routes = ptRoutes(selectedPlan(person)).stream()
+			.filter(r -> r.getLineId().toString().equals("cc_L1")).toList();
+		assertThat(routes).as("cable car legs of " + person).hasSize(1);
+		return routes.getFirst().getBoardingTime().seconds();
+	}
+
+	private Id<Vehicle> boardedVehicle(String person) {
+		return events.ofType(PersonEntersVehicleEvent.class).stream()
+			.filter(e -> e.getPersonId().toString().equals(person) && e.getVehicleId().toString().startsWith("cc_"))
+			.findFirst().orElseThrow().getVehicleId();
+	}
+
+	/** The vehicle of the departure of the route whose departure from the station's stop is at {@code time}. */
+	private Id<Vehicle> vehicleOfDepartureClosingAt(String routeId, String station, double time) {
+		for (TransitLine line : scenario.getTransitSchedule().getTransitLines().values()) {
+			TransitRoute route = line.getRoutes().get(Id.create(routeId, TransitRoute.class));
+			if (route == null) {
+				continue;
+			}
+			for (TransitRouteStop stop : route.getStops()) {
+				if (!stop.getStopFacility().getId().toString().endsWith("_" + station)) {
+					continue;
+				}
+				for (Departure d : route.getDepartures().values()) {
+					if (d.getDepartureTime() + stop.getDepartureOffset().seconds() == time) {
+						return d.getVehicleId();
+					}
+				}
+			}
+		}
+		throw new IllegalStateException("No departure of " + routeId + " closing at " + station + " at " + time);
+	}
+
+	/** People who entered a cabin while it was at the stop facility; a visit lasts less than a minute. */
+	private List<String> cablecarBoardingsAt(String stopFacility) {
+		List<VehicleArrivesAtFacilityEvent> arrivals = events.ofType(VehicleArrivesAtFacilityEvent.class).stream()
+			.filter(e -> e.getFacilityId().toString().equals(stopFacility)).toList();
+		return events.ofType(PersonEntersVehicleEvent.class).stream()
+			.filter(e -> e.getVehicleId().toString().startsWith("cc_") && !e.getPersonId().toString().startsWith("pt_"))
+			.filter(e -> arrivals.stream().anyMatch(a -> a.getVehicleId().equals(e.getVehicleId())
+				&& a.getTime() <= e.getTime() && e.getTime() - a.getTime() < 60))
+			.map(e -> e.getPersonId().toString()).toList();
+	}
+
+	private List<String> personsEnteringVehiclesStartingWith(String prefix) {
+		return events.ofType(PersonEntersVehicleEvent.class).stream()
+			.filter(e -> e.getVehicleId().toString().startsWith(prefix) && !e.getPersonId().toString().startsWith("pt_"))
+			.map(e -> e.getPersonId().toString()).toList();
+	}
+
+	/** Activity starts of the type, of one person or, with {@code null}, of everybody. */
+	private List<ActivityStartEvent> activityStarts(String person, String type) {
+		return events.ofType(ActivityStartEvent.class).stream()
+			.filter(e -> e.getActType().equals(type) && (person == null || e.getPersonId().toString().equals(person))).toList();
+	}
+}

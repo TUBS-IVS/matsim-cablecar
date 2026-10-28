@@ -71,6 +71,11 @@ import org.matsim.vehicles.Vehicles;
  */
 public final class CreateCablecarGridExample {
 
+	/** The demand and routing set-up of a run: handcrafted routes, Raptor-routed legs, or Raptor with capacity learning. */
+	public enum GridProfile {
+		FIXED, ROUTED, LEARNING
+	}
+
 	private static final String CABLECAR_MODE = "cablecar";
 	private static final String BLUE_LINE = "Blue Line";
 
@@ -241,6 +246,27 @@ public final class CreateCablecarGridExample {
 			idPrefix + "bg_");
 		addFixedTravelers(s, routeId, fromStation, toStation, perWindow, perWindow,
 			firstPulse + (pulses - 1) * pulseHeadway + pulseHeadway, backgroundSpacing, idPrefix + "bg_");
+	}
+
+	/**
+	 * Adds {@code count} travelers whose plan is {@code h} at {@code home}, a {@code pt} leg without a route and
+	 * {@code w} at {@code work}; the router finds the route. Person {@code idPrefix + i} leaves {@code h} at
+	 * {@code firstEnd + i * spacing}. The activities carry coordinates only; the links are assigned before the run.
+	 */
+	public static void addRoutedTravelers(Scenario s, String idPrefix, int count, Coord home, Coord work, double firstEnd,
+			double spacing) {
+		PopulationFactory pf = s.getPopulation().getFactory();
+		for (int i = 0; i < count; i++) {
+			Person person = pf.createPerson(Id.createPersonId(idPrefix + i));
+			Plan plan = pf.createPlan();
+			Activity h = pf.createActivityFromCoord("h", home);
+			h.setEndTime(firstEnd + i * spacing);
+			plan.addActivity(h);
+			plan.addLeg(pf.createLeg(TransportMode.pt));
+			plan.addActivity(pf.createActivityFromCoord("w", work));
+			person.addPlan(plan);
+			s.getPopulation().addPerson(person);
+		}
 	}
 
 	private static void addFixedTravelers(Scenario s, String routeId, String fromStation, String toStation, int firstIndex,
