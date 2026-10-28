@@ -26,9 +26,12 @@ import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readPassengers;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
@@ -50,7 +53,7 @@ import org.matsim.testcases.MatsimTestUtils;
 class GridAnalysisTest {
 
 	private static final String[] FILES = { "cablecar_stations.csv", "cablecar_queue_per_minute.csv",
-		"cablecar_passengers.csv.gz" };
+		"cablecar_passengers.csv.gz", "cablecar_trajectories.json" };
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -101,6 +104,17 @@ class GridAnalysisTest {
 		assertThat(rows).hasSize(20);
 		assertThat(rows).filteredOn(r -> r.state() == PassengerRow.State.WAITING_AT_END).hasSize(8)
 			.allSatisfy(r -> assertThat(r.serviceStart()).isNaN());
+	}
+
+	@Test
+	void trajectoriesAreWrittenWithTheAnalysis() throws IOException {
+		run("trajectories", config("trajectories", "fixture-6seat.xml"), 13);
+
+		File file = new File(iterationFile("trajectories", 0, "cablecar_trajectories.json"));
+		assertThat(file).exists();
+		JsonNode features = new ObjectMapper().readTree(file).get("features");
+		assertThat(features).hasSize(3); // fixture-6seat has three cabin runs
+		assertThat(features).allSatisfy(f -> assertThat(f.get("properties").get("complete").asBoolean()).isTrue());
 	}
 
 	@Test

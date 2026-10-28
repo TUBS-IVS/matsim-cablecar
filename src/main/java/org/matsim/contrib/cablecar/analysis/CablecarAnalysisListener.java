@@ -44,12 +44,13 @@ import org.matsim.core.controler.listener.StartupListener;
 /**
  * Writes the geometry once at startup if {@code writeGeometry} is on. Starts the events analysis in every iteration
  * and, in the iterations that write outputs, evaluates its measures and
- * writes the three analysis files (§7.5). An iteration writes if {@code writeAnalysisInterval > 0} and it is the
+ * writes the three analysis files (§7.5) and the cabin trajectories (§8.2). An iteration writes if {@code writeAnalysisInterval > 0} and it is the
  * first, the last or a multiple of the interval. The analysis runs in every iteration; it only observes.
  */
 public final class CablecarAnalysisListener implements StartupListener, IterationStartsListener, IterationEndsListener {
 
 	private final CablecarEventsAnalysis analysis;
+	private final CablecarTrajectoryExporter trajectories;
 	private final CablecarSpecification spec;
 	private final OutputDirectoryHierarchy io;
 	private final Config config;
@@ -57,9 +58,10 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 	private PassengerFile passengers;
 
 	@Inject
-	CablecarAnalysisListener(CablecarEventsAnalysis analysis, CablecarSpecification spec, OutputDirectoryHierarchy io,
-			Config config) {
+	CablecarAnalysisListener(CablecarEventsAnalysis analysis, CablecarTrajectoryExporter trajectories,
+			CablecarSpecification spec, OutputDirectoryHierarchy io, Config config) {
 		this.analysis = analysis;
+		this.trajectories = trajectories;
 		this.spec = spec;
 		this.io = io;
 		this.config = config;
@@ -98,6 +100,7 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 		CablecarReportWriter.writeStations(evaluations, io.getIterationFilename(iteration, CablecarReportWriter.STATIONS_FILE));
 		CablecarReportWriter.writeQueuePerMinute(evaluations,
 				io.getIterationFilename(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE));
+		trajectories.write(io.getIterationFilename(iteration, CablecarTrajectoryExporter.FILE));
 	}
 
 	private boolean writes(int iteration) {

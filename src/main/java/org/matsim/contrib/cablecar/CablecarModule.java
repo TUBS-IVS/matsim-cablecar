@@ -24,6 +24,7 @@ import com.google.inject.Singleton;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.analysis.CablecarAnalysisListener;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis;
+import org.matsim.contrib.cablecar.analysis.CablecarTrajectoryExporter;
 import org.matsim.contrib.cablecar.qsim.CablecarQSimModule;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
@@ -35,7 +36,7 @@ import org.matsim.core.controler.AbstractModule;
 /**
  * Activates cable car operations: binds the specification, the service index and the keyed service time draws, and
  * installs {@link CablecarQSimModule} as an overriding QSim module. It also binds the events analysis as a singleton
- * event handler and {@link CablecarAnalysisListener}, which writes the analysis files. It installs neither SBB nor SwissRailRaptor; the
+ * event handler, likewise the trajectory exporter, and {@link CablecarAnalysisListener}, which writes the analysis files and the trajectories. It installs neither SBB nor SwissRailRaptor; the
  * runner adds {@code SBBTransitModule} itself and calls {@code CablecarSupplyBuilder.addCablecars(scenario)} before it
  * creates the {@code Controler}.
  */
@@ -48,6 +49,8 @@ public final class CablecarModule extends AbstractModule {
 		installOverridingQSimModule(new CablecarQSimModule());
 		bind(CablecarEventsAnalysis.class).in(Singleton.class);
 		addEventHandlerBinding().to(CablecarEventsAnalysis.class);
+		bind(CablecarTrajectoryExporter.class).in(Singleton.class);
+		addEventHandlerBinding().to(CablecarTrajectoryExporter.class);
 		addControllerListenerBinding().to(CablecarAnalysisListener.class);
 	}
 

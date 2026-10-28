@@ -1,0 +1,230 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalDouble;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.inject.Inject;
+import org.matsim.api.core.v01.Coord;
+import org.matsim.api.core.v01.Id;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometry;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex.CablecarService;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex.StopTemplate;
+import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
+import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
+import org.matsim.core.api.experimental.events.handler.VehicleArrivesAtFacilityEventHandler;
+import org.matsim.core.api.experimental.events.handler.VehicleDepartsAtFacilityEventHandler;
+import org.matsim.core.config.Config;
+import org.matsim.core.utils.geometry.CoordinateTransformation;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.vehicles.Vehicle;
+
+/**
+ * Writes the cabin runs of an iteration as GeoJSON in the kepler.gl trip format (design section 8.2): one
+ * {@code Feature} per run with a {@code LineString} of {@code [lon, lat, altitude, time]} points. A station appears at
+ * its arrival and at its departure time. Every vertex of the section between two stops appears at the time that is
+ * proportional to its arc length. The altitude is the height of the alignment where known and 0 elsewhere (kepler.gl
+ * needs four values per point); {@code heightsKnown} says whether every section of the run has heights. A run
+ * that ends in a departure without a following arrival ends at that departure and has {@code complete=false}.
+ */
+public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilityEventHandler,
+		VehicleDepartsAtFacilityEventHandler {
+
+	public static final String FILE = "cablecar_trajectories.json";
+
+	/** The visit of one stop; unknown times are {@code NaN}. */
+	private static final class Visit {
+		final int stop;
+		double arrival = Double.NaN;
+		double departure = Double.NaN;
+
+		Visit(int stop) {
+			this.stop = stop;
+		}
+	}
+
+	private final CablecarServiceIndex index;
+	private final CablecarSpecification spec;
+	private final Config config;
+	private final Map<Id<Vehicle>, List<Visit>> runs = new LinkedHashMap<>();
+
+	@Inject
+	public CablecarTrajectoryExporter(CablecarServiceIndex index, CablecarSpecification spec, Config config) {
+		this.index = index;
+		this.spec = spec;
+		this.config = config;
+	}
+
+	@Override
+	public void reset(int iteration) {
+		runs.clear();
+	}
+
+	@Override
+	public void handleEvent(VehicleArrivesAtFacilityEvent event) {
+		StopTemplate stop = stop(event.getVehicleId(), event.getFacilityId());
+		if (stop != null) {
+			List<Visit> visits = runs.computeIfAbsent(event.getVehicleId(), v -> new ArrayList<>());
+			Visit visit = new Visit(stop.index());
+			visit.arrival = event.getTime();
+			visits.add(visit);
+		}
+	}
+
+	@Override
+	public void handleEvent(VehicleDepartsAtFacilityEvent event) {
+		StopTemplate stop = stop(event.getVehicleId(), event.getFacilityId());
+		if (stop != null) {
+			List<Visit> visits = runs.computeIfAbsent(event.getVehicleId(), v -> new ArrayList<>());
+			Visit last = visits.isEmpty() ? null : visits.get(visits.size() - 1);
+			if (last == null || last.stop != stop.index() || !Double.isNaN(last.departure)) {
+				// a departure without a seen arrival: the visit has only its departure time
+				last = new Visit(stop.index());
+				visits.add(last);
+			}
+			last.departure = event.getTime();
+		}
+	}
+
+	private StopTemplate stop(Id<Vehicle> vehicle, Id<TransitStopFacility> facility) {
+		return index.isCablecarVehicle(vehicle) ? index.stopFor(facility).orElse(null) : null;
+	}
+
+	/** Writes the runs of this iteration to {@code file}. */
+	public void write(String file) {
+		CoordinateTransformation toWgs84 = CablecarGeometryExporter.toWgs84(config, spec);
+		List<Map<String, Object>> features = new ArrayList<>();
+		for (Map.Entry<Id<Vehicle>, List<Visit>> run : runs.entrySet()) {
+			features.add(feature(run.getKey(), run.getValue(), toWgs84));
+		}
+		Map<String, Object> collection = new LinkedHashMap<>();
+		collection.put("type", "FeatureCollection");
+		collection.put("features", features);
+		try {
+			new ObjectMapper().writeValue(new File(file), collection);
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot write " + file, e);
+		}
+	}
+
+	private Map<String, Object> feature(Id<Vehicle> vehicle, List<Visit> visits, CoordinateTransformation toWgs84) {
+		CablecarService service = index.forVehicle(vehicle).orElseThrow();
+		List<StopTemplate> stops = service.route().stops();
+		Line line = spec.lines().stream().filter(l -> l.id().equals(service.route().lineId())).findFirst().orElseThrow();
+		List<List<Double>> points = new ArrayList<>();
+		boolean heightsKnown = true;
+
+		for (int i = 0; i < visits.size(); i++) {
+			Visit visit = visits.get(i);
+			Visit next = i + 1 < visits.size() ? visits.get(i + 1) : null;
+			double arrival = Double.isNaN(visit.arrival) ? visit.departure : visit.arrival;
+			double departure = Double.isNaN(visit.departure) ? visit.arrival : visit.departure;
+			// the section towards the next stop gives the station position; the last visit uses the section before it
+			CablecarGeometry outgoing = next == null ? null : geometry(line, stops, visit.stop, next.stop);
+			Position at;
+			if (outgoing != null) {
+				at = position(outgoing, 0, toWgs84);
+			} else if (i > 0) {
+				CablecarGeometry incoming = geometry(line, stops, visits.get(i - 1).stop, visit.stop);
+				at = position(incoming, incoming.length(), toWgs84);
+			} else if (visit.stop + 1 < stops.size()) {
+				at = position(geometry(line, stops, visit.stop, visit.stop + 1), 0, toWgs84);
+			} else {
+				at = position(geometry(line, stops, visit.stop - 1, visit.stop), Double.POSITIVE_INFINITY, toWgs84);
+			}
+			points.add(point(at, arrival));
+			if (!Double.isNaN(visit.departure)) {
+				points.add(point(at, departure));
+			}
+			if (next != null) {
+				CablecarGeometry geometry = outgoing;
+				heightsKnown &= geometry.heightsConsistent();
+				double arrivalAtNext = Double.isNaN(next.arrival) ? next.departure : next.arrival;
+				List<Coord> vertices = geometry.vertices();
+				double length = geometry.length();
+				double s = 0;
+				for (int v = 1; v < vertices.size() - 1; v++) {
+					s += Math.hypot(vertices.get(v).getX() - vertices.get(v - 1).getX(),
+						vertices.get(v).getY() - vertices.get(v - 1).getY());
+					double fraction = length > 0 ? s / length : 0;
+					points.add(point(position(geometry, s, toWgs84), departure + (arrivalAtNext - departure) * fraction));
+				}
+			}
+		}
+
+		Visit last = visits.get(visits.size() - 1);
+		boolean complete = last.stop == stops.size() - 1 && !Double.isNaN(last.arrival);
+		Map<String, Object> properties = new LinkedHashMap<>();
+		properties.put("vehicle", vehicle.toString());
+		properties.put("line", service.route().lineId());
+		properties.put("route", service.route().routeId());
+		properties.put("complete", complete);
+		properties.put("heightsKnown", heightsKnown);
+		Map<String, Object> geometry = new LinkedHashMap<>();
+		geometry.put("type", "LineString");
+		geometry.put("coordinates", points);
+		Map<String, Object> feature = new LinkedHashMap<>();
+		feature.put("type", "Feature");
+		feature.put("geometry", geometry);
+		feature.put("properties", properties);
+		return feature;
+	}
+
+	/** The geometry of the section between two consecutive stops, reversed if the route runs against the section. */
+	private CablecarGeometry geometry(Line line, List<StopTemplate> stops, int fromStop, int toStop) {
+		String from = stops.get(fromStop).stationId();
+		String to = stops.get(toStop).stationId();
+		for (Section section : line.sections()) {
+			if (section.fromStation().equals(from) && section.toStation().equals(to)) {
+				return CablecarGeometry.of(spec, section, false);
+			}
+			if (section.fromStation().equals(to) && section.toStation().equals(from)) {
+				return CablecarGeometry.of(spec, section, true);
+			}
+		}
+		throw new IllegalStateException("line " + line.id() + " has no section between " + from + " and " + to);
+	}
+
+	private record Position(double lon, double lat, double altitude) {
+	}
+
+	private static Position position(CablecarGeometry geometry, double distanceAlong, CoordinateTransformation toWgs84) {
+		Coord wgs84 = toWgs84.transform(geometry.pointAt(distanceAlong));
+		OptionalDouble height = geometry.heightAt(distanceAlong);
+		return new Position(wgs84.getX(), wgs84.getY(), height.orElse(0));
+	}
+
+	private static List<Double> point(Position position, double time) {
+		return List.of(position.lon(), position.lat(), position.altitude(), time);
+	}
+}

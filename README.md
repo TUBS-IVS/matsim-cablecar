@@ -120,6 +120,17 @@ A section without `<geometry>` is a straight line between its stations and has `
 
 The coordinates are transformed with the `geoAnchor` of `cablecar.xml` if there is one, otherwise with `TransformationFactory` from `global.coordinateSystem`. The anchor is the longitude and latitude of the coordinate origin, and the display transform is equirectangular with R = 6 371 000 m: `lat = lat0 + y / R` and `lon = lon0 + x / (R cos lat0)`, in degrees. Use it for fictional CRSs such as `Atlantis`. If neither works and the geometry or analysis files are written, the validator reports `GEO_TRANSFORM`; fix it by adding a `geoAnchor` or by switching the outputs off (`writeGeometry=false`, `writeAnalysisInterval=0`).
 
+## Cabin trajectories
+
+In the same iterations that write the analysis files, `CablecarTrajectoryExporter` writes `ITERS/it.N/N.cablecar_trajectories.json`, a GeoJSON `FeatureCollection` in the kepler.gl trip format. It uses the same WGS84 transform as the geometry export (`geoAnchor`, else `global.coordinateSystem`). Each cabin run is one `Feature` with a `LineString` of `[lon, lat, altitude, time]` points; the time is in seconds of the simulation day.
+
+- At each stop, the station appears twice: at the arrival time and at the departure time (the dwell).
+- Between two stops, every vertex of the section appears at the time `dep_i + (arr_{i+1} - dep_i) * s / length`, where `s` is the arc length along the section; a route against the direction of a section runs it reversed.
+- The altitude is the interpolated height of the alignment. kepler.gl needs four values per point, so an unknown height is written as 0 and the feature has `heightsKnown=false`; it is `true` only if every section of the run has heights.
+- The properties are `vehicle`, `line`, `route`, `complete` and `heightsKnown`. A run whose last event is a departure without a following arrival ends at that departure and has `complete=false`.
+
+The trajectories come from the vehicle arrival and departure events and are for display only.
+
 ## Service time draws
 
 Boarding and alighting durations come from the profiles of `cablecar.xml`. A truncated profile is a conditional distribution, not a clipped one: `quantile(u) = F^-1(F(lo) + u (F(hi) - F(lo)))`. Each draw is keyed, so it does not depend on the order of events and a passenger who is retried for the next cabin keeps the same draw. Key function: let `h` be the FNV-1a 64-bit hash of the UTF-8 string `personId|legIndex|stationId|process` (`process` is `BOARDING` or `ALIGHTING`). The uniform number is `RandomSource.SPLIT_MIX_64.create(h ^ globalSeed).nextDouble()`.
@@ -152,7 +163,7 @@ The weekly CI job `capacity-learning` (Mondays 04:00 UTC and on every push) is s
 
 `CablecarModule` also installs an events analysis. It reads the live event stream of every iteration and only
 observes, so it never changes boarding. In the first and the last iteration and every `writeAnalysisInterval`-th
-iteration, it writes three files into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. The
+iteration, it writes three analysis files and the cabin trajectories into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. The
 files do not depend on `controller.writeEventsInterval`. All files use `;` as separator. Times and waits are in
 seconds, and an unknown value is an empty cell. Each stop facility is one station and direction.
 
