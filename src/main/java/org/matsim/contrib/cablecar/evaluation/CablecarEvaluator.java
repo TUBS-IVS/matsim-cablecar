@@ -1,0 +1,191 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.evaluation;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService.Grade;
+import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
+
+/**
+ * Evaluates the measures of each stop facility against Flesser's classes and the paper's throughput terms (§7.1 to
+ * §7.3). Undefined ratios and statistics of an empty sample are {@code NaN}; undefined optional values are empty.
+ */
+public final class CablecarEvaluator {
+
+	private static final int PEAK_HOUR_MINUTES = 60;
+	private static final int GRADES = Grade.values().length;
+
+	private CablecarEvaluator() {
+	}
+
+	/** Evaluates each facility, in the order of the measures. */
+	public static List<StationEvaluation> evaluate(List<StationMeasures> measures, CablecarSpecification spec) {
+		return measures.stream().map(m -> evaluate(m, spec)).toList();
+	}
+
+	/**
+	 * Results of one facility.
+	 *
+	 * @param gradeShares shares of the day's waits per grade, from {@code entriesByGrade}
+	 * @param peakHourGradeShares shares of the peak hour's waits per grade
+	 * @param nominalMu nominal capacity 60 · capacity / headway, persons per minute
+	 * @param achievedPeakMu largest number of boardings started in one minute
+	 * @param seatUtilisation mean occupancy at departure divided by the capacity
+	 * @param queueAtPeakHourEnd queue at the end of the last peak-hour minute
+	 * @param drainMinutesAfterPeakHour minutes from that minute to the first minute with an empty queue, empty if the
+	 *            queue never empties
+	 */
+	public record StationEvaluation(StationMeasures measures, double meanWait, double medianWait, double p95Wait,
+			double maxWait, double[] gradeShares, int peakHourStartMinute, double[] peakHourGradeShares,
+			int waitsAtLeast20Min, double requiredAreaSquareMeters, OptionalDouble areaPerPersonAtPeak,
+			Optional<Grade> areaGrade, double nominalMu, int achievedPeakMu, double seatUtilisation,
+			int queueAtPeakHourEnd, OptionalInt drainMinutesAfterPeakHour) {
+	}
+
+	private static StationEvaluation evaluate(StationMeasures m, CablecarSpecification spec) {
+		Line line = lineOf(spec, m.routeId());
+		Route route = line.routes().stream().filter(r -> r.id().equals(m.routeId())).findFirst().orElseThrow();
+		RouteStop stop = route.stops().stream().filter(s -> s.stationId().equals(m.stationId())).findFirst()
+				.orElseThrow(() -> new NoSuchElementException(
+						"route '" + m.routeId() + "' has no stop at station '" + m.stationId() + "'"));
+		int capacity = spec.cabinType(line.cabinTypeId()).capacity();
+
+		List<Double> sortedWaits = m.waits().stream().sorted().toList();
+		List<MinuteStats> minutes = m.minutes().stream().sorted(Comparator.comparingInt(MinuteStats::minute)).toList();
+
+		int peakStart = peakHourStart(minutes);
+		List<MinuteStats> peak = minutes.stream()
+				.filter(ms -> ms.minute() >= peakStart && ms.minute() < peakStart + PEAK_HOUR_MINUTES).toList();
+
+		OptionalDouble areaPerPerson = OptionalDouble.empty();
+		Optional<Grade> areaGrade = Optional.empty();
+		if (stop.waitingAreaSquareMeters().isPresent() && m.maxWaiting() > 0) {
+			areaPerPerson = OptionalDouble.of(stop.waitingAreaSquareMeters().getAsDouble() / m.maxWaiting());
+			areaGrade = Optional.of(FlesserLevelOfService.areaPerPerson(areaPerPerson.getAsDouble()));
+		}
+
+		MinuteStats lastPeakMinute = peak.isEmpty() ? null : peak.get(peak.size() - 1);
+		int queueAtPeakHourEnd = lastPeakMinute == null ? 0 : lastPeakMinute.waitingAtEnd();
+
+		return new StationEvaluation(m,
+				mean(sortedWaits), percentile(sortedWaits, 0.5), percentile(sortedWaits, 0.95),
+				sortedWaits.isEmpty() ? Double.NaN : sortedWaits.get(sortedWaits.size() - 1),
+				gradeShares(minutes), peakStart, gradeShares(peak),
+				minutes.stream().mapToInt(MinuteStats::waitsAtLeast20Min).sum(),
+				FlesserLevelOfService.requiredAreaSquareMeters(m.maxWaiting()),
+				areaPerPerson, areaGrade,
+				60.0 * capacity / route.headwaySeconds(),
+				minutes.stream().mapToInt(MinuteStats::servicesStarted).max().orElse(0),
+				m.meanOccupancyAtDeparture() / capacity,
+				queueAtPeakHourEnd,
+				drainMinutes(minutes, lastPeakMinute));
+	}
+
+	private static Line lineOf(CablecarSpecification spec, String routeId) {
+		return spec.lines().stream().filter(l -> l.routes().stream().anyMatch(r -> r.id().equals(routeId)))
+				.findFirst().orElseThrow(() -> new NoSuchElementException("unknown route '" + routeId + "'"));
+	}
+
+	/** Nearest rank: the element at index ceil(p · n) − 1 of the sorted values, {@code NaN} if there are none. */
+	private static double percentile(List<Double> sorted, double p) {
+		if (sorted.isEmpty()) {
+			return Double.NaN;
+		}
+		int index = (int) Math.ceil(p * sorted.size()) - 1;
+		return sorted.get(Math.max(0, index));
+	}
+
+	private static double mean(List<Double> values) {
+		return values.stream().mapToDouble(Double::doubleValue).average().orElse(Double.NaN);
+	}
+
+	/** Shares of the entries per grade over the given minutes, {@code NaN} if there are no entries. */
+	private static double[] gradeShares(List<MinuteStats> minutes) {
+		long[] counts = new long[GRADES];
+		for (MinuteStats ms : minutes) {
+			for (int g = 0; g < GRADES; g++) {
+				counts[g] += ms.entriesByGrade()[g];
+			}
+		}
+		long total = 0;
+		for (long c : counts) {
+			total += c;
+		}
+		double[] shares = new double[GRADES];
+		for (int g = 0; g < GRADES; g++) {
+			shares[g] = total == 0 ? Double.NaN : (double) counts[g] / total;
+		}
+		return shares;
+	}
+
+	/**
+	 * First minute of the 60-minute window with the most queue entries; ties go to the earliest window. Windows start
+	 * at minute 0 or later and end after the last minute of the run.
+	 */
+	private static int peakHourStart(List<MinuteStats> minutes) {
+		if (minutes.isEmpty()) {
+			return 0;
+		}
+		int last = minutes.get(minutes.size() - 1).minute();
+		long[] prefix = new long[last + 2];
+		long[] entries = new long[last + 1];
+		for (MinuteStats ms : minutes) {
+			entries[ms.minute()] += ms.queueEntries();
+		}
+		for (int i = 0; i <= last; i++) {
+			prefix[i + 1] = prefix[i] + entries[i];
+		}
+		int best = 0;
+		long bestSum = -1;
+		for (int start = 0; start <= last; start++) {
+			long sum = prefix[Math.min(start + PEAK_HOUR_MINUTES, last + 1)] - prefix[start];
+			if (sum > bestSum) {
+				bestSum = sum;
+				best = start;
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * Minutes from the last peak-hour minute to the first minute, at or after it, that ends with an empty queue. Empty
+	 * if there is no such minute.
+	 */
+	private static OptionalInt drainMinutes(List<MinuteStats> minutes, MinuteStats lastPeakMinute) {
+		if (lastPeakMinute == null) {
+			return OptionalInt.empty();
+		}
+		for (MinuteStats ms : minutes) {
+			if (ms.minute() >= lastPeakMinute.minute() && ms.waitingAtEnd() == 0) {
+				return OptionalInt.of(ms.minute() - lastPeakMinute.minute());
+			}
+		}
+		return OptionalInt.empty();
+	}
+}
