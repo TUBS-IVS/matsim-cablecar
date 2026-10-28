@@ -125,6 +125,104 @@ The queue pressure q of a cabin is the number of people who started boarding it 
 
 The rule is off by default: without a rule the limit is the capacity and nothing is computed. All values are placeholders until observations are available; for example, with 6 seats and p = 2, qa = 4, qf = 8, a cabin takes 2 of 3 waiting, 4 of 6, and fills up with 9.
 
+## Analysis outputs
+
+`CablecarModule` also installs an events analysis. It reads the live event stream of every iteration and only
+observes, so it never changes boarding. In the first and the last iteration and every `writeAnalysisInterval`-th
+iteration, it writes three files into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. The
+files do not depend on `controller.writeEventsInterval`. All files use `;` as separator. Times and waits are in
+seconds, and an unknown value is an empty cell. Each stop facility is one station and direction.
+
+How the analysis measures a passenger:
+
+- The queue entry is the `AgentWaitingForPtEvent` at the facility.
+- The service start and end are the virtual times of the `SERVICE_STARTED` boarding event.
+- The passenger counts as boarded at the `PersonEntersVehicleEvent`.
+- The departure is the cabin's `VehicleDepartsAtFacilityEvent` at that facility.
+- The wait is the service start minus the queue entry.
+- A trip runs from the end of the last activity that is not a stage activity (`pt interaction`) to the start of the
+  next such activity.
+
+A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the
+end of the iteration are censored. They are reported with their minimum wait so far and never dropped.
+
+`cablecar_stations.csv`, one row per stop facility:
+
+| Column | Meaning |
+|---|---|
+| `station`, `route`, `stopFacility` | Station id, route id and transit stop facility id. |
+| `boardings` | Passengers who entered a cabin here. |
+| `alightings` | Alightings started here (`SERVICE_STARTED` with process `ALIGHTING`). |
+| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of the boarded passengers (service start − queue entry). Percentiles use the nearest rank. |
+| `untilBoardedMean` | Mean of service end − queue entry. |
+| `untilDepartureMean` | Mean of cabin departure − queue entry, over passengers whose cabin left. |
+| `maxWaiting` | Exact maximum number of people waiting (not yet in service), from the events. |
+| `peakHourStart` | First minute (index, minute m covers [60 m, 60 m + 60) s) of the 60-minute window with the most queue entries; ties go to the earliest. |
+| `losA` … `losF` | Shares (0–1) of the day's waits per Flesser grade, over trips under 60 min. |
+| `peakLosA` … `peakLosF` | The same shares for the waits of people who entered the queue in the peak hour. |
+| `waitsAtLeast20Min` | Waits of 20 min or more, over all boarded passengers. |
+| `longTrips` | Waits of trips of 60 min or more; they are left out of the LOS shares. |
+| `openTrips` | Waits of trips still open at the end; they are left out of the LOS shares. |
+| `requiredArea` | 0.30 m² × `maxWaiting`. |
+| `areaPerPersonAtPeak` | `waitingAreaSquareMeters` of the route stop divided by `maxWaiting`. |
+| `areaLos` | Flesser grade of `areaPerPersonAtPeak`. |
+| `nominalMu` | 60 × capacity / headway, persons per minute. |
+| `achievedPeakMu` | Largest number of boardings started in one minute. |
+| `seatUtilisation` | `meanOccupancyAtDeparture` / capacity. |
+| `cabinsLeftWithFreeSeatsWhileWaiting` | Visits closed with `stillWaiting > 0` and `occupancy < capacity`. |
+| `closedBySharingLimit` | Visits closed with reason `SHARING_LIMIT`. |
+| `meanOccupancyAtDeparture` | Mean `occupancy` of the visit-closed events, at stops that board. |
+| `queueAtPeakHourEnd` | People waiting at the end of the last peak-hour minute. |
+| `drainMinutes` | Minutes from that minute to the first minute that ends with nobody waiting; empty if the queue never empties. |
+| `censored` | People still waiting or in service at the end. |
+
+`areaPerPersonAtPeak` and `areaLos` stay empty if the route stop has no `waitingAreaSquareMeters` or if nobody waited.
+A share is empty if there are no waits to share.
+
+`cablecar_queue_per_minute.csv` has one row per facility and clock minute, from the facility's first to its last
+change of the queue. A facility that never boards has no rows.
+
+| Column | Meaning |
+|---|---|
+| `station`, `route`, `minute` | Facility and clock minute (index). |
+| `queueEntries` | People who entered the queue in this minute (λ). |
+| `servicesStarted` | Boardings whose virtual start lies in this minute (achieved μ). |
+| `rho` | `queueEntries / nominalMu`. |
+| `meanWaiting`, `maxWaiting` | Time-weighted mean and maximum number of people waiting in this minute. |
+| `waitingAtEnd` | People waiting at the end of this minute. |
+| `meanInService` | Time-weighted mean number of people in boarding service. |
+| `meanWait`, `maxWait` | Mean and maximum wait of the people who entered the queue in this minute and boarded. |
+| `waitsAtLeast20Min` | Of these, waits of 20 min or more. |
+| `losA` … `losF` | Of these, counts per Flesser grade, over trips under 60 min. |
+
+The queue counts change at the queue entry (+1 waiting), at the virtual service start (−1 waiting, +1 in service) and
+at the virtual service end (−1 in service). They are integrated piecewise constant. A virtual time can lie up to one
+boarding window before the event that reports it, so the analysis buffers these change points briefly and integrates
+them in time order. The curve ends at the time of the last event.
+
+`cablecar_passengers.csv.gz` has one row per completed or censored boarding:
+
+| Column | Meaning |
+|---|---|
+| `person`, `station`, `route`, `stopFacility` | Passenger and facility. |
+| `vehicle` | Cabin; empty while waiting. |
+| `queueEntry`, `serviceStart`, `serviceEnd` | Queue entry and virtual service times. |
+| `boarded` | Time of the `PersonEntersVehicleEvent`. |
+| `cabinDeparture` | Time the cabin left the facility; empty if it never left. |
+| `wait` | Service start − queue entry; for `WAITING_AT_END` the minimum wait, end − queue entry. |
+| `tripDuration` | Duration of the trip; empty if the trip was still open at the end. |
+| `los` | Flesser grade of the wait; only for boarded passengers of trips under 60 min. |
+| `state` | `BOARDED`, `WAITING_AT_END` or `IN_SERVICE_AT_END`. |
+
+Notes on the comparison with Flesser, Shalaby & Friedrich (2024):
+
+- Flesser's W = (L₀ + L)/μ is an aggregate queue measure. The report shows individual waits instead. The two are
+  related but not the same quantity.
+- The paper states its LOS classes for trips shorter than 60 min. The LOS shares and counts therefore include only
+  those trips. Waits of longer trips and of trips still open at the end are counted separately.
+- The required area uses the exact maximum queue from the events. The paper works with one-minute values, so its
+  maximum, and with it its area, can be lower.
+
 ## License
 
 GPL-2.0-or-later, see `LICENSE`.

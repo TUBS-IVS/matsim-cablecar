@@ -1,0 +1,166 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+import static org.matsim.contrib.cablecar.testing.AnalysisFiles.minuteRow;
+import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readPassengers;
+import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
+
+import java.io.File;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
+import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
+import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.testing.AnalysisFiles.StationRow;
+import org.matsim.contrib.cablecar.testing.RecordedEvents;
+import org.matsim.contrib.cablecar.testing.SimulationRun;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.utils.misc.Time;
+import org.matsim.testcases.MatsimTestUtils;
+
+/** Full runs on fixture-6seat: the analysis files reproduce T1 from events (T16) and follow the switches. */
+class GridAnalysisTest {
+
+	private static final String[] FILES = { "cablecar_stations.csv", "cablecar_queue_per_minute.csv",
+		"cablecar_passengers.csv.gz" };
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	/** T16: the T1 setup, 13 travelers waiting at A from 00:00:00; 6 seats, windows 20–28, 32–40, 44–52 s. */
+	@Test
+	void t16IntegralsOfT1FromEvents() {
+		run("t1", config("t1", "fixture-6seat.xml"), 13);
+
+		List<PassengerRow> rows = readPassengers(iterationFile("t1", 0, "cablecar_passengers.csv.gz"));
+		assertThat(rows).hasSize(13);
+		assertThat(rows.stream().mapToDouble(PassengerRow::waitTime).sum()).isEqualTo(386.0);
+		assertThat(rows.stream().mapToDouble(r -> r.serviceEnd() - r.queueEntry()).sum()).isEqualTo(399.0);
+		assertThat(rows).allSatisfy(r -> assertThat(r.tripDuration()).isPositive());
+		StationRow a = stationsRow(iterationFile("t1", 0, "cablecar_stations.csv"), "A", "AB");
+		assertThat(a.boardings()).isEqualTo(13);
+		assertThat(a.censored()).isZero();
+		assertThat(a.maxWaiting()).isEqualTo(13);
+		assertThat(a.requiredArea()).isCloseTo(3.9, within(1e-9));
+		assertThat(a.areaPerPersonAtPeak()).isNaN();
+		assertThat(a.nominalMu()).isEqualTo(30.0);
+		assertThat(minuteRow(iterationFile("t1", 0, "cablecar_queue_per_minute.csv"), "A", "AB", 0).meanWaiting() * 60)
+			.isCloseTo(386.0, within(1e-9));
+		assertThat(stationsRow(iterationFile("t1", 0, "cablecar_stations.csv"), "B", "AB").alightings()).isEqualTo(13);
+	}
+
+	/** T16: the run ends at 00:00:40, after two cabins; the 8 still waiting are censored, not dropped. */
+	@Test
+	void t16CensoringAtTheEndOfTheRun() {
+		Config config = config("censor", "fixture-6seat.xml");
+		config.qsim().setEndTime(Time.parseTime("00:00:40"));
+		run("censor", config, 20);
+
+		StationRow a = stationsRow(iterationFile("censor", 0, "cablecar_stations.csv"), "A", "AB");
+		assertThat(a.boardings()).isEqualTo(12);
+		assertThat(a.censored()).isEqualTo(8);
+		assertThat(a.boardings() + a.censored()).isEqualTo(20);
+		List<PassengerRow> rows = readPassengers(iterationFile("censor", 0, "cablecar_passengers.csv.gz"));
+		assertThat(rows).hasSize(20);
+		assertThat(rows).filteredOn(r -> r.state() == PassengerRow.State.WAITING_AT_END).hasSize(8)
+			.allSatisfy(r -> assertThat(r.serviceStart()).isNaN());
+	}
+
+	@Test
+	void analysisSwitchesDoNotChangeOperation() {
+		RecordedEvents reference = run("default", config("default", "fixture-6seat.xml"), 13);
+
+		Config off = config("off", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(off, CablecarConfigGroup.class).setWriteAnalysisInterval(0);
+		RecordedEvents withoutAnalysis = run("off", off, 13);
+
+		Config noEvents = config("noevents", "fixture-6seat.xml");
+		noEvents.controller().setWriteEventsInterval(0);
+		RecordedEvents withoutEventsFile = run("noevents", noEvents, 13);
+
+		for (String file : FILES) {
+			assertThat(new File(iterationFile("off", 0, file))).doesNotExist();
+			assertThat(new File(iterationFile("noevents", 0, file))).exists();
+		}
+		assertThat(serviceStarted(withoutAnalysis)).isNotEmpty().isEqualTo(serviceStarted(reference));
+		assertThat(serviceStarted(withoutEventsFile)).isEqualTo(serviceStarted(reference));
+	}
+
+	@Test
+	void filesAreWrittenInFirstLastAndEveryNthIteration() {
+		Config config = config("interval", "fixture-6seat.xml");
+		config.controller().setLastIteration(4);
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteAnalysisInterval(3);
+		run("interval", config, 13);
+
+		for (int it = 0; it <= 4; it++) {
+			boolean expected = it == 0 || it == 3 || it == 4;
+			for (String file : FILES) {
+				assertThat(new File(iterationFile("interval", it, file)).exists()).as("it.%d %s", it, file).isEqualTo(expected);
+			}
+		}
+	}
+
+	@Test
+	void sharingCountsFromEvents() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(config("sharing", "fixture-sharing.xml"));
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 3, 0.0, 1.0, "fixed_");
+		SimulationRun.run(scenario, new CablecarModule());
+
+		StationRow a = stationsRow(iterationFile("sharing", 0, "cablecar_stations.csv"), "A", "AB");
+		assertThat(a.closedBySharingLimit()).isGreaterThanOrEqualTo(1);
+		assertThat(a.meanOccupancyAtDeparture()).isPositive();
+		assertThat(a.cabinsLeftWithFreeSeatsWhileWaiting()).isGreaterThanOrEqualTo(1);
+		assertThat(a.boardings()).isEqualTo(3);
+	}
+
+	// --- setup -------------------------------------------------------------------------------------------------
+
+	private Config config(String run, String cablecarResource) {
+		return CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + run, cablecarResource);
+	}
+
+	/** {@code count} travelers from A to B whose home activities all end at 00:00:00. */
+	private static RecordedEvents run(String run, Config config, int count) {
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", count, 0.0, 0.0, "fixed_");
+		return SimulationRun.run(scenario, new CablecarModule());
+	}
+
+	private String iterationFile(String run, int iteration, String name) {
+		return utils.getOutputDirectory() + run + "/ITERS/it." + iteration + "/" + iteration + "." + name;
+	}
+
+	private static List<Map<String, String>> serviceStarted(RecordedEvents events) {
+		return events.ofType(CablecarPassengerServiceEvent.class).stream().filter(e -> e.getKind() == Kind.SERVICE_STARTED)
+			.map(CablecarPassengerServiceEvent::getAttributes).toList();
+	}
+}

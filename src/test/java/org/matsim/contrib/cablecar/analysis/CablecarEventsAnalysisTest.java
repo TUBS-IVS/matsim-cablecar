@@ -1,0 +1,284 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State.BOARDED;
+import static org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State.IN_SERVICE_AT_END;
+import static org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State.WAITING_AT_END;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.events.ActivityEndEvent;
+import org.matsim.api.core.v01.events.ActivityStartEvent;
+import org.matsim.api.core.v01.events.Event;
+import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
+import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Result;
+import org.matsim.contrib.cablecar.evaluation.StationMeasures;
+import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
+import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
+import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
+import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
+import org.matsim.contrib.cablecar.events.CloseReason;
+import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.service.ServiceProcess;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
+import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
+import org.matsim.core.events.EventsUtils;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.testcases.MatsimTestUtils;
+
+/** The events analysis on synthetic events at the stops of fixture-6seat (T16, T27). */
+class CablecarEventsAnalysisTest {
+
+	private static final Id<TransitStopFacility> A = Id.create("cc_AB_A", TransitStopFacility.class);
+	private static final Id<TransitStopFacility> B = Id.create("cc_AB_B", TransitStopFacility.class);
+	private static final String CABIN = "cc_AB_0";
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private CablecarServiceIndex index;
+	private final List<PassengerRow> rows = new ArrayList<>();
+
+	@BeforeEach
+	void setUp() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(
+			CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-6seat.xml"));
+		index = CablecarServiceIndex.build(
+			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME), scenario.getTransitSchedule());
+	}
+
+	@Test
+	void censorsWaitingAndInServiceAtEnd() {
+		// p1 waits from 0, service 10–11, enters at 11, cabin departs at 12; p2 waits from 5, service 11–13; p3 waits from 8
+		Result result = run(12,
+			waits(0, "p1"), waits(5, "p2"), waits(8, "p3"),
+			boarding(10, "p1", 10, 11), enters(11, "p1"), boarding(11, "p2", 11, 13), departs(12));
+
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.facilityId()).isEqualTo(A);
+		assertThat(a.boardings()).isEqualTo(1);
+		assertThat(rows).extracting(PassengerRow::person, PassengerRow::state, PassengerRow::waitTime)
+			.containsExactlyInAnyOrder(tuple("p1", BOARDED, 10.0), tuple("p2", IN_SERVICE_AT_END, 6.0), tuple("p3", WAITING_AT_END, 4.0));
+		assertThat(waitingIntegral(result)).isEqualTo(20.0); // [0,10) + [5,11) + [8,12)
+		assertThat(a.maxWaiting()).isEqualTo(3);
+		assertThat(a.censoredMinimumWaits()).containsExactlyInAnyOrder(6.0, 4.0);
+		assertThat(a.waits()).containsExactly(10.0);
+		assertThat(a.waitsUntilBoarded()).containsExactly(11.0);
+		assertThat(a.waitsUntilDeparture()).containsExactly(12.0);
+		assertThat(a.waitsOfOpenTrips()).isEqualTo(1);
+		PassengerRow p1 = row("p1");
+		assertThat(p1.vehicle()).isEqualTo(CABIN);
+		assertThat(p1.boarded()).isEqualTo(11.0);
+		assertThat(p1.cabinDeparture()).isEqualTo(12.0);
+		assertThat(p1.tripDuration()).isNaN();
+		assertThat(row("p3").serviceStart()).isNaN();
+		assertThat(row("p3").vehicle()).isNull();
+		// the facility at B never boards: no queue, no minutes
+		assertThat(result.measures().get(1).facilityId()).isEqualTo(B);
+		assertThat(result.measures().get(1).minutes()).isEmpty();
+	}
+
+	@Test
+	void outOfOrderVirtualTimesAreIntegratedExactly() {
+		Result inOrder = run(20, waits(0, "p1"), boarding(15, "p1", 15, 16), waits(16, "p2"));
+		double inOrderIntegral = waitingIntegral(inOrder);
+		// virtual start 15 is reported at 16, after p2's waiting event at 16
+		Result late = run(20, waits(0, "p1"), waits(16, "p2"), boarding(16, "p1", 15, 16));
+
+		assertThat(inOrderIntegral).isEqualTo(19.0); // [0,15) + [16,20)
+		assertThat(waitingIntegral(late)).isEqualTo(inOrderIntegral);
+		StationMeasures a = late.measures().get(0);
+		assertThat(a.maxWaiting()).isEqualTo(1);
+		assertThat(a.minutes().get(0).maxWaiting()).isEqualTo(1);
+		assertThat(a.minutes().get(0).meanInService() * 60).isEqualTo(1.0);
+	}
+
+	@Test
+	void t27WaitsAreGroupedByQueueEntryMinute() {
+		Result result = run(400,
+			waits(30, "p1"), waits(50, "p2"), waits(70, "p3"),
+			boarding(90, "p3", 90, 91), enters(91, "p3"),
+			boarding(130, "p1", 130, 131), enters(131, "p1"),
+			boarding(350, "p2", 350, 351), enters(351, "p2"));
+
+		List<MinuteStats> minutes = result.measures().get(0).minutes();
+		assertThat(minutes).extracting(MinuteStats::minute).containsExactly(0, 1, 2, 3, 4, 5);
+		MinuteStats m0 = minutes.get(0);
+		assertThat(m0.queueEntries()).isEqualTo(2);
+		assertThat(m0.meanWaitOfEntries()).isEqualTo(200.0);
+		assertThat(m0.maxWaitOfEntries()).isEqualTo(300.0);
+		assertThat(m0.servicesStarted()).isZero();
+		assertThat(m0.waitingAtEnd()).isEqualTo(2);
+		MinuteStats m1 = minutes.get(1);
+		assertThat(m1.queueEntries()).isEqualTo(1);
+		assertThat(m1.meanWaitOfEntries()).isEqualTo(20.0);
+		assertThat(m1.servicesStarted()).isEqualTo(1);
+		assertThat(minutes.get(2).servicesStarted()).isEqualTo(1);
+		assertThat(minutes.get(3).meanWaitOfEntries()).isNaN();
+		assertThat(minutes.get(3).maxWaitOfEntries()).isNaN();
+		assertThat(minutes.get(5).waitingAtEnd()).isZero();
+	}
+
+	@Test
+	void t27TripsOfSixtyMinutesOrMoreAreLeftOut() {
+		List<Event> events = new ArrayList<>();
+		trip(events, "p10", 0, 600);
+		trip(events, "p59", 100, 59 * 60);
+		trip(events, "p60", 200, 3600);
+		trip(events, "p75", 300, 75 * 60);
+		trip(events, "open", 400, Double.NaN);
+		// a stage activity before the queue does not start a new trip
+		events.add(new ActivityStartEvent(0, Id.createPersonId("p10"), null, null, "pt interaction"));
+		events.add(new ActivityEndEvent(0, Id.createPersonId("p10"), null, null, "pt interaction"));
+		events.sort(Comparator.comparingDouble(Event::getTime));
+		Result result = run(5000, events.toArray(Event[]::new));
+
+		StationMeasures a = result.measures().get(0);
+		int graded = a.minutes().stream().flatMapToInt(m -> Arrays.stream(m.entriesByGrade())).sum();
+		assertThat(graded).isEqualTo(2);
+		assertThat(a.waitsOfLongTrips()).isEqualTo(2);
+		assertThat(a.waitsOfOpenTrips()).isEqualTo(1);
+		assertThat(a.waits()).hasSize(5);
+		assertThat(row("p10").tripDuration()).isEqualTo(600.0);
+		assertThat(row("p10").los()).isEqualTo("A");
+		assertThat(row("p59").tripDuration()).isEqualTo(59 * 60.0);
+		assertThat(row("p60").los()).isNull();
+		assertThat(row("open").tripDuration()).isNaN();
+	}
+
+	@Test
+	void rowsWaitForTheEndOfTheTrip() {
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		analysis.startIteration(0, rows::add);
+		EventsManager events = eventsFor(analysis);
+		process(events, activityEnd(0, "p1", "h"), waits(0, "p1"), boarding(10, "p1", 10, 11), enters(11, "p1"), departs(12));
+		assertThat(rows).isEmpty();
+
+		process(events, new ActivityStartEvent(100, Id.createPersonId("p1"), null, null, "w"));
+		assertThat(rows).singleElement().satisfies(r -> {
+			assertThat(r.tripDuration()).isEqualTo(100.0);
+			assertThat(r.cabinDeparture()).isEqualTo(12.0);
+			assertThat(r.state()).isEqualTo(BOARDED);
+		});
+		events.finishProcessing();
+		Result result = analysis.finish(100);
+		assertThat(rows).hasSize(1);
+		assertThat(result.measures().get(0).waitsOfOpenTrips()).isZero();
+		assertThat(result.measures().get(0).minutes().get(0).entriesByGrade()[0]).isEqualTo(1);
+	}
+
+	@Test
+	void countsAlightingsAndCabinVisits() {
+		Result result = run(60,
+			waits(0, "p1"),
+			new CablecarPassengerServiceEvent(20, Kind.SERVICE_STARTED, Id.createPersonId("x"), Id.createVehicleId(CABIN), B,
+				ServiceProcess.ALIGHTING, 20, 20.5, 0.5),
+			new CablecarStopVisitClosedEvent(28, Id.createVehicleId(CABIN), A, 2, 0, 2, 1, CloseReason.SHARING_LIMIT),
+			new CablecarStopVisitClosedEvent(40, Id.createVehicleId("cc_AB_1"), A, 6, 0, 6, 3, CloseReason.FULL),
+			new CablecarStopVisitClosedEvent(50, Id.createVehicleId(CABIN), B, 0, 2, 0, 0, CloseReason.TERMINUS));
+
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.closedBySharingLimit()).isEqualTo(1);
+		assertThat(a.cabinsLeftWithFreeSeatsWhileWaiting()).isEqualTo(1);
+		assertThat(a.meanOccupancyAtDeparture()).isEqualTo(4.0);
+		assertThat(result.measures().get(1).alightings()).isEqualTo(1);
+		assertThat(result.measures().get(1).meanOccupancyAtDeparture()).isNaN();
+	}
+
+	// --- helpers -----------------------------------------------------------------------------------------------
+
+	private Result run(double endTime, Event... events) {
+		rows.clear();
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		analysis.startIteration(0, rows::add);
+		EventsManager manager = eventsFor(analysis);
+		process(manager, events);
+		manager.finishProcessing();
+		return analysis.finish(endTime);
+	}
+
+	private PassengerRow row(String person) {
+		return rows.stream().filter(r -> r.person().equals(person)).findFirst().orElseThrow();
+	}
+
+	private static EventsManager eventsFor(CablecarEventsAnalysis analysis) {
+		EventsManager events = EventsUtils.createEventsManager();
+		events.addHandler(analysis);
+		events.initProcessing();
+		return events;
+	}
+
+	private static void process(EventsManager manager, Event... events) {
+		for (Event e : events) {
+			manager.processEvent(e);
+		}
+	}
+
+	private static double waitingIntegral(Result result) {
+		return result.measures().get(0).minutes().stream().mapToDouble(m -> m.meanWaiting() * 60).sum();
+	}
+
+	/** A trip from h to w with a 10 s wait at A; no w if the duration is NaN. */
+	private static void trip(List<Event> events, String person, double start, double duration) {
+		events.add(activityEnd(start, person, "h"));
+		events.add(waits(start, person));
+		events.add(boarding(start + 10, person, start + 10, start + 11));
+		events.add(enters(start + 11, person));
+		if (!Double.isNaN(duration)) {
+			events.add(new ActivityStartEvent(start + duration, Id.createPersonId(person), null, null, "w"));
+		}
+	}
+
+	private static ActivityEndEvent activityEnd(double time, String person, String type) {
+		return new ActivityEndEvent(time, Id.createPersonId(person), null, null, type);
+	}
+
+	private static AgentWaitingForPtEvent waits(double time, String person) {
+		return new AgentWaitingForPtEvent(time, Id.createPersonId(person), A, B);
+	}
+
+	private static CablecarPassengerServiceEvent boarding(double time, String person, double start, double end) {
+		return new CablecarPassengerServiceEvent(time, Kind.SERVICE_STARTED, Id.createPersonId(person),
+			Id.createVehicleId(CABIN), A, ServiceProcess.BOARDING, start, end, end - start);
+	}
+
+	private static PersonEntersVehicleEvent enters(double time, String person) {
+		return new PersonEntersVehicleEvent(time, Id.createPersonId(person), Id.createVehicleId(CABIN));
+	}
+
+	private static VehicleDepartsAtFacilityEvent departs(double time) {
+		return new VehicleDepartsAtFacilityEvent(time, Id.createVehicleId(CABIN), A, 0.0);
+	}
+}

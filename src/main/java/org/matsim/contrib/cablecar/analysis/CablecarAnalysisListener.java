@@ -1,0 +1,103 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import java.util.List;
+
+import com.google.inject.Inject;
+import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRowSink;
+import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Result;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator;
+import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
+import org.matsim.contrib.cablecar.evaluation.CablecarReportWriter;
+import org.matsim.contrib.cablecar.evaluation.CablecarReportWriter.PassengerFile;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.controler.OutputDirectoryHierarchy;
+import org.matsim.core.controler.events.IterationEndsEvent;
+import org.matsim.core.controler.events.IterationStartsEvent;
+import org.matsim.core.controler.events.StartupEvent;
+import org.matsim.core.controler.listener.IterationEndsListener;
+import org.matsim.core.controler.listener.IterationStartsListener;
+import org.matsim.core.controler.listener.StartupListener;
+
+/**
+ * Starts the events analysis in every iteration and, in the iterations that write outputs, evaluates its measures and
+ * writes the three analysis files (§7.5). An iteration writes if {@code writeAnalysisInterval > 0} and it is the
+ * first, the last or a multiple of the interval. The analysis runs in every iteration; it only observes.
+ */
+public final class CablecarAnalysisListener implements StartupListener, IterationStartsListener, IterationEndsListener {
+
+	private final CablecarEventsAnalysis analysis;
+	private final CablecarSpecification spec;
+	private final OutputDirectoryHierarchy io;
+	private final Config config;
+
+	private PassengerFile passengers;
+
+	@Inject
+	CablecarAnalysisListener(CablecarEventsAnalysis analysis, CablecarSpecification spec, OutputDirectoryHierarchy io,
+			Config config) {
+		this.analysis = analysis;
+		this.spec = spec;
+		this.io = io;
+		this.config = config;
+	}
+
+	@Override
+	public void notifyStartup(StartupEvent event) {
+		// nothing yet; the run-level outputs hook in here
+	}
+
+	@Override
+	public void notifyIterationStarts(IterationStartsEvent event) {
+		int iteration = event.getIteration();
+		PassengerRowSink sink = PassengerRowSink.NONE;
+		if (writes(iteration)) {
+			passengers = CablecarReportWriter.openPassengers(io.getIterationFilename(iteration, CablecarReportWriter.PASSENGERS_FILE));
+			sink = passengers;
+		}
+		analysis.startIteration(iteration, sink);
+	}
+
+	@Override
+	public void notifyIterationEnds(IterationEndsEvent event) {
+		double endTime = analysis.lastEventTime();
+		Result result = analysis.finish(Double.isFinite(endTime) ? endTime : 0);
+		if (passengers == null) {
+			return;
+		}
+		passengers.close();
+		passengers = null;
+		int iteration = event.getIteration();
+		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(result.measures(), spec);
+		CablecarReportWriter.writeStations(evaluations, io.getIterationFilename(iteration, CablecarReportWriter.STATIONS_FILE));
+		CablecarReportWriter.writeQueuePerMinute(evaluations,
+				io.getIterationFilename(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE));
+	}
+
+	private boolean writes(int iteration) {
+		int interval = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getWriteAnalysisInterval();
+		return interval > 0 && (iteration == config.controller().getFirstIteration()
+				|| iteration == config.controller().getLastIteration() || iteration % interval == 0);
+	}
+}
