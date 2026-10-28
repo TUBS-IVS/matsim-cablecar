@@ -168,6 +168,38 @@ class CablecarTrajectoryExporterTest {
 	}
 
 	@Test
+	void singleVisitOnASectionWithoutHeightsIsFlagged() throws IOException {
+		exporter.handleEvent(arrives("AC", 0, 1, 340)); // B starts section BC, which has no heights
+
+		JsonNode feature = write().get(0);
+		assertThat(feature.get("properties").get("heightsKnown").asBoolean()).isFalse();
+		assertThat(feature.get("properties").get("complete").asBoolean()).isFalse();
+		assertThat(points(feature)).hasSize(1);
+	}
+
+	@Test
+	void visitsThatSkipAStopMakeTheRunIncompleteWithoutAborting() throws IOException {
+		exporter.handleEvent(arrives("AC", 0, 0, 100));
+		exporter.handleEvent(departs("AC", 0, 0, 112));
+		exporter.handleEvent(arrives("AC", 0, 2, 600));
+		run("AC", 1, 100, 112, 340, 352, 600, 612);
+
+		JsonNode features = write();
+		assertThat(features).hasSize(2);
+		assertThat(features.get(0).get("properties").get("complete").asBoolean()).isFalse();
+		assertThat(features.get(1).get("properties").get("complete").asBoolean()).isTrue();
+	}
+
+	@Test
+	void runNotStartingAtTheFirstStopIsIncomplete() throws IOException {
+		exporter.handleEvent(arrives("AC", 0, 1, 340));
+		exporter.handleEvent(departs("AC", 0, 1, 352));
+		exporter.handleEvent(arrives("AC", 0, 2, 600));
+
+		assertThat(write().get(0).get("properties").get("complete").asBoolean()).isFalse();
+	}
+
+	@Test
 	void resetDiscardsTheRunsOfThePreviousIteration() throws IOException {
 		run("AC", 0, 100, 112, 340, 352, 600, 612);
 		exporter.reset(1);

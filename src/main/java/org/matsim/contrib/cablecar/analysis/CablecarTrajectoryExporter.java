@@ -30,6 +30,8 @@ import java.util.OptionalDouble;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.inject.Inject;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometry;
@@ -59,6 +61,8 @@ import org.matsim.vehicles.Vehicle;
  */
 public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilityEventHandler,
 		VehicleDepartsAtFacilityEventHandler {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarTrajectoryExporter.class);
 
 	public static final String FILE = "cablecar_trajectories.json";
 
@@ -137,67 +141,89 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 		}
 	}
 
+	/** The points of one run and what is known about them. */
+	private static final class Trajectory {
+		final List<List<Double>> points = new ArrayList<>();
+		boolean heightsKnown = true;
+		boolean complete = true;
+	}
+
 	private Map<String, Object> feature(Id<Vehicle> vehicle, List<Visit> visits, CoordinateTransformation toWgs84) {
 		CablecarService service = index.forVehicle(vehicle).orElseThrow();
 		List<StopTemplate> stops = service.route().stops();
 		Line line = spec.lines().stream().filter(l -> l.id().equals(service.route().lineId())).findFirst().orElseThrow();
-		List<List<Double>> points = new ArrayList<>();
-		boolean heightsKnown = true;
+		Trajectory trajectory = new Trajectory();
 
 		for (int i = 0; i < visits.size(); i++) {
 			Visit visit = visits.get(i);
-			Visit next = i + 1 < visits.size() ? visits.get(i + 1) : null;
-			double arrival = Double.isNaN(visit.arrival) ? visit.departure : visit.arrival;
-			double departure = Double.isNaN(visit.departure) ? visit.arrival : visit.departure;
-			// the section towards the next stop gives the station position; the last visit uses the section before it
-			CablecarGeometry outgoing = next == null ? null : geometry(line, stops, visit.stop, next.stop);
-			Position at;
-			if (outgoing != null) {
-				at = position(outgoing, 0, toWgs84);
-			} else if (i > 0) {
-				CablecarGeometry incoming = geometry(line, stops, visits.get(i - 1).stop, visit.stop);
-				at = position(incoming, incoming.length(), toWgs84);
-			} else if (visit.stop + 1 < stops.size()) {
-				at = position(geometry(line, stops, visit.stop, visit.stop + 1), 0, toWgs84);
-			} else {
-				at = position(geometry(line, stops, visit.stop - 1, visit.stop), Double.POSITIVE_INFINITY, toWgs84);
-			}
-			points.add(point(at, arrival));
-			if (!Double.isNaN(visit.departure)) {
-				points.add(point(at, departure));
-			}
-			if (next != null) {
-				CablecarGeometry geometry = outgoing;
-				heightsKnown &= geometry.heightsConsistent();
-				double arrivalAtNext = Double.isNaN(next.arrival) ? next.departure : next.arrival;
-				List<Coord> vertices = geometry.vertices();
-				double length = geometry.length();
-				double s = 0;
-				for (int v = 1; v < vertices.size() - 1; v++) {
-					s += Math.hypot(vertices.get(v).getX() - vertices.get(v - 1).getX(),
-						vertices.get(v).getY() - vertices.get(v - 1).getY());
-					double fraction = length > 0 ? s / length : 0;
-					points.add(point(position(geometry, s, toWgs84), departure + (arrivalAtNext - departure) * fraction));
-				}
+			addStation(trajectory, line, stops, visit, toWgs84);
+			if (i + 1 < visits.size()) {
+				addSection(trajectory, line, stops, visit, visits.get(i + 1), toWgs84);
 			}
 		}
-
+		Visit first = visits.get(0);
 		Visit last = visits.get(visits.size() - 1);
-		boolean complete = last.stop == stops.size() - 1 && !Double.isNaN(last.arrival);
+		boolean complete = trajectory.complete && first.stop == 0 && last.stop == stops.size() - 1
+			&& !Double.isNaN(last.arrival);
+
 		Map<String, Object> properties = new LinkedHashMap<>();
 		properties.put("vehicle", vehicle.toString());
 		properties.put("line", service.route().lineId());
 		properties.put("route", service.route().routeId());
 		properties.put("complete", complete);
-		properties.put("heightsKnown", heightsKnown);
+		properties.put("heightsKnown", trajectory.heightsKnown);
 		Map<String, Object> geometry = new LinkedHashMap<>();
 		geometry.put("type", "LineString");
-		geometry.put("coordinates", points);
+		geometry.put("coordinates", trajectory.points);
 		Map<String, Object> feature = new LinkedHashMap<>();
 		feature.put("type", "Feature");
 		feature.put("geometry", geometry);
 		feature.put("properties", properties);
 		return feature;
+	}
+
+	/** The station at its arrival and, if the cabin has left, at its departure. */
+	private void addStation(Trajectory trajectory, Line line, List<StopTemplate> stops, Visit visit,
+			CoordinateTransformation toWgs84) {
+		// the station lies at the start of the next section, or at the end of the previous one at the last stop
+		boolean lastStop = visit.stop == stops.size() - 1;
+		CablecarGeometry section = lastStop ? geometry(line, stops, visit.stop - 1, visit.stop)
+			: geometry(line, stops, visit.stop, visit.stop + 1);
+		if (section == null) {
+			trajectory.complete = false;
+			return;
+		}
+		trajectory.heightsKnown &= section.heightsConsistent();
+		Position at = position(section, lastStop ? section.length() : 0, toWgs84);
+		double arrival = Double.isNaN(visit.arrival) ? visit.departure : visit.arrival;
+		trajectory.points.add(point(at, arrival));
+		if (!Double.isNaN(visit.departure)) {
+			trajectory.points.add(point(at, visit.departure));
+		}
+	}
+
+	/** The vertices between two visited stops, timed in proportion to their arc length. */
+	private void addSection(Trajectory trajectory, Line line, List<StopTemplate> stops, Visit from, Visit to,
+			CoordinateTransformation toWgs84) {
+		CablecarGeometry section = to.stop == from.stop + 1 ? geometry(line, stops, from.stop, to.stop) : null;
+		if (section == null) {
+			LOG.warn("the run has no section between its visited stops {} and {}; the trajectory is incomplete",
+				stops.get(from.stop).stationId(), stops.get(to.stop).stationId());
+			trajectory.complete = false;
+			return;
+		}
+		trajectory.heightsKnown &= section.heightsConsistent();
+		double departure = Double.isNaN(from.departure) ? from.arrival : from.departure;
+		double arrival = Double.isNaN(to.arrival) ? to.departure : to.arrival;
+		List<Coord> vertices = section.vertices();
+		double length = section.length();
+		double s = 0;
+		for (int v = 1; v < vertices.size() - 1; v++) {
+			s += Math.hypot(vertices.get(v).getX() - vertices.get(v - 1).getX(),
+				vertices.get(v).getY() - vertices.get(v - 1).getY());
+			double fraction = length > 0 ? s / length : 0;
+			trajectory.points.add(point(position(section, s, toWgs84), departure + (arrival - departure) * fraction));
+		}
 	}
 
 	/** The geometry of the section between two consecutive stops, reversed if the route runs against the section. */
@@ -212,7 +238,8 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 				return CablecarGeometry.of(spec, section, true);
 			}
 		}
-		throw new IllegalStateException("line " + line.id() + " has no section between " + from + " and " + to);
+		LOG.warn("line {} has no section between {} and {}", line.id(), from, to);
+		return null;
 	}
 
 	private record Position(double lon, double lat, double altitude) {
