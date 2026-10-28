@@ -23,14 +23,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder.BY_VEHICLE_ID;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
 
 import org.assertj.core.util.DoubleComparator;
 import org.junit.jupiter.api.Test;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.events.CloseReason;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
+import org.matsim.contrib.cablecar.service.ServiceKey;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.contrib.cablecar.testing.FixedDurationSource;
 
@@ -116,16 +120,29 @@ class CablecarStopServiceTest {
 
 	@Test
 	void t5HeadDeferral() {
-		FakeStopEngine e = FakeStopEngine.at("A", 6, FixedDurationSource.of(Map.of("p1", 5.0, "p2", 4.0, "p3", 1.0), 1.0))
-				.cabin("c1", firstStation(0, 8), 0, 0)
+		FixedDurationSource fixed = FixedDurationSource.of(Map.of("p1", 5.0, "p2", 4.0, "p3", 1.0), 1.0);
+		Map<ServiceKey, Integer> draws = new HashMap<>();
+		ServiceDurationSource counting = (key, model) -> {
+			draws.merge(key, 1, Integer::sum);
+			return fixed.draw(key, model);
+		};
+		FakeStopEngine e = FakeStopEngine.at("A", 6, counting)
+				.cabin("c1", firstStation(0, 8), 0, 0).cabin("c2", firstStation(12, 20), 0, 0)
 				.waiting(3, 0.0);
-		e.run(0, 10, BY_VEHICLE_ID);
+		e.run(0, 25, BY_VEHICLE_ID);
 		assertThat(e.boardedBy("c1")).containsExactly("p1");
-		assertThat(e.records()).noneMatch(r -> r.passenger().personId().toString().equals("p3"));
+		assertThat(e.records()).noneMatch(r -> r.passenger().personId().toString().equals("p3")
+				&& r.vehicleId().toString().equals("c1"));
 		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.HEAD_DID_NOT_FIT);
 		assertThat(e.summary("c1").occupancy()).isEqualTo(1);
+		assertThat(e.summary("c1").stillWaiting()).isEqualTo(2);
 		assertThat(e.durationAssigned()).containsExactly("p2@c1=4.0");
-		assertThat(e.stillWaiting()).isEqualTo(2);
+		// p2 is the head in the calls of seconds 5 to 8 and boards c2: one draw in total
+		assertThat(e.boardedBy("c2")).containsExactly("p2", "p3");
+		assertThat(e.record("p2")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart, ServiceRecord::duration)
+				.containsExactly("c2", 12.0, 4.0);
+		assertThat(draws).containsEntry(new ServiceKey(Id.create("p2", Person.class), 0, "A", ServiceProcess.BOARDING), 1);
+		assertThat(draws.values()).allMatch(n -> n == 1);
 	}
 
 	@Test
@@ -146,8 +163,8 @@ class CablecarStopServiceTest {
 				.cabin("c1", new VisitWindows(0, 2, 2, 10, true), 0, 1);
 		assertThatThrownBy(() -> e.run(0, 10, BY_VEHICLE_ID))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("c1_a1")
-				.hasMessageContaining("c1")
-				.hasMessageContaining("B");
+				.hasMessageContaining("person c1_a1")
+				.hasMessageContaining("vehicle c1")
+				.hasMessageContaining("stop B");
 	}
 }

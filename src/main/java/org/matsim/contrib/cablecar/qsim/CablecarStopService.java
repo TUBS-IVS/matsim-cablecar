@@ -87,12 +87,12 @@ public final class CablecarStopService {
 		if (closed) {
 			throw new IllegalStateException("visit of " + vehicleId + " at " + stationId + " is already closed");
 		}
+		if (!started && now != windows.arrival()) {
+			throw new IllegalStateException("first call for " + vehicleId + " at " + stationId + " at " + now
+					+ " instead of the arrival " + windows.arrival());
+		}
 		station.observe(candidates, now);
 		if (!started) {
-			if (now != windows.arrival()) {
-				throw new IllegalStateException("first call for " + vehicleId + " at " + stationId + " at " + now
-						+ " instead of the arrival " + windows.arrival());
-			}
 			alightQueue.addAll(leaving);
 			started = true;
 		}

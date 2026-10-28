@@ -74,18 +74,21 @@ final class FakeStopEngine {
 
 		@Override
 		public boolean completeAlighting(PassengerRef p, double now) {
-			if (!cabin.alightingHere.remove(p) || !cabin.onBoard.remove(p)) {
+			if (!cabin.alightingHere.contains(p) || !cabin.onBoard.contains(p)) {
 				return false;
 			}
+			cabin.alightingHere.remove(p);
+			cabin.onBoard.remove(p);
 			alighted++;
 			return true;
 		}
 
 		@Override
 		public boolean completeBoarding(PassengerRef p, double now) {
-			if (!waiting.remove(p) || cabin.onBoard.size() >= capacity) {
+			if (!waiting.contains(p) || cabin.onBoard.size() >= capacity) {
 				return false;
 			}
+			waiting.remove(p);
 			cabin.onBoard.add(p);
 			cabin.boarded.add(p.personId().toString());
 			boardingCallbackTimes.put(p.personId().toString(), now);
