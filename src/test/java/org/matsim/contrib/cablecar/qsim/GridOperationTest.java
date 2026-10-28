@@ -23,9 +23,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
@@ -55,6 +57,7 @@ import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
 import org.matsim.core.config.Config;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.Controler;
+import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
@@ -197,6 +200,34 @@ class GridOperationTest {
 		List<Map<String, String>> second = serviceStartedAttributes(events.iteration(1));
 		assertThat(first).hasSize(12); // 6 boardings, 6 alightings
 		assertThat(second).isEqualTo(first);
+	}
+
+	/**
+	 * §10: a draw left open at the end of iteration 0 (the head that fit no cabin) does not reach iteration 1, so
+	 * iteration 1 draws exactly as often as iteration 0. A registry kept across iterations would hand the open draw
+	 * on and draw once less.
+	 */
+	@Test
+	void openDrawsDoNotReachTheNextIteration() {
+		Config config = config("fixture-s3.xml", "opendraws");
+		config.controller().setLastIteration(1);
+		Scenario scenario = scenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 12, Time.parseTime("06:59:00"), 1.0, "fixed_");
+		AtomicInteger draws = new AtomicInteger();
+		List<Integer> drawsPerIteration = new ArrayList<>();
+		ServiceDurationSource counting = (key, model) -> {
+			draws.incrementAndGet();
+			return key.process() == ServiceProcess.BOARDING ? 1.8 : 1.0;
+		};
+		SimulationRun.run(scenario, new CablecarModule(), durations(counting), new AbstractModule() {
+			@Override
+			public void install() {
+				addControllerListenerBinding().toInstance((IterationEndsListener) event -> drawsPerIteration.add(draws.getAndSet(0)));
+			}
+		});
+
+		// 4 boardings per cabin in an 8 s window, 2 cabins: 8 boardings, 8 alightings and the open draw of fixed_8
+		assertThat(drawsPerIteration).containsExactly(17, 17);
 	}
 
 	/**

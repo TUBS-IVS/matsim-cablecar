@@ -182,8 +182,9 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		}
 
 		/**
-		 * The facility's waiting list in FIFO order, without the people whose boarding has started or completed: SBB
-		 * keeps a person in the list until {@code handlePassengerEntering} has run.
+		 * The facility's waiting list in FIFO order, without the people whose boarding has started: SBB keeps a person
+		 * in the list until {@code handlePassengerEntering} has run. The check against the vehicle's passengers is
+		 * defensive; {@code handlePassengerEntering} removes the person from the list in the same call.
 		 */
 		@Override
 		public List<PassengerRef> waitingList() {

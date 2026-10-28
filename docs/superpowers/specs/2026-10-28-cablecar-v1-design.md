@@ -288,7 +288,7 @@ Config group `cablecar`:
 
 The existing groups stay in charge: `qsim` (1 s step), `global.randomSeed`, `transit`, `swissRailRaptor`, `SBBPt.deterministicServiceModes`, and `controller` for output and events. The cable car module never changes them silently. The validator checks them and fails with a clear message, for example when `cablecar` is missing from the deterministic modes, the step size is not 1 s, or DSim is configured.
 
-Activation: install `CablecarModule` and `SBBTransitModule` explicitly. The SBB config group must be registered before the scenario is created. Loading the config group alone changes nothing.
+Activation: install `CablecarModule` and `SBBTransitModule` explicitly. The SBB config group must be registered before the scenario is created. Loading the config group alone changes nothing. `SBBTransitModule` only installs the SBB engine; the runner must also select it with `controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components))`, otherwise the core transit engine drives the cabins on the network. `CablecarQSimModule` fails fast with a clear message when the SBB engine is not among the QSim components.
 
 ## 10. Components (proposed)
 

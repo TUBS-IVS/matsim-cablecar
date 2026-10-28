@@ -50,7 +50,9 @@ public final class CablecarQSimModule extends AbstractQSimModule {
 		bind(CablecarTransitStopHandlerFactory.class);
 	}
 
+	/** One factory per QSim, so all cabins of an iteration share its model cache. */
 	@Provides
+	@Singleton
 	TransitStopHandlerFactory stopHandlerFactory(CablecarTransitStopHandlerFactory factory,
 			QSimComponentsConfig components) {
 		if (!components.hasNamedComponent(SBBTransitEngineQSimModule.COMPONENT_NAME)) {
