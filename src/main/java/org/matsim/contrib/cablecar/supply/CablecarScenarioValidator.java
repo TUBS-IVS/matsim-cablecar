@@ -254,7 +254,7 @@ public final class CablecarScenarioValidator {
 						+ alighting.get().supportMax() + " s = " + needed + " s exceeds alightingClose " + stop.alightingClose()));
 			}
 		}
-		if (boards && boarding.isPresent() && stop.boardingOpen().isPresent() && stop.boardingClose().isPresent()) {
+		if (boards && boarding.isPresent() && Double.isFinite(boarding.get().supportMax()) && stop.boardingOpen().isPresent() && stop.boardingClose().isPresent()) {
 			double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
 			if (boarding.get().supportMax() > window) {
 				problems.add(new ValidationProblem(Code.BOARDING_SUPPORT, where, "longest boarding " + boarding.get().supportMax()

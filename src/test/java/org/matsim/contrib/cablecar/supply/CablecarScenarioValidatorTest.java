@@ -217,6 +217,14 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
+	void unboundedBoardingProfileReportsOnlyUnbounded() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Gamma("board", 2.0, 0.5, Optional.empty())), spec.sharingRules(),
+				spec.lines());
+		assertOnly(Code.UNBOUNDED_PROFILE, "profile board");
+	}
+
+	@Test
 	void nonPositiveDurationFails() throws Exception {
 		init();
 		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 0.0, 1.4, 2.0, Optional.empty())),
