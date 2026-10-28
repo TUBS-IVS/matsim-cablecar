@@ -13,11 +13,28 @@ heights can be exported as GeoJSON and as cabin trajectories for visualization.
 
 ## Status
 
-Design phase, no code yet. The design spec lives in `docs/superpowers/specs/`.
+v1 is under construction. The design spec lives in `docs/superpowers/specs/`.
 
 - Target: MATSim 2026.0, Java 25
 - First test case: a small grid scenario
 - First larger application: the Sioux Falls scenario
+
+## Requirements
+
+- JDK 25. In PowerShell, run `. .\scripts\env.ps1` first. It selects the newest
+  Temurin 25 under `C:\Program Files\Eclipse Adoptium` for the current shell only.
+- Maven comes with the wrapper (`mvnw`, Maven 3.9.8).
+
+## Build
+
+```powershell
+. .\scripts\env.ps1
+.\mvnw verify
+```
+
+## License
+
+GPL-2.0-or-later, see `LICENSE`.
 
 ## Reference
 
