@@ -1,0 +1,91 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.config;
+
+import java.net.URL;
+import java.util.Map;
+
+import org.matsim.core.config.ReflectiveConfigGroup;
+
+/** The {@code cablecar} config group. */
+public final class CablecarConfigGroup extends ReflectiveConfigGroup {
+
+	public static final String GROUP_NAME = "cablecar";
+
+	private static final String CABLECAR_FILE = "cablecarFile";
+	private static final String WRITE_ANALYSIS_INTERVAL = "writeAnalysisInterval";
+	private static final String WRITE_GEOMETRY = "writeGeometry";
+
+	private String cablecarFile;
+	private int writeAnalysisInterval = 1;
+	private boolean writeGeometry = true;
+
+	public CablecarConfigGroup() {
+		super(GROUP_NAME);
+	}
+
+	@Override
+	public Map<String, String> getComments() {
+		Map<String, String> comments = super.getComments();
+		comments.put(CABLECAR_FILE, "Path to cablecar.xml, relative to the config file. Required.");
+		comments.put(WRITE_ANALYSIS_INTERVAL, "Write the analysis files in the first and last iteration and every n-th iteration. "
+				+ "0 switches them off; operation and events are not affected. Default: 1.");
+		comments.put(WRITE_GEOMETRY, "Write the geometry once at startup. Default: true.");
+		return comments;
+	}
+
+	@StringGetter(CABLECAR_FILE)
+	public String getCablecarFile() {
+		return cablecarFile;
+	}
+
+	@StringSetter(CABLECAR_FILE)
+	public void setCablecarFile(String cablecarFile) {
+		this.cablecarFile = cablecarFile;
+	}
+
+	@StringGetter(WRITE_ANALYSIS_INTERVAL)
+	public int getWriteAnalysisInterval() {
+		return writeAnalysisInterval;
+	}
+
+	@StringSetter(WRITE_ANALYSIS_INTERVAL)
+	public void setWriteAnalysisInterval(int writeAnalysisInterval) {
+		this.writeAnalysisInterval = writeAnalysisInterval;
+	}
+
+	@StringGetter(WRITE_GEOMETRY)
+	public boolean isWriteGeometry() {
+		return writeGeometry;
+	}
+
+	@StringSetter(WRITE_GEOMETRY)
+	public void setWriteGeometry(boolean writeGeometry) {
+		this.writeGeometry = writeGeometry;
+	}
+
+	/** Resolves {@code cablecarFile} against the config file's location. */
+	public URL getCablecarFileURL(URL configContext) {
+		if (cablecarFile == null || cablecarFile.isBlank()) {
+			throw new IllegalStateException("config parameter " + GROUP_NAME + "." + CABLECAR_FILE + " is required");
+		}
+		return getInputFileURL(configContext, cablecarFile);
+	}
+}

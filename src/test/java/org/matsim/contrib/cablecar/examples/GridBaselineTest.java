@@ -49,7 +49,7 @@ class GridBaselineTest {
 
 	@Test
 	void ptTutorialLoadsFromMatsimExamples() {
-		Scenario s = CreateCablecarGridExample.createBaseScenario(CreateCablecarGridExample.createConfig(utils.getOutputDirectory()));
+		Scenario s = CreateCablecarGridExample.createBaseScenario(CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml"));
 		assertThat(s.getNetwork().getNodes()).hasSize(19);
 		assertThat(s.getNetwork().getLinks()).hasSize(54);
 		assertThat(blueLineVehicleIds(s)).doesNotHaveDuplicates().hasSize(blueLineDepartureCount(s));
@@ -104,8 +104,8 @@ class GridBaselineTest {
 	}
 
 	private Run runPlainCablecar(int travelers) {
-		Scenario scenario = CreateCablecarGridExample.createBaseScenario(CreateCablecarGridExample.createConfig(utils.getOutputDirectory()));
-		CreateCablecarGridExample.addPlainCablecarLine(scenario);
+		Scenario scenario = CreateCablecarGridExample.createScenario(
+			CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml"));
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AC", "A", "C", travelers, Time.parseTime("07:00:00"), 4.0, "fixed_");
 		return new Run(scenario, SimulationRun.run(scenario));
 	}

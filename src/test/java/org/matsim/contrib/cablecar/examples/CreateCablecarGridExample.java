@@ -19,6 +19,12 @@
 
 package org.matsim.contrib.cablecar.examples;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Set;
 
@@ -28,13 +34,13 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.network.Link;
-import org.matsim.api.core.v01.network.Network;
-import org.matsim.api.core.v01.network.Node;
 import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.PopulationFactory;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ReplanningConfigGroup.StrategySettings;
@@ -61,7 +67,7 @@ import org.matsim.vehicles.Vehicles;
 
 /**
  * Grid scenario for the cable car: MATSim's pt-tutorial plus a feeder bus, a direct bus and, for the
- * stock-SBB baseline, a hand-made cable car line.
+ * cable car line generated from {@code cablecar.xml}.
  */
 public final class CreateCablecarGridExample {
 
@@ -71,11 +77,16 @@ public final class CreateCablecarGridExample {
 	private CreateCablecarGridExample() {
 	}
 
-	/** The pt-tutorial configuration with the SBB deterministic cable car mode and a single iteration. */
-	public static Config createConfig(String outputDirectory) {
+	/**
+	 * The pt-tutorial configuration with the SBB deterministic cable car mode and a single iteration. Copies the
+	 * cablecar.xml test resource into the output directory and points {@code cablecar.cablecarFile} to the copy.
+	 */
+	public static Config createConfig(String outputDirectory, String cablecarResource) {
 		Config config = ConfigUtils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("pt-tutorial"), "0.config.xml"));
 		SBBTransitConfigGroup sbb = ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class);
 		sbb.setDeterministicServiceModes(Set.of(CABLECAR_MODE));
+		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		cablecar.setCablecarFile(copyResource(cablecarResource, outputDirectory).toAbsolutePath().toString());
 		config.plans().setInputFile(null);
 		config.controller().setLastIteration(0);
 		config.controller().setOutputDirectory(outputDirectory);
@@ -89,6 +100,27 @@ public final class CreateCablecarGridExample {
 		bestScore.setWeight(1.0);
 		config.replanning().addStrategySettings(bestScore);
 		return config;
+	}
+
+	private static Path copyResource(String resource, String outputDirectory) {
+		try (InputStream in = CreateCablecarGridExample.class.getResourceAsStream("/cablecar/" + resource)) {
+			if (in == null) {
+				throw new IllegalArgumentException("Unknown test resource cablecar/" + resource);
+			}
+			Path target = Path.of(outputDirectory, resource);
+			Files.createDirectories(target.getParent());
+			Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+			return target;
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** The base scenario plus the cable car supply generated from the configured cablecar.xml. */
+	public static Scenario createScenario(Config config) {
+		Scenario scenario = createBaseScenario(config);
+		CablecarSupplyBuilder.addCablecars(scenario);
+		return scenario;
 	}
 
 	/** Loads the pt-tutorial, gives every Blue Line departure its own vehicle and adds the two bus lines. */
@@ -168,82 +200,9 @@ public final class CreateCablecarGridExample {
 	}
 
 	/**
-	 * Adds the cable car as an ordinary deterministic line (stock SBB, default stop handler). Route {@code cc_AC}
-	 * of line {@code cc_L1} runs A - B - C. Task 2.2 replaces this by the supply builder.
-	 */
-	public static void addPlainCablecarLine(Scenario scenario) {
-		Network network = scenario.getNetwork();
-		TransitSchedule schedule = scenario.getTransitSchedule();
-		TransitScheduleFactory f = schedule.getFactory();
-
-		String[] stations = {"A", "B", "C"};
-		Coord[] coords = {new Coord(1050, 2000), new Coord(2500, 2500), new Coord(3900, 3000)};
-		// Link 0 is a 1 m loop at A; section A-B is 1540 m, B-C the straight line; 240 s per section.
-		double[] lengths = {1, 1540, Math.hypot(1400, 500)};
-		double sectionTime = 240;
-
-		Node[] nodes = new Node[3];
-		for (int i = 0; i < 3; i++) {
-			nodes[i] = network.getFactory().createNode(Id.createNodeId("cc_" + stations[i]), coords[i]);
-			network.addNode(nodes[i]);
-		}
-		Link[] links = new Link[3];
-		for (int i = 0; i < 3; i++) {
-			Node from = i == 0 ? nodes[0] : nodes[i - 1];
-			links[i] = network.getFactory().createLink(Id.createLinkId("cc_AC_" + i), from, nodes[i]);
-			links[i].setLength(lengths[i]);
-			links[i].setFreespeed(i == 0 ? 1.0 : lengths[i] / sectionTime);
-			links[i].setCapacity(9999);
-			links[i].setNumberOfLanes(1);
-			links[i].setAllowedModes(Set.of(CABLECAR_MODE));
-			network.addLink(links[i]);
-		}
-
-		// Offsets relative to the cabin arrival at A (departure offset = boarding close; last stop: alighting close).
-		double[] arrival = {0, 256, 520};
-		double[] departure = {12, 276, 532};
-		TransitRouteStop[] stops = new TransitRouteStop[3];
-		for (int i = 0; i < 3; i++) {
-			TransitStopFacility facility = f.createTransitStopFacility(
-				Id.create("cc_AC_" + stations[i], TransitStopFacility.class), coords[i], false);
-			facility.setLinkId(links[i].getId());
-			facility.setName(stations[i]);
-			schedule.addStopFacility(facility);
-			TransitRouteStop.Builder<?> builder = f.createTransitRouteStopBuilder(facility)
-				.awaitDepartureTime(true).departureOffset(departure[i]);
-			if (i > 0) {
-				builder.arrivalOffset(arrival[i]);
-			}
-			stops[i] = builder.build();
-		}
-
-		NetworkRoute networkRoute = RouteUtils.createLinkNetworkRouteImpl(links[0].getId(), List.of(links[1].getId()), links[2].getId());
-		TransitRoute route = f.createTransitRoute(Id.create("cc_AC", TransitRoute.class), networkRoute, List.of(stops), CABLECAR_MODE);
-
-		VehicleType cabin = VehicleUtils.createVehicleType(Id.create("cc_cabin", VehicleType.class));
-		cabin.getCapacity().setSeats(10);
-		cabin.getCapacity().setStandingRoom(0);
-		cabin.setNetworkMode(CABLECAR_MODE);
-		scenario.getTransitVehicles().addVehicleType(cabin);
-
-		// First boarding close 07:00:00, last 08:00:00, headway 12 s; the MATSim departure is the cabin arrival at A.
-		int k = 0;
-		for (double close = Time.parseTime("07:00:00"); close <= Time.parseTime("08:00:00"); close += 12, k++) {
-			Id<Vehicle> vehicleId = Id.createVehicleId("cc_AC_" + k);
-			scenario.getTransitVehicles().addVehicle(VehicleUtils.createVehicle(vehicleId, cabin));
-			Departure d = f.createDeparture(Id.create("cc_AC_" + k, Departure.class), close - departure[0]);
-			d.setVehicleId(vehicleId);
-			route.addDeparture(d);
-		}
-		TransitLine line = f.createTransitLine(Id.create("cc_L1", TransitLine.class));
-		line.addRoute(route);
-		schedule.addTransitLine(line);
-	}
-
-	/**
 	 * Adds {@code count} handcrafted travelers on one transit route. Person {@code idPrefix + i} leaves {@code h} at
 	 * the access facility at {@code firstEnd + i * spacing}, rides the route and starts {@code w} at the egress facility.
-	 * Facilities are given by id or name; the route by id (with or without the {@code cc_} prefix).
+	 * Facilities are given by id, name or station id (the id suffix); the route by id (with or without the {@code cc_} prefix).
 	 */
 	public static void addFixedTravelers(Scenario s, String routeId, String fromStation, String toStation, int count,
 			double firstEnd, double spacing, String idPrefix) {
@@ -289,7 +248,8 @@ public final class CreateCablecarGridExample {
 	private static TransitStopFacility findFacility(TransitRoute route, String station) {
 		for (TransitRouteStop stop : route.getStops()) {
 			TransitStopFacility facility = stop.getStopFacility();
-			if (facility.getId().toString().equals(station) || station.equals(facility.getName())) {
+			if (facility.getId().toString().equals(station) || station.equals(facility.getName())
+				|| facility.getId().toString().endsWith("_" + station)) {
 				return facility;
 			}
 		}

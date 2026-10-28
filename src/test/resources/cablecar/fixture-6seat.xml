@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cablecar>
+	<geoAnchor lon="10.5268" lat="52.2689"/>
+	<cabinType id="cabin6" capacity="6"/>
+	<serviceTimeProfile id="one" type="constant" value="1.0"/>
+	<serviceTimeProfile id="half" type="constant" value="0.5"/>
+	<station id="A" name="Valley" x="1050" y="2000"/>
+	<station id="B" name="Hill" x="2500" y="2500"/>
+	<line id="L1" cabinType="cabin6">
+		<section id="AB" from="A" to="B" travelTimeSeconds="60"/>
+		<route id="AB" firstDeparture="00:00:28" lastDeparture="00:00:52" headwaySeconds="12">
+			<stop station="A" boardingOpen="0" boardingClose="8" ropeCoupling="8" boardingProfile="one"/>
+			<stop station="B" alightingClose="4" alightingProfile="half"/>
+		</route>
+	</line>
+</cablecar>
