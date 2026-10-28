@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readMinutes;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -83,6 +84,7 @@ class GridRoutingTest {
 		assertThat(cablecarBoardingTime("late_0")).isEqualTo(t("07:00:12"));
 		assertThat(cablecarBoardingTime("control_0")).isEqualTo(t("07:00:00"));
 		assertThat(boardedVehicle("late_0")).isEqualTo(vehicleOfDepartureClosingAt("cc_AC", "A", t("07:00:12")));
+		assertThat(boardedVehicle("control_0")).isEqualTo(vehicleOfDepartureClosingAt("cc_AC", "A", t("07:00:00")));
 	}
 
 	@Test
@@ -117,7 +119,9 @@ class GridRoutingTest {
 		List<MinuteRow> minutes = readMinutes(iterationFile("cablecar_queue_per_minute.csv"));
 		for (String[] direction : new String[][] { { "A", "AC" }, { "C", "CA" } }) {
 			List<MinuteRow> rows = minutes.stream()
-				.filter(r -> r.station().equals(direction[0]) && r.route().equals(direction[1])).toList();
+				.filter(r -> r.station().equals(direction[0]) && r.route().equals(direction[1]))
+				.sorted(Comparator.comparingInt(MinuteRow::minute)).toList();
+			// the filter below is vacuous unless a row exists from minute 480 on; the last-row check backs it
 			assertThat(rows).filteredOn(r -> r.minute() >= 480).allSatisfy(r -> assertThat(r.maxWaiting()).isZero());
 			assertThat(rows.getLast().minute()).isLessThan(480);
 			assertThat(rows.getLast().waitingAtEnd()).isZero();
