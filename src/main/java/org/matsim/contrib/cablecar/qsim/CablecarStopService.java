@@ -23,6 +23,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import org.matsim.api.core.v01.Id;
@@ -35,11 +36,12 @@ import org.matsim.contrib.cablecar.service.ServiceTimeRegistry;
 import org.matsim.vehicles.Vehicle;
 
 /**
- * Stop service of one cabin visit (§5.2–§5.4). The cabin has one service channel. The handler is called at whole
+ * Stop service of one cabin visit (§5.2–§5.5). The cabin has one service channel. The handler is called at whole
  * seconds; services run on a continuous virtual clock ({@code channelFreeAt}) and are completed through the port
- * at the first call at or after their virtual end.
+ * at the first call at or after their virtual end. While its boarding window is open, the cabin is registered at
+ * the station, and the station assigns each queue head to one of the boarding cabins (§5.5).
  */
-public final class CablecarStopService {
+public final class CablecarStopService implements BoardingCabin {
 
 	private record InService(PassengerRef passenger, ServiceProcess process, double start, double end) {
 	}
@@ -95,6 +97,9 @@ public final class CablecarStopService {
 		if (!started) {
 			alightQueue.addAll(leaving);
 			started = true;
+			if (windows.boards()) {
+				station.register(this);
+			}
 		}
 
 		Deferred deferred = null;
@@ -117,19 +122,30 @@ public final class CablecarStopService {
 				break;
 			}
 			double d = registry.durationFor(key(head, ServiceProcess.BOARDING), boardingModel);
-			double s = Math.max(Math.max(channelFreeAt, windows.boardingOpen()), station.firstSeen(head.personId()));
-			if (s + d > windows.boardingClose()) {
-				// full fit (§5.3): the head waits for the next cabin and nobody behind it starts
+			if (earliestStart(head) + d > windows.boardingClose()) {
+				// full fit (§5.3): the head does not fit this cabin
 				deferred = new Deferred(head, d);
+			}
+			Optional<BoardingCabin> chosen = station.chooseCabin(head, d);
+			if (chosen.isEmpty() || chosen.get() != this) {
+				// nobody behind the head starts; the head waits for the cabin that closes first (§5.5)
 				break;
 			}
+			double s = earliestStart(head);
+			deferred = null;
 			start(head, ServiceProcess.BOARDING, s, d);
 			station.markInService(head.personId(), vehicleId);
+			station.recordBoardingStart(s);
 		}
 
 		if (now >= windows.departure() && inService == null) {
-			if (deferred != null) {
+			// a head that went to another cabin has its draw visible there already
+			if (deferred != null && candidates.contains(deferred.head())
+					&& !station.isInService(deferred.head().personId())) {
 				port.durationAssigned(deferred.head(), ServiceProcess.BOARDING, deferred.duration());
+			}
+			if (windows.boards()) {
+				station.deregister(this);
 			}
 			port.visitClosed(new VisitSummary(vehicleId, boarded, alighted, port.onBoard(), port.waitingAtStop(),
 					reason(deferred)));
@@ -182,9 +198,30 @@ public final class CablecarStopService {
 		return null;
 	}
 
-	private boolean hasFreeSeat() {
+	@Override
+	public Id<Vehicle> vehicleId() {
+		return vehicleId;
+	}
+
+	@Override
+	public double boardingClose() {
+		return windows.boardingClose();
+	}
+
+	@Override
+	public boolean hasFreeSeat() {
 		int reserved = inService != null && inService.process() == ServiceProcess.BOARDING ? 1 : 0;
 		return capacity - port.onBoard() - reserved > 0;
+	}
+
+	/**
+	 * No start before the channel is free, the window opens or the head was first seen (§5.3, §5.4), and none
+	 * before the station's previous boarding start, so virtual starts follow queue order across cabins (§5.5).
+	 */
+	@Override
+	public double earliestStart(PassengerRef head) {
+		return Math.max(Math.max(channelFreeAt, windows.boardingOpen()),
+				Math.max(station.firstSeen(head.personId()), station.lastBoardingStart()));
 	}
 
 	private void start(PassengerRef p, ServiceProcess process, double s, double d) {
