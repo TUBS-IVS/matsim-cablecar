@@ -81,6 +81,11 @@ public final class CablecarGeometry {
 				}
 			}
 		}
+		if (vertices.size() < 2) {
+			// the reader already guarantees two vertices; this guards specifications built in code
+			throw new IllegalArgumentException("the geometry of section '" + section.id() + "' needs at least two vertices, but has "
+				+ vertices.size());
+		}
 		if (reversed) {
 			Collections.reverse(vertices);
 			Collections.reverse(towers);

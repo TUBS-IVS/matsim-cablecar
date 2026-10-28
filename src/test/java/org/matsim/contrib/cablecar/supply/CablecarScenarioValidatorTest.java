@@ -182,6 +182,11 @@ class CablecarScenarioValidatorTest {
 		assertThat(problems).extracting(ValidationProblem::code).containsExactly(Code.GEO_TRANSFORM);
 		assertThat(problems.get(0).message()).contains("geoAnchor").contains("switch the outputs off");
 
+		config.global().setCoordinateSystem(null);
+		assertThat(CablecarScenarioValidator.validate(config, noAnchor)).extracting(ValidationProblem::message)
+				.singleElement().asString().contains("no coordinate system is set");
+		config.global().setCoordinateSystem("Atlantis");
+
 		// an anchor, a known CRS, or both outputs off make it fine
 		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
 		config.global().setCoordinateSystem("EPSG:25832");

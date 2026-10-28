@@ -60,6 +60,7 @@ public final class CablecarScenarioValidator {
 	/** The outputs need a way to WGS84: a geoAnchor, or a CRS that the TransformationFactory knows. */
 	private static void checkGeoTransform(Config config, CablecarSpecification spec, List<ValidationProblem> problems) {
 		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		// without a cablecar group the defaults apply, and both outputs are on by default
 		boolean writesOutputs = !(group instanceof CablecarConfigGroup cablecar)
 				|| cablecar.isWriteGeometry() || cablecar.getWriteAnalysisInterval() > 0;
 		if (!writesOutputs || spec.geoAnchor() != null) {
@@ -70,7 +71,8 @@ public final class CablecarScenarioValidator {
 			CablecarGeometryExporter.toWgs84(config, spec);
 		} catch (RuntimeException e) {
 			problems.add(new ValidationProblem(Code.GEO_TRANSFORM, "config global",
-					"the coordinate system '" + crs + "' cannot be transformed to WGS84 and cablecar.xml has no geoAnchor; add a "
+					(crs == null ? "no coordinate system is set (global.coordinateSystem)" : "the coordinate system '" + crs + "'")
+							+ " cannot be transformed to WGS84 and cablecar.xml has no geoAnchor; add a "
 							+ "geoAnchor to cablecar.xml, or switch the outputs off (cablecar.writeGeometry=false and "
 							+ "cablecar.writeAnalysisInterval=0)"));
 		}

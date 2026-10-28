@@ -76,6 +76,7 @@ public final class CablecarGeometryExporter {
 			Coord coord = CablecarGeometry.stationCoord(station);
 			features.add(feature("Point", position(toWgs84, coord, true), properties));
 		}
+		// towers are deduplicated by (x, y, height); the first tower at a position names the section
 		Set<List<Double>> seenTowers = new HashSet<>();
 		List<Map<String, Object>> towers = new ArrayList<>();
 		for (Line line : spec.lines()) {
@@ -83,7 +84,7 @@ public final class CablecarGeometryExporter {
 				CablecarGeometry geometry = CablecarGeometry.of(spec, section, false);
 				features.add(alignment(spec, line, section, geometry, toWgs84));
 				for (Tower tower : geometry.towers()) {
-					if (seenTowers.add(List.of(tower.coord().getX(), tower.coord().getY()))) {
+					if (seenTowers.add(List.of(tower.coord().getX(), tower.coord().getY(), tower.heightAboveGround()))) {
 						Map<String, Object> properties = new LinkedHashMap<>();
 						properties.put("layer", "tower");
 						properties.put("section", section.id());

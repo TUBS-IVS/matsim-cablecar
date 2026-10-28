@@ -42,7 +42,8 @@ import org.matsim.core.controler.listener.IterationStartsListener;
 import org.matsim.core.controler.listener.StartupListener;
 
 /**
- * Writes the geometry once at startup if {@code writeGeometry} is on. Starts the events analysis in every iteration and, in the iterations that write outputs, evaluates its measures and
+ * Writes the geometry once at startup if {@code writeGeometry} is on. Starts the events analysis in every iteration
+ * and, in the iterations that write outputs, evaluates its measures and
  * writes the three analysis files (§7.5). An iteration writes if {@code writeAnalysisInterval > 0} and it is the
  * first, the last or a multiple of the interval. The analysis runs in every iteration; it only observes.
  */
