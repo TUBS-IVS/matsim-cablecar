@@ -87,4 +87,15 @@ class DistributionServiceTimeModelTest {
 		assertThat(DistributionServiceTimeModel.of(TRUNCATED_GAMMA).maxDuration()).isEqualTo(3.0);
 		assertThat(DistributionServiceTimeModel.of(new Constant("c", 1.4)).maxDuration()).isEqualTo(1.4);
 	}
+
+	@Test
+	void truncatedEmpiricalStaysInsideTheBounds() {
+		DistributionServiceTimeModel m = DistributionServiceTimeModel.of(new Empirical("e",
+				List.of(new CdfPoint(0.8, 0.0), new CdfPoint(1.2, 0.5), new CdfPoint(2.0, 1.0)),
+				Optional.of(new Truncation(1.0, 1.6))));
+		assertThat(m.quantile(0.0)).isEqualTo(1.0, within(1e-12));
+		assertThat(m.quantile(0.999999)).isLessThanOrEqualTo(1.6);
+		assertThat(m.quantile(0.999999)).isEqualTo(1.6, within(1e-5));
+		assertThat(m.maxDuration()).isEqualTo(1.6);
+	}
 }

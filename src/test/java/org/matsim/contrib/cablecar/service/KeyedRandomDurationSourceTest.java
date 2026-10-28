@@ -81,4 +81,12 @@ class KeyedRandomDurationSourceTest {
 		double b = KeyedRandomDurationSource.uniform(4711, new ServiceKey(p, 3, "A", ServiceProcess.BOARDING));
 		assertThat(a).isNotEqualTo(b);
 	}
+
+	/** Literal computed independently in Python (FNV-1a 64 over the UTF-8 key, SplitMix64, 53-bit double). */
+	@Test
+	void goldenValueIsPinned() {
+		Id<Person> p = Id.create("p1", Person.class);
+		double u = KeyedRandomDurationSource.uniform(4711, new ServiceKey(p, 3, "A", ServiceProcess.BOARDING));
+		assertThat(u).isEqualTo(0.33232165591295726);
+	}
 }

@@ -24,7 +24,7 @@ import java.util.Map;
 
 /**
  * Keeps the duration drawn for a passenger service until that service is complete, so a passenger
- * who is retried for the next cabin keeps the same draw.
+ * who is retried for the next cabin keeps the same draw. Not thread-safe; used from the single-threaded QSim.
  */
 public final class ServiceTimeRegistry {
 
