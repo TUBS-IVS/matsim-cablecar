@@ -216,10 +216,23 @@ public final class CreateCablecarGridExample {
 	 * {@code backgroundSeconds} before the first pulse and during {@code backgroundSeconds} from one
 	 * {@code pulseHeadway} after the last pulse. Person ids are {@code idPrefix + k + "_" + i} for batch k and
 	 * {@code idPrefix + "bg_" + i} for the background.
+	 *
+	 * @throws IllegalArgumentException if {@code pulses < 1}, if {@code backgroundSeconds} is not a whole multiple of
+	 *         {@code backgroundSpacing}, or if {@code backgroundSeconds > firstPulse}
 	 */
 	public static void addPulseTravelers(Scenario s, String routeId, String fromStation, String toStation, int batchSize,
 			double firstPulse, double pulseHeadway, int pulses, double backgroundSpacing, double backgroundSeconds,
 			String idPrefix) {
+		if (pulses < 1) {
+			throw new IllegalArgumentException("pulses must be at least 1 but was " + pulses);
+		}
+		if (backgroundSpacing <= 0 || backgroundSeconds % backgroundSpacing != 0) {
+			throw new IllegalArgumentException("backgroundSeconds " + backgroundSeconds
+				+ " must be a whole multiple of backgroundSpacing " + backgroundSpacing);
+		}
+		if (backgroundSeconds > firstPulse) {
+			throw new IllegalArgumentException("backgroundSeconds " + backgroundSeconds + " exceeds firstPulse " + firstPulse);
+		}
 		for (int k = 0; k < pulses; k++) {
 			addFixedTravelers(s, routeId, fromStation, toStation, batchSize, firstPulse + k * pulseHeadway, 0.0, idPrefix + k + "_");
 		}
