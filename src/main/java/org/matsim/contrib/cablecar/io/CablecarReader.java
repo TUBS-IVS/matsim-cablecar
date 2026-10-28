@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.io;
 
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.Stack;
+import java.util.stream.Stream;
 
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
@@ -197,26 +199,26 @@ public final class CablecarReader extends MatsimXmlParser {
 			case CABIN_TYPE -> {
 				enter(name, a);
 				String id = a.reqId();
-				unique(cabinTypes.stream().map(CabinType::id), CABIN_TYPE, id);
+				unique(cabinTypes.stream().map(CabinType::id), "cabin type", id);
 				cabinTypes.add(new CabinType(id, a.reqInt("capacity")));
 			}
 			case PROFILE -> {
 				enter(name, a);
 				profile = new ProfileBuilder(a);
-				unique(profiles.stream().map(ProfileSpec::id), PROFILE, profile.id);
+				unique(profiles.stream().map(ProfileSpec::id), "profile", profile.id);
 			}
 			case POINT -> profile.addPoint(a);
 			case SHARING_RULE -> {
 				enter(name, a);
 				String id = a.reqId();
-				unique(sharingRules.stream().map(SharingRule::id), SHARING_RULE, id);
+				unique(sharingRules.stream().map(SharingRule::id), "sharing rule", id);
 				sharingRules.add(new SharingRule(id, a.reqInt("partySize"), a.reqInt("aloneUpToQueue"),
 						a.reqInt("fullFromQueue")));
 			}
 			case STATION -> {
 				enter(name, a);
 				String id = a.reqId();
-				unique(stations.stream().map(Station::id), STATION, id);
+				unique(stations.stream().map(Station::id), "station", id);
 				stations.add(new Station(id, a.opt("name").orElse(id), a.reqDouble("x"), a.reqDouble("y"),
 						a.optDouble("z")));
 			}
@@ -285,10 +287,9 @@ public final class CablecarReader extends MatsimXmlParser {
 		stage = s;
 	}
 
-	private static void unique(java.util.stream.Stream<String> existing, String kind, String id) {
+	private static void unique(Stream<String> existing, String kindName, String id) {
 		if (existing.anyMatch(id::equals)) {
-			throw new CablecarFormatException("duplicate " + kind.replace("serviceTimeProfile", "profile")
-					.replace("cabinType", "cabin type").replace("sharingRule", "sharing rule") + " id '" + id + "'");
+			throw new CablecarFormatException("duplicate " + kindName + " id '" + id + "'");
 		}
 	}
 
@@ -314,7 +315,7 @@ public final class CablecarReader extends MatsimXmlParser {
 	/** A copy of the attributes, because the parser reuses its Attributes object. */
 	private static final class Attrs {
 		private final String element;
-		private final Map<String, String> atts = new java.util.HashMap<>();
+		private final Map<String, String> atts = new HashMap<>();
 
 		Attrs(String element, Attributes atts) {
 			this.element = element;
@@ -612,6 +613,9 @@ public final class CablecarReader extends MatsimXmlParser {
 		}
 
 		void setSupport(Attrs a) {
+			if (supportHeight.isPresent()) {
+				throw new CablecarFormatException("a vertex has more than one support");
+			}
 			if (attrs.has("station")) {
 				throw new CablecarFormatException(
 						"a support is not allowed on a station vertex ('" + attrs.req("station") + "')");
@@ -656,12 +660,8 @@ public final class CablecarReader extends MatsimXmlParser {
 			Optional<String> alighting = a.opt("alightingProfile");
 			Optional<String> boarding = a.opt("boardingProfile");
 			Optional<String> sharing = a.opt("sharingRule");
-			for (String p : alighting.stream().toList()) {
-				requireProfile(p, where);
-			}
-			for (String p : boarding.stream().toList()) {
-				requireProfile(p, where);
-			}
+			alighting.ifPresent(p -> requireProfile(p, where));
+			boarding.ifPresent(p -> requireProfile(p, where));
 			if (sharing.isPresent() && !hasSharingRule(sharing.get())) {
 				throw new CablecarFormatException("unknown sharing rule '" + sharing.get() + "'" + where);
 			}

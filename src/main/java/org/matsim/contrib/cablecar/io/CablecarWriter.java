@@ -194,7 +194,7 @@ public final class CablecarWriter extends MatsimXmlWriter {
 						createTimeTuple("lastDeparture", r.lastDeparture()), num("headwaySeconds", r.headwaySeconds())));
 		for (RouteStop s : r.stops()) {
 			List<Tuple<String, String>> a = attrs(createTuple("station", s.stationId()));
-			if (s.alightingClose() != 0.0) {
+			if (Double.compare(s.alightingClose(), 0.0) != 0) {
 				a.add(num("alightingClose", s.alightingClose()));
 			}
 			optional(a, "boardingOpen", s.boardingOpen());

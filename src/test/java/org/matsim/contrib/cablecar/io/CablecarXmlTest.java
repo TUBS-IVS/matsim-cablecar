@@ -197,7 +197,46 @@ class CablecarXmlTest {
 	}
 
 	@Test
-	void profilesOfEveryTypeRoundTrip() throws IOException {
+	void unknownProfileFails() throws IOException {
+		URL url = variant("profile.xml", "ropeCoupling=\"16\" boardingProfile=\"board\"",
+				"ropeCoupling=\"16\" boardingProfile=\"nope\"");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("unknown profile 'nope'").hasMessageContaining("route 'AC'");
+	}
+
+	@Test
+	void unknownSharingRuleFails() throws IOException {
+		URL url = variant("rule.xml", "<stop station=\"C\" alightingClose=\"12\" alightingProfile=\"alight\"/>\n\t\t</route>\n\t\t<route id=\"CA\"",
+				"<stop station=\"C\" alightingClose=\"12\" sharingRule=\"nope\"/>\n\t\t</route>\n\t\t<route id=\"CA\"");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("unknown sharing rule 'nope'");
+	}
+
+	@Test
+	void unknownCabinTypeFails() throws IOException {
+		URL url = variant("cabin.xml", "<line id=\"L1\" cabinType=\"cabin10\">", "<line id=\"L1\" cabinType=\"zzz\">");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("unknown cabin type 'zzz'").hasMessageContaining("line 'L1'");
+	}
+
+	@Test
+	void geometryMustEndAtToStation() throws IOException {
+		URL url = variant("end.xml", "<vertex station=\"B\"/>\n\t\t\t</geometry>",
+				"<vertex station=\"A\"/>\n\t\t\t</geometry>");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("section 'AB'").hasMessageContaining("must end at station 'B'");
+	}
+
+	@Test
+	void twoSupportsOnOneVertexFail() throws IOException {
+		URL url = variant("supports.xml", "<support height=\"30.0\"/>",
+				"<support height=\"30.0\"/><support height=\"31.0\"/>");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("more than one support");
+	}
+
+	@Test
+	void profilesOfEveryTypeRoundTrip()throws IOException {
 		URL url = variant("profiles.xml", "<sharingRule id=\"leisure\"",
 				"<serviceTimeProfile id=\"c\" type=\"constant\" value=\"1.5\"/>\n"
 						+ "\t<serviceTimeProfile id=\"g\" type=\"gamma\" shape=\"2.0\" scale=\"0.5\" truncMin=\"0.3\" truncMax=\"4.0\"/>\n"
