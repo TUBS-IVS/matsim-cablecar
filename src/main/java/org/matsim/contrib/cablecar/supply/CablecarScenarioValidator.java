@@ -1,0 +1,323 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.supply;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalDouble;
+
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigGroup;
+
+import ch.sbb.matsim.config.SBBTransitConfigGroup;
+
+/**
+ * All pre-run checks of design sections 5.2, 5.7, 7.3 and 9. Every method reports all problems it finds, each with a
+ * code and a location, instead of stopping at the first one.
+ */
+public final class CablecarScenarioValidator {
+
+	private CablecarScenarioValidator() {
+	}
+
+	/** The problems of the configuration and of the specification together. */
+	public static List<ValidationProblem> validate(Config config, CablecarSpecification spec) {
+		List<ValidationProblem> problems = new ArrayList<>(validateConfig(config));
+		problems.addAll(validateSpecification(spec));
+		return problems;
+	}
+
+	/** Throws a {@link CablecarValidationException} if the list is not empty. */
+	public static void requireValid(List<ValidationProblem> problems) {
+		if (!problems.isEmpty()) {
+			throw new CablecarValidationException(problems);
+		}
+	}
+
+	/** Checks the groups that stay in charge (design section 9) for the settings a cable car needs. */
+	public static List<ValidationProblem> validateConfig(Config config) {
+		List<ValidationProblem> problems = new ArrayList<>();
+		String mode = CablecarSupplyBuilder.MODE;
+
+		ConfigGroup sbb = config.getModules().get(SBBTransitConfigGroup.GROUP_NAME);
+		if (!(sbb instanceof SBBTransitConfigGroup sbbGroup)) {
+			problems.add(new ValidationProblem(Code.NOT_DETERMINISTIC, "config SBBPt", "the config group "
+					+ SBBTransitConfigGroup.GROUP_NAME + " is not registered; register SBBTransitConfigGroup and add '" + mode
+					+ "' to SBBPt.deterministicServiceModes"));
+		} else if (!sbbGroup.getDeterministicServiceModes().contains(mode)) {
+			problems.add(new ValidationProblem(Code.NOT_DETERMINISTIC, "config SBBPt", "SBBPt.deterministicServiceModes must contain '"
+					+ mode + "', but is " + sbbGroup.getDeterministicServiceModes()));
+		}
+		if (config.transit().getTransitModes().contains(mode)) {
+			problems.add(new ValidationProblem(Code.PASSENGER_MODE, "config transit",
+					"'" + mode + "' must not be a transit passenger mode, but is listed in transit.transitModes"));
+		}
+		if (config.qsim().getMainModes().contains(mode)) {
+			problems.add(new ValidationProblem(Code.MAIN_MODE, "config qsim",
+					"'" + mode + "' must not be a QSim main mode, but is listed in qsim.mainModes"));
+		}
+		if (config.qsim().getTimeStepSize() != 1.0) {
+			problems.add(new ValidationProblem(Code.TIME_STEP, "config qsim",
+					"qsim.timeStepSize must be 1, but is " + config.qsim().getTimeStepSize()));
+		}
+		String mobsim = config.controller().getMobsim();
+		if (mobsim != null && !mobsim.equals("qsim")) {
+			problems.add(new ValidationProblem(Code.MOBSIM, "config controller", "controller.mobsim must be qsim, but is " + mobsim));
+		}
+		if (config.qsim().getNumberOfThreads() != 1) {
+			problems.add(new ValidationProblem(Code.THREADS, "config qsim",
+					"qsim.numberOfThreads must be 1, but is " + config.qsim().getNumberOfThreads()));
+		}
+		if (config.qsim().getFlowCapFactor() != 1.0 || config.qsim().getStorageCapFactor() != 1.0) {
+			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config qsim",
+					"qsim.flowCapFactor and qsim.storageCapFactor must be 1 (100 % population), but are "
+							+ config.qsim().getFlowCapFactor() + " and " + config.qsim().getStorageCapFactor()));
+		}
+		if (!config.transit().isUseTransit() || !config.transit().isUsingTransitInMobsim()) {
+			problems.add(new ValidationProblem(Code.TRANSIT_OFF, "config transit",
+					"transit.useTransit and transit.usingTransitInMobsim must both be true, but are "
+							+ config.transit().isUseTransit() + " and " + config.transit().isUsingTransitInMobsim()));
+		}
+		return problems;
+	}
+
+	/** Checks the specification alone. */
+	public static List<ValidationProblem> validateSpecification(CablecarSpecification spec) {
+		List<ValidationProblem> problems = new ArrayList<>();
+		for (ProfileSpec profile : spec.profiles()) {
+			checkProfile(profile, problems);
+		}
+		for (SharingRule rule : spec.sharingRules()) {
+			checkSharingRule(rule, problems);
+		}
+		for (Line line : spec.lines()) {
+			checkLine(spec, line, problems);
+		}
+		return problems;
+	}
+
+	private static void checkProfile(ProfileSpec profile, List<ValidationProblem> problems) {
+		String where = "profile " + profile.id();
+		if (!profile.bounded()) {
+			problems.add(new ValidationProblem(Code.UNBOUNDED_PROFILE, where,
+					"the distribution is unbounded; give it a truncation (design section 5.2)"));
+		} else if (!(profile.supportMin() > 0)) {
+			problems.add(new ValidationProblem(Code.NON_POSITIVE_DURATION, where,
+					"service times must be positive, but the smallest possible value is " + profile.supportMin()));
+		}
+	}
+
+	private static void checkSharingRule(SharingRule rule, List<ValidationProblem> problems) {
+		String where = "sharingRule " + rule.id();
+		if (rule.partySize() < 1) {
+			problems.add(new ValidationProblem(Code.SHARING_RULE, where, "partySize must be at least 1, but is " + rule.partySize()));
+		}
+		if (rule.aloneUpToQueue() < 0) {
+			problems.add(new ValidationProblem(Code.SHARING_RULE, where,
+					"aloneUpToQueue must not be negative, but is " + rule.aloneUpToQueue()));
+		}
+		if (rule.fullFromQueue() <= rule.aloneUpToQueue()) {
+			problems.add(new ValidationProblem(Code.SHARING_RULE, where, "fullFromQueue (" + rule.fullFromQueue()
+					+ ") must be greater than aloneUpToQueue (" + rule.aloneUpToQueue() + ")"));
+		}
+	}
+
+	private static void checkLine(CablecarSpecification spec, Line line, List<ValidationProblem> problems) {
+		for (Section section : line.sections()) {
+			String where = "line " + line.id() + ", section " + section.id();
+			double time = section.travelTimeSeconds();
+			if (!(time > 0)) {
+				problems.add(new ValidationProblem(Code.TRAVEL_TIME, where, "travelTimeSeconds must be positive, but is " + time));
+			} else if (!isWhole(time)) {
+				problems.add(new ValidationProblem(Code.WHOLE_SECONDS, where, "travelTimeSeconds must be a whole second, but is " + time));
+			}
+		}
+		Optional<CabinType> cabin = spec.cabinTypes().stream().filter(c -> c.id().equals(line.cabinTypeId())).findFirst();
+		if (cabin.isEmpty()) {
+			problems.add(new ValidationProblem(Code.MISSING_REFERENCE, "line " + line.id(),
+					"unknown cabin type '" + line.cabinTypeId() + "'"));
+		}
+		for (Route route : line.routes()) {
+			checkRoute(spec, line, cabin.map(CabinType::capacity), route, problems);
+		}
+	}
+
+	private static void checkRoute(CablecarSpecification spec, Line line, Optional<Integer> capacity, Route route,
+			List<ValidationProblem> problems) {
+		String where = "route " + route.id();
+		double headway = route.headwaySeconds();
+		if (!(headway > 0)) {
+			problems.add(new ValidationProblem(Code.HEADWAY, where, "headwaySeconds must be positive, but is " + headway));
+		} else if (!isWhole(headway)) {
+			problems.add(new ValidationProblem(Code.WHOLE_SECONDS, where, "headwaySeconds must be a whole second, but is " + headway));
+		}
+		checkWhole("firstDeparture", route.firstDeparture(), where, problems);
+		checkWhole("lastDeparture", route.lastDeparture(), where, problems);
+		if (route.lastDeparture() < route.firstDeparture()) {
+			problems.add(new ValidationProblem(Code.WHOLE_SECONDS, where, "lastDeparture (" + route.lastDeparture()
+					+ ") is before firstDeparture (" + route.firstDeparture() + ")"));
+		}
+
+		List<RouteStop> stops = route.stops();
+		if (stops.size() < 2) {
+			problems.add(new ValidationProblem(Code.WINDOW_ORDER, where, "a route needs at least two stops, but has " + stops.size()));
+		}
+		for (int i = 0; i < stops.size(); i++) {
+			RouteStop stop = stops.get(i);
+			String stopWhere = where + ", stop " + stop.stationId();
+			if (i > 0 && !hasSection(line, stops.get(i - 1).stationId(), stop.stationId())) {
+				problems.add(new ValidationProblem(Code.MISSING_REFERENCE, stopWhere, "line " + line.id()
+						+ " has no section between " + stops.get(i - 1).stationId() + " and " + stop.stationId()));
+			}
+			checkStop(spec, capacity, stop, i, i == stops.size() - 1, stopWhere, problems);
+			if (i == 0 && stop.boardingClose().isPresent() && route.firstDeparture() < stop.boardingClose().getAsDouble()) {
+				problems.add(new ValidationProblem(Code.WINDOW_ORDER, stopWhere, "firstDeparture (" + route.firstDeparture()
+						+ ") is before boardingClose (" + stop.boardingClose().getAsDouble()
+						+ "), so the cabin would arrive before time 0"));
+			}
+		}
+	}
+
+	private static void checkStop(CablecarSpecification spec, Optional<Integer> capacity, RouteStop stop, int index,
+			boolean last, String where, List<ValidationProblem> problems) {
+		boolean boardingAttributes = stop.boardingOpen().isPresent() || stop.boardingClose().isPresent()
+				|| stop.ropeCoupling().isPresent() || stop.boardingProfile().isPresent();
+		boolean boards = boardingAttributes && !last;
+
+		checkWhole("alightingClose", stop.alightingClose(), where, problems);
+		checkWhole(stop.boardingOpen(), "boardingOpen", where, problems);
+		checkWhole(stop.boardingClose(), "boardingClose", where, problems);
+		checkWhole(stop.ropeCoupling(), "ropeCoupling", where, problems);
+
+		if (last && boardingAttributes) {
+			problems.add(new ValidationProblem(Code.WINDOW_ORDER, where, "the last stop only alights, but has boarding attributes"));
+		}
+		if (stop.alightingClose() < 0) {
+			problems.add(new ValidationProblem(Code.WINDOW_ORDER, where,
+					"alightingClose must not be negative, but is " + stop.alightingClose()));
+		}
+		if (boards) {
+			if (stop.boardingOpen().isEmpty() || stop.boardingClose().isEmpty()) {
+				problems.add(new ValidationProblem(Code.WINDOW_ORDER, where, "a stop that boards needs boardingOpen and boardingClose"));
+			} else {
+				double alightingClose = stop.alightingClose();
+				double open = stop.boardingOpen().getAsDouble();
+				double close = stop.boardingClose().getAsDouble();
+				double rope = stop.ropeCoupling().orElse(close);
+				if (!(0 <= alightingClose && alightingClose <= open && open < close && close <= rope)) {
+					problems.add(new ValidationProblem(Code.WINDOW_ORDER, where,
+							"0 <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling is violated: alightingClose="
+									+ alightingClose + ", boardingOpen=" + open + ", boardingClose=" + close + ", ropeCoupling=" + rope));
+				}
+			}
+			if (stop.boardingProfile().isEmpty()) {
+				problems.add(new ValidationProblem(Code.MISSING_REFERENCE, where, "a stop that boards needs a boardingProfile"));
+			}
+		}
+
+		Optional<ProfileSpec> alighting = profile(spec, stop.alightingProfile(), where, problems);
+		Optional<ProfileSpec> boarding = profile(spec, stop.boardingProfile(), where, problems);
+		if (index > 0 && stop.alightingProfile().isEmpty()) {
+			problems.add(new ValidationProblem(Code.MISSING_REFERENCE, where, "a stop after the first needs an alightingProfile"));
+		}
+		if (index > 0 && alighting.isPresent() && capacity.isPresent() && Double.isFinite(alighting.get().supportMax())) {
+			double needed = capacity.get() * alighting.get().supportMax();
+			if (needed > stop.alightingClose()) {
+				problems.add(new ValidationProblem(Code.ALIGHTING_BUDGET, where, "capacity " + capacity.get() + " x longest alighting "
+						+ alighting.get().supportMax() + " s = " + needed + " s exceeds alightingClose " + stop.alightingClose()));
+			}
+		}
+		if (boards && boarding.isPresent() && stop.boardingOpen().isPresent() && stop.boardingClose().isPresent()) {
+			double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
+			if (boarding.get().supportMax() > window) {
+				problems.add(new ValidationProblem(Code.BOARDING_SUPPORT, where, "longest boarding " + boarding.get().supportMax()
+						+ " s exceeds the boarding window of " + window + " s"));
+			}
+		}
+
+		if (stop.sharingRule().isPresent()) {
+			String ruleId = stop.sharingRule().get();
+			Optional<SharingRule> rule = spec.sharingRules().stream().filter(r -> r.id().equals(ruleId)).findFirst();
+			if (rule.isEmpty()) {
+				problems.add(new ValidationProblem(Code.MISSING_REFERENCE, where, "unknown sharing rule '" + ruleId + "'"));
+			} else {
+				if (!boards) {
+					problems.add(new ValidationProblem(Code.SHARING_RULE, where,
+							"sharing rule '" + ruleId + "' is given, but the stop does not board"));
+				}
+				if (capacity.isPresent() && rule.get().partySize() > capacity.get()) {
+					problems.add(new ValidationProblem(Code.SHARING_RULE, where, "partySize " + rule.get().partySize()
+							+ " of sharing rule '" + ruleId + "' exceeds the cabin capacity " + capacity.get()));
+				}
+			}
+		}
+		if (stop.waitingAreaSquareMeters().isPresent()) {
+			double area = stop.waitingAreaSquareMeters().getAsDouble();
+			if (!boards) {
+				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "a waiting area is given, but the stop does not board"));
+			} else if (!(area > 0)) {
+				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "waitingAreaSquareMeters must be positive, but is " + area));
+			}
+		}
+	}
+
+	private static Optional<ProfileSpec> profile(CablecarSpecification spec, Optional<String> id, String where,
+			List<ValidationProblem> problems) {
+		if (id.isEmpty()) {
+			return Optional.empty();
+		}
+		Optional<ProfileSpec> profile = spec.profiles().stream().filter(p -> p.id().equals(id.get())).findFirst();
+		if (profile.isEmpty()) {
+			problems.add(new ValidationProblem(Code.MISSING_REFERENCE, where, "unknown profile '" + id.get() + "'"));
+		}
+		return profile;
+	}
+
+	private static boolean hasSection(Line line, String a, String b) {
+		return line.sections().stream().anyMatch(s -> s.fromStation().equals(a) && s.toStation().equals(b)
+				|| s.fromStation().equals(b) && s.toStation().equals(a));
+	}
+
+	private static void checkWhole(OptionalDouble value, String name, String where, List<ValidationProblem> problems) {
+		if (value.isPresent()) {
+			checkWhole(name, value.getAsDouble(), where, problems);
+		}
+	}
+
+	private static void checkWhole(String name, double value, String where, List<ValidationProblem> problems) {
+		if (!isWhole(value)) {
+			problems.add(new ValidationProblem(Code.WHOLE_SECONDS, where, name + " must be a whole second, but is " + value));
+		}
+	}
+
+	private static boolean isWhole(double value) {
+		return Double.isFinite(value) && value == Math.rint(value);
+	}
+}

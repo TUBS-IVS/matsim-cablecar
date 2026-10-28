@@ -32,6 +32,47 @@ v1 is under construction. The design spec lives in `docs/superpowers/specs/`.
 .\mvnw verify
 ```
 
+## Configuration
+
+Config group `cablecar`:
+
+| Parameter | Type and default | Meaning |
+|---|---|---|
+| `cablecarFile` | string, required | Path to `cablecar.xml`, relative to the config file. |
+| `writeAnalysisInterval` | int >= 0, 1 | Write the analysis files in the first and last iteration and every n-th iteration. 0 switches them off; operation and events are not affected. |
+| `writeGeometry` | boolean, true | Write the geometry once at startup. |
+
+The existing groups stay in charge, and the cable car module never changes them silently. `CablecarSupplyBuilder.addCablecars(scenario)` validates them together with `cablecar.xml` and throws a `CablecarValidationException` that lists every problem as `CODE at location: message`. Nothing is added to the scenario then. Call it before you create the `Controler`. The config must have:
+
+| Setting | Code |
+|---|---|
+| `SBBPt` registered and `cablecar` in `SBBPt.deterministicServiceModes` | `NOT_DETERMINISTIC` |
+| `cablecar` not in `transit.transitModes` | `PASSENGER_MODE` |
+| `cablecar` not in `qsim.mainModes` | `MAIN_MODE` |
+| `qsim.timeStepSize` = 1 | `TIME_STEP` |
+| `controller.mobsim` = `qsim` (no DSim, no Hermes) | `MOBSIM` |
+| `qsim.numberOfThreads` = 1 | `THREADS` |
+| `qsim.flowCapFactor` and `qsim.storageCapFactor` = 1 | `SAMPLE_SIZE` |
+| `transit.useTransit` and `transit.usingTransitInMobsim` true | `TRANSIT_OFF` |
+
+## The `cablecar.xml` format
+
+The reader checks the structure (elements, attributes, references, order). The validator checks the meaning. All offsets are seconds relative to the cabin's arrival at the station, and all times and durations are whole seconds.
+
+| Code | Rule |
+|---|---|
+| `MISSING_REFERENCE` | A stop that boards has no `boardingProfile`, a stop after the first has no `alightingProfile`, or a profile, rule, cabin type or section is unknown. |
+| `WINDOW_ORDER` | `0 <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling` is violated, the last stop has boarding attributes, a route has fewer than two stops, or `firstDeparture` is before the first `boardingClose`. |
+| `WHOLE_SECONDS` | An offset, `ropeCoupling`, `headwaySeconds`, `travelTimeSeconds`, `firstDeparture` or `lastDeparture` is not a whole second, or `lastDeparture < firstDeparture`. |
+| `HEADWAY` | `headwaySeconds <= 0`. |
+| `TRAVEL_TIME` | `travelTimeSeconds <= 0` on a section. |
+| `ALIGHTING_BUDGET` | capacity x longest alighting duration > `alightingClose`. Everyone must be able to get off. |
+| `BOARDING_SUPPORT` | Longest boarding duration > `boardingClose - boardingOpen`. A queue head must fit into an empty cabin. |
+| `UNBOUNDED_PROFILE` | A gamma or lognormal profile has no truncation. |
+| `NON_POSITIVE_DURATION` | The smallest possible duration of a profile is <= 0. |
+| `SHARING_RULE` | `partySize < 1`, `aloneUpToQueue < 0` or `fullFromQueue <= aloneUpToQueue`; a stop references a rule with a `partySize` above the line's capacity; or a stop that does not board references a rule. |
+| `WAITING_AREA` | `waitingAreaSquareMeters <= 0`, or a stop that does not board gives an area. |
+
 ## License
 
 GPL-2.0-or-later, see `LICENSE`.

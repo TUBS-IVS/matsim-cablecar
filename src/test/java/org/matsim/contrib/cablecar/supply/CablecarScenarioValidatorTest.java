@@ -1,0 +1,406 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.supply;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.net.MalformedURLException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
+import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.testcases.MatsimTestUtils;
+
+import ch.sbb.matsim.config.SBBTransitConfigGroup;
+
+class CablecarScenarioValidatorTest {
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private Config config;
+	private CablecarSpecification spec;
+
+	private String file() {
+		return ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile();
+	}
+
+	private void init() throws MalformedURLException {
+		config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml");
+		spec = CablecarReader.read(Path.of(file()).toUri().toURL());
+	}
+
+	private static CablecarSpecification with(CablecarSpecification s, List<ProfileSpec> profiles, List<SharingRule> rules,
+			List<Line> lines) {
+		return new CablecarSpecification(s.geoAnchor(), s.cabinTypes(), profiles, rules, s.stations(), lines);
+	}
+
+	private static List<ProfileSpec> replaceProfile(CablecarSpecification s, String id, ProfileSpec replacement) {
+		return s.profiles().stream().map(p -> p.id().equals(id) ? replacement : p).toList();
+	}
+
+	private static CablecarSpecification mapRoute(CablecarSpecification s, String routeId, UnaryOperator<Route> f) {
+		List<Line> lines = s.lines().stream().map(l -> new Line(l.id(), l.cabinTypeId(), l.sections(),
+				l.routes().stream().map(r -> r.id().equals(routeId) ? f.apply(r) : r).toList())).toList();
+		return with(s, s.profiles(), s.sharingRules(), lines);
+	}
+
+	private static CablecarSpecification mapStop(CablecarSpecification s, String routeId, String station, UnaryOperator<RouteStop> f) {
+		return mapRoute(s, routeId, r -> new Route(r.id(), r.firstDeparture(), r.lastDeparture(), r.headwaySeconds(),
+				r.stops().stream().map(st -> st.stationId().equals(station) ? f.apply(st) : st).toList()));
+	}
+
+	private static CablecarSpecification mapSection(CablecarSpecification s, String sectionId, UnaryOperator<Section> f) {
+		List<Line> lines = s.lines().stream().map(l -> new Line(l.id(), l.cabinTypeId(),
+				l.sections().stream().map(x -> x.id().equals(sectionId) ? f.apply(x) : x).toList(), l.routes())).toList();
+		return with(s, s.profiles(), s.sharingRules(), lines);
+	}
+
+	private static RouteStop stop(RouteStop s, double alightingClose, OptionalDouble open, OptionalDouble close,
+			OptionalDouble rope, Optional<String> alightingProfile, Optional<String> boardingProfile,
+			Optional<String> sharingRule, OptionalDouble area) {
+		return new RouteStop(s.stationId(), alightingClose, open, close, rope, alightingProfile, boardingProfile, sharingRule, area);
+	}
+
+	private static RouteStop withoutBoardingProfile(RouteStop s) {
+		return stop(s, s.alightingClose(), s.boardingOpen(), s.boardingClose(), s.ropeCoupling(), s.alightingProfile(),
+				Optional.empty(), s.sharingRule(), s.waitingAreaSquareMeters());
+	}
+
+	private static RouteStop withoutAlightingProfile(RouteStop s) {
+		return stop(s, s.alightingClose(), s.boardingOpen(), s.boardingClose(), s.ropeCoupling(), Optional.empty(),
+				s.boardingProfile(), s.sharingRule(), s.waitingAreaSquareMeters());
+	}
+
+	private static RouteStop withRule(RouteStop s, String rule) {
+		return stop(s, s.alightingClose(), s.boardingOpen(), s.boardingClose(), s.ropeCoupling(), s.alightingProfile(),
+				s.boardingProfile(), Optional.of(rule), s.waitingAreaSquareMeters());
+	}
+
+	private static RouteStop withArea(RouteStop s, double area) {
+		return stop(s, s.alightingClose(), s.boardingOpen(), s.boardingClose(), s.ropeCoupling(), s.alightingProfile(),
+				s.boardingProfile(), s.sharingRule(), OptionalDouble.of(area));
+	}
+
+	private static RouteStop withClose(RouteStop s, double close) {
+		return stop(s, s.alightingClose(), s.boardingOpen(), OptionalDouble.of(close), s.ropeCoupling(), s.alightingProfile(),
+				s.boardingProfile(), s.sharingRule(), s.waitingAreaSquareMeters());
+	}
+
+	private static RouteStop withWindow(RouteStop s, double alightingClose, double open, double close, double rope) {
+		return stop(s, alightingClose, OptionalDouble.of(open), OptionalDouble.of(close), OptionalDouble.of(rope),
+				s.alightingProfile(), s.boardingProfile(), s.sharingRule(), s.waitingAreaSquareMeters());
+	}
+
+	private static RouteStop withBoardingAttributes(RouteStop s) {
+		return withWindow(withBoardingProfile(s), s.alightingClose(), 0, 12, 16);
+	}
+
+	private static RouteStop withBoardingProfile(RouteStop s) {
+		return stop(s, s.alightingClose(), s.boardingOpen(), s.boardingClose(), s.ropeCoupling(), s.alightingProfile(),
+				Optional.of("board"), s.sharingRule(), s.waitingAreaSquareMeters());
+	}
+
+	/**
+	 * Writes the specification to the config's file, calls addCablecars on the base scenario, asserts that it fails
+	 * with a validation exception and that the scenario holds no cable car element, and returns the problems.
+	 */
+	private List<ValidationProblem> problemsOfAddCablecars() {
+		CablecarWriter.write(spec, file());
+		Scenario scenario = CreateCablecarGridExample.createBaseScenario(config);
+		CablecarValidationException[] caught = new CablecarValidationException[1];
+		assertThatThrownBy(() -> {
+			try {
+				CablecarSupplyBuilder.addCablecars(scenario);
+			} catch (CablecarValidationException e) {
+				caught[0] = e;
+				throw e;
+			}
+		}).isInstanceOf(CablecarValidationException.class);
+		assertThat(scenario.getNetwork().getLinks().keySet()).noneMatch(id -> id.toString().startsWith("cc_"));
+		assertThat(scenario.getNetwork().getNodes().keySet()).noneMatch(id -> id.toString().startsWith("cc_"));
+		assertThat(scenario.getTransitSchedule().getTransitLines().keySet()).noneMatch(id -> id.toString().startsWith("cc_"));
+		assertThat(scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME)).isNull();
+		return caught[0].problems();
+	}
+
+	private void assertOnly(Code code, String location) {
+		List<ValidationProblem> problems = problemsOfAddCablecars();
+		assertThat(problems).extracting(ValidationProblem::code).containsOnly(code);
+		assertThat(problems).extracting(ValidationProblem::location).contains(location);
+	}
+
+	@Test
+	void validGridHasNoProblems() throws Exception {
+		init();
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+		CablecarScenarioValidator.requireValid(List.of());
+	}
+
+	@Test
+	void missingReferenceFails() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "B", CablecarScenarioValidatorTest::withoutBoardingProfile);
+		assertOnly(Code.MISSING_REFERENCE, "route AC, stop B");
+	}
+
+	@Test
+	void missingAlightingProfileFails() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "C", CablecarScenarioValidatorTest::withoutAlightingProfile);
+		assertOnly(Code.MISSING_REFERENCE, "route AC, stop C");
+	}
+
+	@Test
+	void alightingBudgetFails() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "alight", new Triangular("alight", 0.6, 0.9, 1.5, Optional.empty())),
+				spec.sharingRules(), spec.lines());
+		assertOnly(Code.ALIGHTING_BUDGET, "route AC, stop B");
+	}
+
+	@Test
+	void boardingSupportFails() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 1.0, 1.4, 9.0, Optional.empty())),
+				spec.sharingRules(), spec.lines());
+		assertOnly(Code.BOARDING_SUPPORT, "route AC, stop B");
+	}
+
+	@Test
+	void unboundedProfileFails() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "alight", new Gamma("alight", 2.0, 0.5, Optional.empty())), spec.sharingRules(),
+				spec.lines());
+		assertOnly(Code.UNBOUNDED_PROFILE, "profile alight");
+	}
+
+	@Test
+	void nonPositiveDurationFails() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 0.0, 1.4, 2.0, Optional.empty())),
+				spec.sharingRules(), spec.lines());
+		assertOnly(Code.NON_POSITIVE_DURATION, "profile board");
+	}
+
+	@Test
+	void windowOrderFails() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "B", s -> withWindow(s, 12, 8, 20, 24));
+		assertOnly(Code.WINDOW_ORDER, "route AC, stop B");
+	}
+
+	@Test
+	void boardingAtTheLastStopFails() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "C", CablecarScenarioValidatorTest::withBoardingAttributes);
+		assertOnly(Code.WINDOW_ORDER, "route AC, stop C");
+	}
+
+	@Test
+	void fractionalOffsetFails() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "A", s -> withClose(s, 12.5));
+		assertOnly(Code.WHOLE_SECONDS, "route AC, stop A");
+	}
+
+	@Test
+	void lastDepartureBeforeFirstFails() throws Exception {
+		init();
+		spec = mapRoute(spec, "AC", r -> new Route(r.id(), r.lastDeparture(), r.firstDeparture(), r.headwaySeconds(), r.stops()));
+		assertOnly(Code.WHOLE_SECONDS, "route AC");
+	}
+
+	@Test
+	void nonPositiveHeadwayFails() throws Exception {
+		init();
+		spec = mapRoute(spec, "AC", r -> new Route(r.id(), r.firstDeparture(), r.lastDeparture(), 0, r.stops()));
+		assertOnly(Code.HEADWAY, "route AC");
+	}
+
+	@Test
+	void nonPositiveTravelTimeFails() throws Exception {
+		init();
+		spec = mapSection(spec, "BC", s -> new Section(s.id(), s.fromStation(), s.toStation(), 0, s.distanceMeters(), s.geometry()));
+		assertOnly(Code.TRAVEL_TIME, "line L1, section BC");
+	}
+
+	@Test
+	void routeWithOneStopFails() throws Exception {
+		init();
+		spec = mapRoute(spec, "AC", r -> new Route(r.id(), r.firstDeparture(), r.lastDeparture(), r.headwaySeconds(),
+				List.of(r.stops().get(0))));
+		List<ValidationProblem> problems = CablecarScenarioValidator.validate(config, spec);
+		assertThat(problems).anyMatch(p -> p.code() == Code.WINDOW_ORDER && p.location().equals("route AC"));
+	}
+
+	@Test
+	void firstDepartureBeforeBoardingCloseFails() throws Exception {
+		init();
+		spec = mapRoute(spec, "AC", r -> new Route(r.id(), 5, 3605, r.headwaySeconds(), r.stops()));
+		assertOnly(Code.WINDOW_ORDER, "route AC, stop A");
+	}
+
+	@Test
+	void sharingRuleAboveCapacityFails() throws Exception {
+		init();
+		List<SharingRule> rules = new ArrayList<>(spec.sharingRules());
+		rules.add(new SharingRule("big", 12, 5, 20));
+		spec = with(spec, spec.profiles(), rules, spec.lines());
+		spec = mapStop(spec, "AC", "A", s -> withRule(s, "big"));
+		assertOnly(Code.SHARING_RULE, "route AC, stop A");
+	}
+
+	@Test
+	void sharingRuleThresholdsFail() throws Exception {
+		init();
+		spec = with(spec, spec.profiles(), List.of(new SharingRule("leisure", 2, 8, 8)), spec.lines());
+		assertOnly(Code.SHARING_RULE, "sharingRule leisure");
+	}
+
+	@Test
+	void sharingRuleOnStopWithoutBoardingFails() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "C", s -> withRule(s, "leisure"));
+		assertOnly(Code.SHARING_RULE, "route AC, stop C");
+	}
+
+	@Test
+	void sharingRuleRangesFail() throws Exception {
+		init();
+		spec = with(spec, spec.profiles(), List.of(new SharingRule("leisure", 0, -1, 20)), spec.lines());
+		List<ValidationProblem> problems = problemsOfAddCablecars();
+		assertThat(problems).hasSize(2).allMatch(p -> p.code() == Code.SHARING_RULE && p.location().equals("sharingRule leisure"));
+	}
+
+	@Test
+	void waitingAreaAtTerminusFails() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "C", s -> withArea(s, 30));
+		assertOnly(Code.WAITING_AREA, "route AC, stop C");
+	}
+
+	@Test
+	void nonPositiveWaitingAreaFails() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "A", s -> withArea(s, 0));
+		assertOnly(Code.WAITING_AREA, "route AC, stop A");
+	}
+
+	@Test
+	void cablecarNotDeterministicFails() throws Exception {
+		init();
+		ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class).setDeterministicServiceModes(Set.of());
+		assertOnly(Code.NOT_DETERMINISTIC, "config SBBPt");
+		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("SBBPt.deterministicServiceModes");
+	}
+
+	@Test
+	void unregisteredSbbGroupFails() {
+		Config bare = ConfigUtils.createConfig();
+		assertThat(CablecarScenarioValidator.validateConfig(bare)).extracting(ValidationProblem::code)
+				.contains(Code.NOT_DETERMINISTIC);
+	}
+
+	@Test
+	void timeStepOtherThanOneSecondFails() throws Exception {
+		init();
+		config.qsim().setTimeStepSize(0.5);
+		assertOnly(Code.TIME_STEP, "config qsim");
+	}
+
+	@Test
+	void dsimFails() throws Exception {
+		init();
+		config.controller().setMobsim("dsim");
+		assertOnly(Code.MOBSIM, "config controller");
+	}
+
+	@Test
+	void threadsFail() throws Exception {
+		init();
+		config.qsim().setNumberOfThreads(4);
+		assertOnly(Code.THREADS, "config qsim");
+	}
+
+	@Test
+	void sampleSizeFails() throws Exception {
+		init();
+		config.qsim().setFlowCapFactor(0.1);
+		assertOnly(Code.SAMPLE_SIZE, "config qsim");
+	}
+
+	@Test
+	void transitOffFails() throws Exception {
+		init();
+		config.transit().setUsingTransitInMobsim(false);
+		assertOnly(Code.TRANSIT_OFF, "config transit");
+	}
+
+	@Test
+	void passengerModeFails() throws Exception {
+		init();
+		config.transit().setTransitModes(Set.of("pt", "cablecar"));
+		assertOnly(Code.PASSENGER_MODE, "config transit");
+	}
+
+	@Test
+	void mainModeFails() throws Exception {
+		init();
+		config.qsim().setMainModes(Set.of("car", "cablecar"));
+		assertOnly(Code.MAIN_MODE, "config qsim");
+	}
+
+	@Test
+	void allProblemsAreReportedTogether() throws Exception {
+		init();
+		config.qsim().setTimeStepSize(0.5);
+		spec = mapStop(spec, "AC", "B", CablecarScenarioValidatorTest::withoutBoardingProfile);
+		List<ValidationProblem> problems = problemsOfAddCablecars();
+		assertThat(problems).extracting(ValidationProblem::code).containsExactlyInAnyOrder(Code.TIME_STEP, Code.MISSING_REFERENCE);
+		CablecarValidationException e = new CablecarValidationException(problems);
+		assertThat(e.getMessage().lines().toList()).hasSize(2).contains(
+				"MISSING_REFERENCE at route AC, stop B: a stop that boards needs a boardingProfile");
+	}
+}

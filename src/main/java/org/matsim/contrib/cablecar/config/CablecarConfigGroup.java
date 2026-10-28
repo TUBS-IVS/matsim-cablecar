@@ -22,6 +22,7 @@ package org.matsim.contrib.cablecar.config;
 import java.net.URL;
 import java.util.Map;
 
+import org.matsim.core.config.Config;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
 /** The {@code cablecar} config group. */
@@ -79,6 +80,18 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	@StringSetter(WRITE_GEOMETRY)
 	public void setWriteGeometry(boolean writeGeometry) {
 		this.writeGeometry = writeGeometry;
+	}
+
+	@Override
+	protected void checkConsistency(Config config) {
+		super.checkConsistency(config);
+		if (cablecarFile == null || cablecarFile.isBlank()) {
+			throw new IllegalStateException("config parameter " + GROUP_NAME + "." + CABLECAR_FILE + " is required");
+		}
+		if (writeAnalysisInterval < 0) {
+			throw new IllegalStateException("config parameter " + GROUP_NAME + "." + WRITE_ANALYSIS_INTERVAL
+					+ " must not be negative, but is " + writeAnalysisInterval);
+		}
 	}
 
 	/** Resolves {@code cablecarFile} against the config file's location. */

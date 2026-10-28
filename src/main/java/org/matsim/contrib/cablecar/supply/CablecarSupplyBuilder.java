@@ -74,11 +74,18 @@ public final class CablecarSupplyBuilder {
 	private CablecarSupplyBuilder() {
 	}
 
-	/** Reads the file named in the {@code cablecar} config group and builds its supply. */
+	/**
+	 * Reads the file named in the {@code cablecar} config group, validates the configuration and the specification,
+	 * and builds the supply. Runners call it before they create the {@code Controler}.
+	 *
+	 * @throws CablecarValidationException with all problems, before anything is changed, if the validation fails
+	 */
 	public static void addCablecars(Scenario scenario) {
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(scenario.getConfig(), CablecarConfigGroup.class);
 		URL url = group.getCablecarFileURL(scenario.getConfig().getContext());
-		build(scenario, CablecarReader.read(url));
+		CablecarSpecification spec = CablecarReader.read(url);
+		CablecarScenarioValidator.requireValid(CablecarScenarioValidator.validate(scenario.getConfig(), spec));
+		build(scenario, spec);
 	}
 
 	/**
