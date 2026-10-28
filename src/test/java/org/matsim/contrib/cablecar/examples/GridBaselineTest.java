@@ -30,6 +30,8 @@ import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.ActivityStartEvent;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
+import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
+import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
@@ -38,9 +40,6 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.testcases.MatsimTestUtils;
 import org.matsim.vehicles.Vehicle;
-
-import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
-import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
 
 /** Baseline: the cable car as an ordinary deterministic line under stock SBB and the default stop handler. */
 class GridBaselineTest {
@@ -58,8 +57,9 @@ class GridBaselineTest {
 
 	@Test
 	void cablecarRunsOnScheduleWithStockSbb() {
-		RecordedEvents events = runPlainCablecar(15);
-		Scenario scenario = lastScenario;
+		Run run = runPlainCablecar(15);
+		Scenario scenario = run.scenario();
+		RecordedEvents events = run.events();
 
 		assertThat(cablecarDepartures(events)).isNotEmpty();
 		// Nobody boards at B, so stock SBB keeps the cabins exactly on the schedule there.
@@ -74,8 +74,9 @@ class GridBaselineTest {
 
 	@Test
 	void emptyCablecarDepartsExactlyOnScheduleWithStockSbb() {
-		RecordedEvents events = runPlainCablecar(0);
-		Scenario scenario = lastScenario;
+		Run run = runPlainCablecar(0);
+		Scenario scenario = run.scenario();
+		RecordedEvents events = run.events();
 
 		assertThat(cablecarDepartures(events)).isNotEmpty().allSatisfy(e ->
 			assertThat(e.getTime()).isEqualTo(scheduledDeparture(scenario, e.getVehicleId(), e.getFacilityId())));
@@ -84,27 +85,30 @@ class GridBaselineTest {
 	/**
 	 * Documents why the extension needs its own stop handler: the default SimpleTransitStopHandler adds 4 s per
 	 * boarding passenger and keeps a cabin at the stop while people arrive, so with a 12 s headway cabins that
-	 * meet waiting passengers leave late. Task 5 replaces this by fixed boarding windows.
+	 * meet waiting passengers leave late.
+	 *
+	 * <p>This test pins the behavior of the STOCK handler and nothing else. Task 5 (CablecarModule with the cable car
+	 * stop handler) must replace it with an assertion that every departure is exact.
 	 */
 	@Test
 	void defaultStopHandlerDelaysCabinsThatMeetWaitingPassengers() {
-		RecordedEvents events = runPlainCablecar(15);
-		Scenario scenario = lastScenario;
+		Run run = runPlainCablecar(15);
+		Scenario scenario = run.scenario();
+		RecordedEvents events = run.events();
 
 		assertThat(cablecarDepartures(events)).anySatisfy(e ->
 			assertThat(e.getTime()).isGreaterThan(scheduledDeparture(scenario, e.getVehicleId(), e.getFacilityId())));
 	}
 
-	private Scenario lastScenario;
+	private record Run(Scenario scenario, RecordedEvents events) {
+	}
 
-	private RecordedEvents runPlainCablecar(int travelers) {
+	private Run runPlainCablecar(int travelers) {
 		Scenario scenario = CreateCablecarGridExample.createBaseScenario(CreateCablecarGridExample.createConfig(utils.getOutputDirectory()));
 		CreateCablecarGridExample.addPlainCablecarLine(scenario);
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AC", "A", "C", travelers, Time.parseTime("07:00:00"), 4.0, "fixed_");
-		lastScenario = scenario;
-		return SimulationRun.run(scenario);
+		return new Run(scenario, SimulationRun.run(scenario));
 	}
-
 
 	private static TransitLine blueLine(Scenario s) {
 		return s.getTransitSchedule().getTransitLines().get(Id.create("Blue Line", TransitLine.class));

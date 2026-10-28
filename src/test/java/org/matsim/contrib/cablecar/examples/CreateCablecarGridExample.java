@@ -252,6 +252,10 @@ public final class CreateCablecarGridExample {
 		for (TransitLine candidate : s.getTransitSchedule().getTransitLines().values()) {
 			for (TransitRoute r : candidate.getRoutes().values()) {
 				if (r.getId().toString().equals(routeId) || r.getId().toString().equals("cc_" + routeId)) {
+					if (route != null) {
+						throw new IllegalArgumentException("Transit route id " + routeId + " is ambiguous: " + route.getId()
+							+ " of line " + line.getId() + " and " + r.getId() + " of line " + candidate.getId());
+					}
 					line = candidate;
 					route = r;
 				}
