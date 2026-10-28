@@ -32,6 +32,38 @@ v1 is under construction. The design spec lives in `docs/superpowers/specs/`.
 .\mvnw verify
 ```
 
+## Activation
+
+Register the SBB config group before the scenario is created, add the cable car supply, then install
+`SBBTransitModule` and `CablecarModule` explicitly. `SBBTransitModule` only installs the SBB engine; the QSim
+components select it. Without that line the core transit engine would drive the cabins on the network, and the cable
+car stop handler factory refuses to start.
+
+```java
+Config config = ConfigUtils.loadConfig(path, new CablecarConfigGroup(), new SBBTransitConfigGroup());
+Scenario scenario = ScenarioUtils.loadScenario(config);
+CablecarSupplyBuilder.addCablecars(scenario);
+Controler controler = new Controler(scenario);
+controler.addOverridingModule(new SBBTransitModule());
+controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
+controler.addOverridingModule(new CablecarModule());
+controler.run();
+```
+
+`CablecarModule` checks the configuration again, binds the specification and the keyed service time draws, and
+replaces the transit stop handler factory: cable car vehicles get the cable car stop handler, every other vehicle the
+default handler. It installs neither SBB nor SwissRailRaptor. Loading the config group alone changes nothing.
+
+The handler writes two event types into the normal events file:
+
+| Event type | Attributes | When |
+|---|---|---|
+| `cablecarPassengerService` | `kind` (`SERVICE_STARTED` or `DURATION_ASSIGNED`), `person`, `vehicle`, `stop`, `process` (`BOARDING` or `ALIGHTING`), `duration`; `virtualStart` and `virtualEnd` for `SERVICE_STARTED` | A service starts, with its exact virtual times; or a queue head did not board the cabin and keeps its draw for a later one. |
+| `cablecarStopVisitClosed` | `vehicle`, `stop`, `boarded`, `alighted`, `occupancy`, `stillWaiting`, `reason` (`FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`, `TERMINUS`) | Once per cabin visit, when the cabin may depart. |
+
+Event times are the whole second of the engine call; standard boarding and alighting events are not duplicated.
+Station states and open draws are new in every iteration.
+
 ## Configuration
 
 Config group `cablecar`:

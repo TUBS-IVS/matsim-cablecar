@@ -20,11 +20,16 @@
 package org.matsim.contrib.cablecar.testing;
 
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
+import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.Controler;
 
-/** Runs a scenario with the stock SBB transit engine and records its events. */
+/**
+ * Runs a scenario with the stock SBB transit engine and records its events. {@code SBBTransitModule} only installs
+ * the engine; the QSim components must also be configured, otherwise the core {@code TransitQSimEngine} drives the
+ * transit vehicles on the network.
+ */
 public final class SimulationRun {
 
 	private SimulationRun() {
@@ -34,6 +39,7 @@ public final class SimulationRun {
 		RecordedEvents events = new RecordedEvents();
 		Controler controler = new Controler(scenario);
 		controler.addOverridingModule(new SBBTransitModule());
+		controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
 		for (AbstractModule module : modules) {
 			controler.addOverridingModule(module);
 		}

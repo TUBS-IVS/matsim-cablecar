@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cablecar>
+	<geoAnchor lon="10.5268" lat="52.2689"/>
+	<cabinType id="cabin10" capacity="10"/>
+	<serviceTimeProfile id="one" type="constant" value="1.0"/>
+	<!-- used only for validation: the tests draw from a fixed duration source -->
+	<serviceTimeProfile id="board" type="triangular" min="1.0" mode="1.4" max="2.0"/>
+	<station id="A" name="Valley" x="1050" y="2000"/>
+	<station id="B" name="Hill" x="2500" y="2500"/>
+	<line id="L1" cabinType="cabin10">
+		<section id="AB" from="A" to="B" travelTimeSeconds="60"/>
+		<route id="AB" firstDeparture="07:00:08" lastDeparture="07:00:20" headwaySeconds="12">
+			<stop station="A" boardingOpen="0" boardingClose="8" ropeCoupling="8" boardingProfile="board"/>
+			<stop station="B" alightingClose="10" alightingProfile="one"/>
+		</route>
+	</line>
+</cablecar>

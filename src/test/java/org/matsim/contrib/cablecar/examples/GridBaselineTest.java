@@ -83,12 +83,14 @@ class GridBaselineTest {
 	}
 
 	/**
-	 * Documents why the extension needs its own stop handler: the default SimpleTransitStopHandler adds 4 s per
-	 * boarding passenger and keeps a cabin at the stop while people arrive, so with a 12 s headway cabins that
-	 * meet waiting passengers leave late.
+	 * Documents why the extension needs its own stop handler: with the default stop handler (the core binds
+	 * ComplexTransitStopHandlerFactory when transit runs in the mobsim), boarding takes the vehicle type's access
+	 * time per passenger and keeps a cabin at the stop past its scheduled departure, so cabins that meet waiting
+	 * passengers leave late.
 	 *
-	 * <p>This test pins the behavior of the STOCK handler and nothing else. Task 5 (CablecarModule with the cable car
-	 * stop handler) must replace it with an assertion that every departure is exact.
+	 * <p>This test pins the behavior of stock SBB with the default handler and nothing else. With the cable car module
+	 * every departure is exact for the same population; see
+	 * {@code GridOperationTest.everyCablecarDepartureIsOnScheduleWithTheModule}.
 	 */
 	@Test
 	void defaultStopHandlerDelaysCabinsThatMeetWaitingPassengers() {
