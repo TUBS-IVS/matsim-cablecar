@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.evaluation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import java.util.ArrayList;
@@ -133,6 +134,64 @@ class CablecarEvaluatorTest {
 		StationEvaluation nobodyWaited = evaluate(measures("A", 0, List.of(), List.of(), 0.0), spec);
 		assertThat(nobodyWaited.areaPerPersonAtPeak()).isEmpty();
 		assertThat(nobodyWaited.areaGrade()).isEmpty();
+	}
+
+	@Test
+	void tieInQueueEntriesGoesToTheEarliestWindow() {
+		List<MinuteStats> minutes = List.of(
+				minute(10, 5, 0, 0, new int[6]),
+				minute(200, 5, 0, 0, new int[6]));
+
+		StationEvaluation e = evaluate(measures("A", 0, List.of(), minutes, 0.0), spec(8, 8, OptionalDouble.empty()));
+
+		assertThat(e.peakHourStartMinute()).isEqualTo(10);
+	}
+
+	@Test
+	void peakHourAndDrainWorkForMinutesStartingAt300() {
+		List<MinuteStats> minutes = List.of(
+				minute(300, 4, 0, 0, new int[] {4, 0, 0, 0, 0, 0}),
+				minute(359, 0, 0, 3, new int[6]),
+				minute(360, 0, 0, 0, new int[6]));
+
+		StationEvaluation e = evaluate(measures("A", 0, List.of(), minutes, 0.0), spec(8, 8, OptionalDouble.empty()));
+
+		assertThat(e.peakHourStartMinute()).isEqualTo(300);
+		assertThat(e.peakHourGradeShares()[0]).isCloseTo(1.0, within(1e-9));
+		assertThat(e.queueAtPeakHourEnd()).isEqualTo(3);
+		assertThat(e.drainMinutesAfterPeakHour()).hasValue(1);
+	}
+
+	@Test
+	void queueThatNeverDrainsHasNoDrainMinutes() {
+		List<MinuteStats> minutes = List.of(
+				minute(0, 5, 0, 0, new int[6]),
+				minute(59, 0, 0, 4, new int[6]),
+				minute(60, 0, 0, 2, new int[6]));
+
+		StationEvaluation e = evaluate(measures("A", 0, List.of(), minutes, 0.0), spec(8, 8, OptionalDouble.empty()));
+
+		assertThat(e.queueAtPeakHourEnd()).isEqualTo(4);
+		assertThat(e.drainMinutesAfterPeakHour()).isEmpty();
+	}
+
+	@Test
+	void emptyWaitsGiveNaN() {
+		StationEvaluation e = evaluate(measures("A", 0, List.of(), List.of(), 0.0), spec(8, 8, OptionalDouble.empty()));
+
+		assertThat(e.meanWait()).isNaN();
+		assertThat(e.medianWait()).isNaN();
+		assertThat(e.p95Wait()).isNaN();
+		assertThat(e.maxWait()).isNaN();
+	}
+
+	@Test
+	void entriesByGradeMustHaveSixCounts() {
+		List<MinuteStats> minutes = List.of(minute(0, 1, 0, 0, new int[5]));
+
+		assertThatThrownBy(() -> evaluate(measures("A", 0, List.of(), minutes, 0.0), spec(8, 8, OptionalDouble.empty())))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("expected 6");
 	}
 
 	/** Route {@value #ROUTE} with stops at A, B and C, cabin of the given capacity; only stop A has an area. */

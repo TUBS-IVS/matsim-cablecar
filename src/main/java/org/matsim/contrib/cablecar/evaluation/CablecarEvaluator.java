@@ -69,8 +69,15 @@ public final class CablecarEvaluator {
 	}
 
 	private static StationEvaluation evaluate(StationMeasures m, CablecarSpecification spec) {
+		for (MinuteStats ms : m.minutes()) {
+			if (ms.entriesByGrade().length != GRADES) {
+				throw new IllegalArgumentException("minute " + ms.minute() + " of station '" + m.stationId()
+						+ "' has " + ms.entriesByGrade().length + " grade counts, expected " + GRADES);
+			}
+		}
 		Line line = lineOf(spec, m.routeId());
-		Route route = line.routes().stream().filter(r -> r.id().equals(m.routeId())).findFirst().orElseThrow();
+		Route route = line.routes().stream().filter(r -> r.id().equals(m.routeId())).findFirst()
+				.orElseThrow(() -> new NoSuchElementException("unknown route '" + m.routeId() + "'"));
 		RouteStop stop = route.stops().stream().filter(s -> s.stationId().equals(m.stationId())).findFirst()
 				.orElseThrow(() -> new NoSuchElementException(
 						"route '" + m.routeId() + "' has no stop at station '" + m.stationId() + "'"));
@@ -94,7 +101,7 @@ public final class CablecarEvaluator {
 		int queueAtPeakHourEnd = lastPeakMinute == null ? 0 : lastPeakMinute.waitingAtEnd();
 
 		return new StationEvaluation(m,
-				mean(sortedWaits), percentile(sortedWaits, 0.5), percentile(sortedWaits, 0.95),
+				mean(sortedWaits), percentile(sortedWaits, 50), percentile(sortedWaits, 95),
 				sortedWaits.isEmpty() ? Double.NaN : sortedWaits.get(sortedWaits.size() - 1),
 				gradeShares(minutes), peakStart, gradeShares(peak),
 				minutes.stream().mapToInt(MinuteStats::waitsAtLeast20Min).sum(),
@@ -112,13 +119,16 @@ public final class CablecarEvaluator {
 				.findFirst().orElseThrow(() -> new NoSuchElementException("unknown route '" + routeId + "'"));
 	}
 
-	/** Nearest rank: the element at index ceil(p · n) − 1 of the sorted values, {@code NaN} if there are none. */
-	private static double percentile(List<Double> sorted, double p) {
+	/**
+	 * Nearest rank: the element at index ceil(percent · n / 100) − 1 of the sorted values, computed in integers.
+	 * {@code NaN} if there are none.
+	 */
+	private static double percentile(List<Double> sorted, int percent) {
 		if (sorted.isEmpty()) {
 			return Double.NaN;
 		}
-		int index = (int) Math.ceil(p * sorted.size()) - 1;
-		return sorted.get(Math.max(0, index));
+		int rank = (int) (((long) percent * sorted.size() + 99) / 100);
+		return sorted.get(Math.max(0, rank - 1));
 	}
 
 	private static double mean(List<Double> values) {
@@ -145,26 +155,20 @@ public final class CablecarEvaluator {
 	}
 
 	/**
-	 * First minute of the 60-minute window with the most queue entries; ties go to the earliest window. Windows start
-	 * at minute 0 or later and end after the last minute of the run.
+	 * First minute of the 60-minute window with the most queue entries. Only windows that start at a minute present in
+	 * the list are considered; ties go to the earliest window. {@code minutes} must be sorted by minute.
 	 */
 	private static int peakHourStart(List<MinuteStats> minutes) {
-		if (minutes.isEmpty()) {
-			return 0;
-		}
-		int last = minutes.get(minutes.size() - 1).minute();
-		long[] prefix = new long[last + 2];
-		long[] entries = new long[last + 1];
-		for (MinuteStats ms : minutes) {
-			entries[ms.minute()] += ms.queueEntries();
-		}
-		for (int i = 0; i <= last; i++) {
-			prefix[i + 1] = prefix[i] + entries[i];
-		}
 		int best = 0;
 		long bestSum = -1;
-		for (int start = 0; start <= last; start++) {
-			long sum = prefix[Math.min(start + PEAK_HOUR_MINUTES, last + 1)] - prefix[start];
+		for (MinuteStats candidate : minutes) {
+			int start = candidate.minute();
+			long sum = 0;
+			for (MinuteStats ms : minutes) {
+				if (ms.minute() >= start && ms.minute() < start + PEAK_HOUR_MINUTES) {
+					sum += ms.queueEntries();
+				}
+			}
 			if (sum > bestSum) {
 				bestSum = sum;
 				best = start;
