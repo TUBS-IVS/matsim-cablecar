@@ -1,0 +1,32 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.events;
+
+/** Why a cabin visit closed. */
+public enum CloseReason {
+	/** The cabin left with every seat taken. */
+	FULL,
+	/** The queue head did not fit into the rest of the boarding window, so nobody behind it started. */
+	HEAD_DID_NOT_FIT,
+	/** Nobody eligible was waiting when the window closed. */
+	QUEUE_EMPTY,
+	/** Boarding is off at this stop; only alighting happened. */
+	TERMINUS
+}

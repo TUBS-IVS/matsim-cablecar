@@ -1,0 +1,256 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.qsim;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.cablecar.service.ServiceDurationSource;
+import org.matsim.contrib.cablecar.service.ServiceProcess;
+import org.matsim.contrib.cablecar.service.ServiceTimeRegistry;
+import org.matsim.vehicles.Vehicle;
+
+/**
+ * Stands in for the SBB engine at one stop facility. Every second it calls the stop service of each cabin that has
+ * arrived and not yet departed, building {@code leaving} and {@code candidates} the way SBB does (§4). Persons on
+ * board are named {@code <vehicle>_t<i>} (through) and {@code <vehicle>_a<i>} (alighting here); waiting persons
+ * {@code p1 … pn}.
+ */
+final class FakeStopEngine {
+
+	enum CallOrder {
+		BY_VEHICLE_ID, REVERSE
+	}
+
+	private record Joiner(PassengerRef passenger, double visibleFrom) {
+	}
+
+	private final class Cabin {
+		final String id;
+		final VisitWindows windows;
+		final List<PassengerRef> onBoard = new ArrayList<>();
+		final List<PassengerRef> alightingHere = new ArrayList<>();
+		final List<String> boarded = new ArrayList<>();
+		final CablecarStopService service;
+		boolean departed;
+
+		Cabin(String id, VisitWindows windows) {
+			this.id = id;
+			this.windows = windows;
+			this.service = new CablecarStopService(Id.create(id, Vehicle.class), stationId, capacity, windows, null, null,
+					station, registry, new Port(this));
+		}
+	}
+
+	private final class Port implements StopServicePort {
+		private final Cabin cabin;
+
+		Port(Cabin cabin) {
+			this.cabin = cabin;
+		}
+
+		@Override
+		public boolean completeAlighting(PassengerRef p, double now) {
+			if (!cabin.alightingHere.remove(p) || !cabin.onBoard.remove(p)) {
+				return false;
+			}
+			alighted++;
+			return true;
+		}
+
+		@Override
+		public boolean completeBoarding(PassengerRef p, double now) {
+			if (!waiting.remove(p) || cabin.onBoard.size() >= capacity) {
+				return false;
+			}
+			cabin.onBoard.add(p);
+			cabin.boarded.add(p.personId().toString());
+			boardingCallbackTimes.put(p.personId().toString(), now);
+			return true;
+		}
+
+		@Override
+		public int onBoard() {
+			return cabin.onBoard.size();
+		}
+
+		@Override
+		public int waitingAtStop() {
+			return waiting.size();
+		}
+
+		@Override
+		public void serviceStarted(ServiceRecord record) {
+			records.add(record);
+		}
+
+		@Override
+		public void durationAssigned(PassengerRef p, ServiceProcess process, double duration) {
+			durationAssigned.add(p.personId() + "@" + cabin.id + "=" + duration);
+		}
+
+		@Override
+		public void visitClosed(VisitSummary summary) {
+			summaries.put(cabin.id, summary);
+		}
+	}
+
+	private final String stationId;
+	private final int capacity;
+	private final ServiceTimeRegistry registry;
+	private final CablecarStationState station = new CablecarStationState();
+	private final Map<String, Cabin> cabins = new LinkedHashMap<>();
+	private final List<Joiner> joiners = new ArrayList<>();
+	private final List<PassengerRef> waiting = new ArrayList<>();
+	private final List<ServiceRecord> records = new ArrayList<>();
+	private final Map<String, Double> boardingCallbackTimes = new HashMap<>();
+	private final List<String> durationAssigned = new ArrayList<>();
+	private final Map<String, VisitSummary> summaries = new HashMap<>();
+	private int nextWaiting = 1;
+	private int alighted;
+
+	private FakeStopEngine(String stationId, int capacity, ServiceDurationSource durations) {
+		this.stationId = stationId;
+		this.capacity = capacity;
+		this.registry = new ServiceTimeRegistry(durations);
+	}
+
+	static FakeStopEngine at(String stationId, int capacity, ServiceDurationSource durations) {
+		return new FakeStopEngine(stationId, capacity, durations);
+	}
+
+	FakeStopEngine cabin(String vehicleId, VisitWindows windows, int throughOnBoard, int alightingOnBoard) {
+		Cabin c = new Cabin(vehicleId, windows);
+		for (int i = 1; i <= throughOnBoard; i++) {
+			c.onBoard.add(passenger(vehicleId + "_t" + i));
+		}
+		for (int i = 1; i <= alightingOnBoard; i++) {
+			PassengerRef p = passenger(vehicleId + "_a" + i);
+			c.onBoard.add(p);
+			c.alightingHere.add(p);
+		}
+		cabins.put(vehicleId, c);
+		return this;
+	}
+
+	/** Adds p1 … pn (numbering continues across calls) in FIFO order, visible from {@code joinTime} on. */
+	FakeStopEngine waiting(int count, double joinTime) {
+		for (int i = 0; i < count; i++) {
+			joiners.add(new Joiner(passenger("p" + nextWaiting++), joinTime));
+		}
+		return this;
+	}
+
+	/** The person joins the queue after all calls of {@code second}, so the first call that sees them is the next one. */
+	FakeStopEngine joinAfterCalls(String personId, int second) {
+		joiners.add(new Joiner(passenger(personId), second + 1));
+		return this;
+	}
+
+	void run(int fromSecond, int toSecond, CallOrder order) {
+		Comparator<Cabin> byId = Comparator.comparing(c -> c.id);
+		List<Cabin> ordered = new ArrayList<>(cabins.values());
+		ordered.sort(order == CallOrder.BY_VEHICLE_ID ? byId : byId.reversed());
+		for (int t = fromSecond; t <= toSecond; t++) {
+			admitJoiners(t);
+			for (Cabin c : ordered) {
+				if (c.departed || t < c.windows.arrival()) {
+					continue;
+				}
+				List<PassengerRef> leaving = List.copyOf(c.alightingHere);
+				int free = Math.max(0, capacity - c.onBoard.size() + leaving.size());
+				List<PassengerRef> candidates = List.copyOf(waiting.subList(0, Math.min(free, waiting.size())));
+				if (c.service.handle(t, leaving, candidates) == 0.0) {
+					c.departed = true;
+				}
+			}
+		}
+	}
+
+	private void admitJoiners(int t) {
+		joiners.removeIf(j -> {
+			if (j.visibleFrom() <= t) {
+				waiting.add(j.passenger());
+				return true;
+			}
+			return false;
+		});
+	}
+
+	private static PassengerRef passenger(String id) {
+		return new PassengerRef(Id.create(id, Person.class), 0);
+	}
+
+	List<ServiceRecord> records() {
+		return List.copyOf(records);
+	}
+
+	List<ServiceRecord> boardingRecords() {
+		return records.stream().filter(r -> r.process() == ServiceProcess.BOARDING).toList();
+	}
+
+	/** The last service started for the person. */
+	ServiceRecord record(String personId) {
+		for (int i = records.size() - 1; i >= 0; i--) {
+			if (records.get(i).passenger().personId().toString().equals(personId)) {
+				return records.get(i);
+			}
+		}
+		throw new IllegalArgumentException("no service record for " + personId);
+	}
+
+	List<String> boardedBy(String vehicleId) {
+		return List.copyOf(cabins.get(vehicleId).boarded);
+	}
+
+	Map<String, Double> boardingCallbackTimes() {
+		return Map.copyOf(boardingCallbackTimes);
+	}
+
+	List<String> durationAssigned() {
+		return List.copyOf(durationAssigned);
+	}
+
+	VisitSummary summary(String vehicleId) {
+		VisitSummary s = summaries.get(vehicleId);
+		if (s == null) {
+			throw new IllegalArgumentException("visit of " + vehicleId + " has not closed");
+		}
+		return s;
+	}
+
+	int stillWaiting() {
+		return waiting.size();
+	}
+
+	int onBoard(String vehicleId) {
+		return cabins.get(vehicleId).onBoard.size();
+	}
+
+	int alighted() {
+		return alighted;
+	}
+}
