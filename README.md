@@ -125,6 +125,14 @@ The queue pressure q of a cabin is the number of people who started boarding it 
 
 The rule is off by default: without a rule the limit is the capacity and nothing is computed. All values are placeholders until observations are available; for example, with 6 seats and p = 2, qa = 4, qf = 8, a cabin takes 2 of 3 waiting, 4 of 6, and fills up with 9.
 
+## Capacity learning
+
+`swissRailRaptor.useCapacityConstraints` is off by default. On MATSim 2026.0 the occupancy query cache of SwissRailRaptor skips the `latestWaitStart` normalization ([matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236)), so departures that left nobody behind look unavailable and the router finds no cable car route for late departures. The test `CapacityLearningTest` (T13, tag `capacity-learning`) checks this; the default build skips it and on 2026.0 it fails.
+
+To run it by hand: `.\mvnw test -Pcapacity-learning`; with a weekly build that contains the fix add `-Dmatsim.version=2027.0-2026wNN`.
+
+The weekly CI job `capacity-learning` (Mondays 04:00 UTC and on every push) is switched off until the repository variable `MATSIM_FIXED_VERSION` is set. The owner switches it on once a weekly build contains the fix: `gh variable set MATSIM_FIXED_VERSION --body 2027.0-2026wNN`. T13 must then pass.
+
 ## Analysis outputs
 
 `CablecarModule` also installs an events analysis. It reads the live event stream of every iteration and only

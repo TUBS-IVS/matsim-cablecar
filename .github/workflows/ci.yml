@@ -4,6 +4,8 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'
 
 jobs:
   build:
@@ -16,3 +18,15 @@ jobs:
           java-version: '25'
           cache: maven
       - run: ./mvnw -B verify
+
+  capacity-learning:
+    if: ${{ vars.MATSIM_FIXED_VERSION != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: ./mvnw -B verify -Pcapacity-learning -Dmatsim.version=${{ vars.MATSIM_FIXED_VERSION }}
