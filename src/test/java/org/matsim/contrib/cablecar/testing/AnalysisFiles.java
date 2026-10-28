@@ -46,12 +46,12 @@ public final class AnalysisFiles {
 	/** One row of {@code cablecar_stations.csv}; every column by name. */
 	public record StationRow(String station, String route, String stopFacility, int boardings, int alightings,
 			double waitMean, double waitMedian, double waitP95, double waitMax, double untilBoardedMean,
-			double untilDepartureMean, int maxWaiting, int peakHourStart, double losA, double losB, double losC,
+			double untilDepartureMean, int maxWaiting, OptionalInt peakHourStart, double losA, double losB, double losC,
 			double losD, double losE, double losF, double peakLosA, double peakLosB, double peakLosC, double peakLosD,
 			double peakLosE, double peakLosF, int waitsAtLeast20Min, int longTrips, int openTrips,
 			double requiredArea, double areaPerPersonAtPeak, String areaLos, double nominalMu, int achievedPeakMu,
 			double seatUtilisation, int cabinsLeftWithFreeSeatsWhileWaiting, int closedBySharingLimit,
-			double meanOccupancyAtDeparture, int queueAtPeakHourEnd, OptionalInt drainMinutes, int censored) {
+			double meanOccupancyAtDeparture, OptionalInt queueAtPeakHourEnd, OptionalInt drainMinutes, int censored) {
 	}
 
 	/** One row of {@code cablecar_queue_per_minute.csv}; every column by name. The LOS columns are counts. */
@@ -71,15 +71,15 @@ public final class AnalysisFiles {
 		return read(file, r -> new StationRow(r.get("station"), r.get("route"), r.get("stopFacility"),
 				integer(r, "boardings"), integer(r, "alightings"), dbl(r, "waitMean"), dbl(r, "waitMedian"),
 				dbl(r, "waitP95"), dbl(r, "waitMax"), dbl(r, "untilBoardedMean"), dbl(r, "untilDepartureMean"),
-				integer(r, "maxWaiting"), integer(r, "peakHourStart"), dbl(r, "losA"), dbl(r, "losB"),
+				integer(r, "maxWaiting"), optionalInt(r, "peakHourStart"), dbl(r, "losA"), dbl(r, "losB"),
 				dbl(r, "losC"), dbl(r, "losD"), dbl(r, "losE"), dbl(r, "losF"), dbl(r, "peakLosA"),
 				dbl(r, "peakLosB"), dbl(r, "peakLosC"), dbl(r, "peakLosD"), dbl(r, "peakLosE"), dbl(r, "peakLosF"),
 				integer(r, "waitsAtLeast20Min"), integer(r, "longTrips"), integer(r, "openTrips"),
 				dbl(r, "requiredArea"), dbl(r, "areaPerPersonAtPeak"), string(r, "areaLos"), dbl(r, "nominalMu"),
 				integer(r, "achievedPeakMu"), dbl(r, "seatUtilisation"),
 				integer(r, "cabinsLeftWithFreeSeatsWhileWaiting"), integer(r, "closedBySharingLimit"),
-				dbl(r, "meanOccupancyAtDeparture"), integer(r, "queueAtPeakHourEnd"),
-				r.get("drainMinutes").isEmpty() ? OptionalInt.empty() : OptionalInt.of(integer(r, "drainMinutes")),
+				dbl(r, "meanOccupancyAtDeparture"), optionalInt(r, "queueAtPeakHourEnd"),
+				optionalInt(r, "drainMinutes"),
 				integer(r, "censored")));
 	}
 
@@ -91,7 +91,18 @@ public final class AnalysisFiles {
 				integer(r, "losC"), integer(r, "losD"), integer(r, "losE"), integer(r, "losF")));
 	}
 
-	/** The row of a station and route in {@code cablecar_stations.csv}. */
+	/**
+	 * The row of a station and route in {@code cablecar_stations.csv}. Tests pass the file of an iteration, for example
+	 * with a helper like
+	 *
+	 * <pre>{@code
+	 * String iterationFile(String run, int it, String name) {
+	 * 	return utils.getOutputDirectory() + run + "/ITERS/it." + it + "/" + it + "." + name;
+	 * }
+	 * StationRow a = stationsRow(iterationFile("t1", 0, "cablecar_stations.csv"), "A", "AB");
+	 * MinuteRow m = minuteRow(iterationFile("t1", 0, "cablecar_queue_per_minute.csv"), "A", "AB", 0);
+	 * }</pre>
+	 */
 	public static StationRow stationsRow(String file, String station, String route) {
 		return readStations(file).stream().filter(r -> r.station().equals(station) && r.route().equals(route))
 				.findFirst().orElseThrow(() -> new NoSuchElementException("no row " + station + "/" + route + " in " + file));
@@ -122,6 +133,11 @@ public final class AnalysisFiles {
 
 	private static int integer(CSVRecord r, String column) {
 		return Integer.parseInt(r.get(column));
+	}
+
+	private static OptionalInt optionalInt(CSVRecord r, String column) {
+		String value = r.get(column);
+		return value.isEmpty() ? OptionalInt.empty() : OptionalInt.of(Integer.parseInt(value));
 	}
 
 	private static String string(CSVRecord r, String column) {

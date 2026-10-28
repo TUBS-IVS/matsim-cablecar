@@ -250,6 +250,8 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 		if (TripStructureUtils.isStageActivityType(event.getActType())) {
 			return;
 		}
+		// A trip without a known start (no non-stage activity end before the queue entry, e.g. an analysis started
+		// mid-iteration) has an unknown duration: its waits count as waits of open trips, outside the LOS shares.
 		List<Episode> trip = openTrips.remove(event.getPersonId());
 		if (trip != null) {
 			for (Episode e : trip) {
@@ -304,7 +306,7 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 		}
 	}
 
-	/** A boarded episode whose trip ended (or is still open, if {@code tripDuration} is NaN). */
+	/** A boarded episode whose trip ended; {@code tripDuration} is NaN if the trip is still open or its start unknown. */
 	private void complete(Episode e, double tripDuration) {
 		FacilityState f = e.facility;
 		double wait = e.serviceStart - e.entry;

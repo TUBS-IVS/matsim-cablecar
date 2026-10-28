@@ -74,7 +74,16 @@ class GridAnalysisTest {
 		assertThat(a.nominalMu()).isEqualTo(30.0);
 		assertThat(minuteRow(iterationFile("t1", 0, "cablecar_queue_per_minute.csv"), "A", "AB", 0).meanWaiting() * 60)
 			.isCloseTo(386.0, within(1e-9));
-		assertThat(stationsRow(iterationFile("t1", 0, "cablecar_stations.csv"), "B", "AB").alightings()).isEqualTo(13);
+		assertThat(a.peakHourStart()).hasValue(0);
+		assertThat(a.queueAtPeakHourEnd()).hasValue(0);
+		assertThat(a.drainMinutes()).hasValue(0);
+		// B only alights: no queue, so no peak hour
+		StationRow b = stationsRow(iterationFile("t1", 0, "cablecar_stations.csv"), "B", "AB");
+		assertThat(b.alightings()).isEqualTo(13);
+		assertThat(b.peakHourStart()).isEmpty();
+		assertThat(b.peakLosA()).isNaN();
+		assertThat(b.queueAtPeakHourEnd()).isEmpty();
+		assertThat(b.drainMinutes()).isEmpty();
 	}
 
 	/** T16: the run ends at 00:00:40, after two cabins; the 8 still waiting are censored, not dropped. */

@@ -157,12 +157,12 @@ end of the iteration are censored. They are reported with their minimum wait so 
 | `untilBoardedMean` | Mean of service end − queue entry. |
 | `untilDepartureMean` | Mean of cabin departure − queue entry, over passengers whose cabin left. |
 | `maxWaiting` | Exact maximum number of people waiting (not yet in service), from the events. |
-| `peakHourStart` | First minute (index, minute m covers [60 m, 60 m + 60) s) of the 60-minute window with the most queue entries; ties go to the earliest. |
-| `losA` … `losF` | Shares (0–1) of the day's waits per Flesser grade, over trips under 60 min. |
-| `peakLosA` … `peakLosF` | The same shares for the waits of people who entered the queue in the peak hour. |
+| `peakHourStart` | First minute (index, minute m covers [60 m, 60 m + 60) s) of the 60-minute window with the most queue entries; ties go to the earliest. Empty without a queue. |
+| `losA` … `losF` | Shares (0–1) of the day's waits per Flesser grade, over trips under 60 min; waits of long and of open trips are excluded. |
+| `peakLosA` … `peakLosF` | The same shares for the waits of people who entered the queue in the peak hour; empty without a queue. |
 | `waitsAtLeast20Min` | Waits of 20 min or more, over all boarded passengers. |
 | `longTrips` | Waits of trips of 60 min or more; they are left out of the LOS shares. |
-| `openTrips` | Waits of trips still open at the end; they are left out of the LOS shares. |
+| `openTrips` | Waits of trips still open at the end, or whose start is unknown; they are left out of the LOS shares. |
 | `requiredArea` | 0.30 m² × `maxWaiting`. |
 | `areaPerPersonAtPeak` | `waitingAreaSquareMeters` of the route stop divided by `maxWaiting`. |
 | `areaLos` | Flesser grade of `areaPerPersonAtPeak`. |
@@ -172,12 +172,12 @@ end of the iteration are censored. They are reported with their minimum wait so 
 | `cabinsLeftWithFreeSeatsWhileWaiting` | Visits closed with `stillWaiting > 0` and `occupancy < capacity`. |
 | `closedBySharingLimit` | Visits closed with reason `SHARING_LIMIT`. |
 | `meanOccupancyAtDeparture` | Mean `occupancy` of the visit-closed events, at stops that board. |
-| `queueAtPeakHourEnd` | People waiting at the end of the last peak-hour minute. |
-| `drainMinutes` | Minutes from that minute to the first minute that ends with nobody waiting; empty if the queue never empties. |
+| `queueAtPeakHourEnd` | People waiting at the end of the last peak-hour minute; empty without a queue. |
+| `drainMinutes` | Minutes from that minute to the first minute that ends with nobody waiting; empty if the queue never empties or there is no queue. |
 | `censored` | People still waiting or in service at the end. |
 
 `areaPerPersonAtPeak` and `areaLos` stay empty if the route stop has no `waitingAreaSquareMeters` or if nobody waited.
-A share is empty if there are no waits to share.
+A share is empty if there are no waits to share. A facility that only alights has no queue, so its peak-hour columns are empty.
 
 `cablecar_queue_per_minute.csv` has one row per facility and clock minute, from the facility's first to its last
 change of the queue. A facility that never boards has no rows.
@@ -187,7 +187,7 @@ change of the queue. A facility that never boards has no rows.
 | `station`, `route`, `minute` | Facility and clock minute (index). |
 | `queueEntries` | People who entered the queue in this minute (λ). |
 | `servicesStarted` | Boardings whose virtual start lies in this minute (achieved μ). |
-| `rho` | `queueEntries / nominalMu`. |
+| `rho` | `queueEntries / nominalMu`; empty if `nominalMu` is not positive. |
 | `meanWaiting`, `maxWaiting` | Time-weighted mean and maximum number of people waiting in this minute. |
 | `waitingAtEnd` | People waiting at the end of this minute. |
 | `meanInService` | Time-weighted mean number of people in boarding service. |

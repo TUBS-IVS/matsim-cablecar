@@ -78,12 +78,14 @@ public final class CablecarReportWriter {
 				row.add(number(mean(m.waitsUntilBoarded())));
 				row.add(number(mean(m.waitsUntilDeparture())));
 				row.add(m.maxWaiting());
-				row.add(e.peakHourStartMinute());
+				// a facility without minutes (it only alights) has no queue, hence no peak hour
+				boolean hasQueue = !m.minutes().isEmpty();
+				row.add(hasQueue ? e.peakHourStartMinute() : "");
 				for (double share : e.gradeShares()) {
 					row.add(number(share));
 				}
 				for (double share : e.peakHourGradeShares()) {
-					row.add(number(share));
+					row.add(hasQueue ? number(share) : "");
 				}
 				row.add(e.waitsAtLeast20Min());
 				row.add(m.waitsOfLongTrips());
@@ -97,8 +99,8 @@ public final class CablecarReportWriter {
 				row.add(m.cabinsLeftWithFreeSeatsWhileWaiting());
 				row.add(m.closedBySharingLimit());
 				row.add(number(m.meanOccupancyAtDeparture()));
-				row.add(e.queueAtPeakHourEnd());
-				row.add(e.drainMinutesAfterPeakHour().isPresent() ? e.drainMinutesAfterPeakHour().getAsInt() : "");
+				row.add(hasQueue ? e.queueAtPeakHourEnd() : "");
+				row.add(hasQueue && e.drainMinutesAfterPeakHour().isPresent() ? e.drainMinutesAfterPeakHour().getAsInt() : "");
 				row.add(m.censoredMinimumWaits().size());
 				out.printRecord(row);
 			}
@@ -107,7 +109,10 @@ public final class CablecarReportWriter {
 		}
 	}
 
-	/** One row per station, direction and minute; {@code rho} is the queue entries divided by the nominal μ. */
+	/**
+	 * One row per station, direction and minute; {@code rho} is the queue entries divided by the nominal μ, empty if
+	 * the nominal μ is not positive.
+	 */
 	public static void writeQueuePerMinute(List<StationEvaluation> evaluations, String file) {
 		try (CSVPrinter out = printer(file, MINUTE_COLUMNS)) {
 			for (StationEvaluation e : evaluations) {
@@ -119,7 +124,7 @@ public final class CablecarReportWriter {
 					row.add(ms.minute());
 					row.add(ms.queueEntries());
 					row.add(ms.servicesStarted());
-					row.add(number(ms.queueEntries() / e.nominalMu()));
+					row.add(e.nominalMu() > 0 ? number(ms.queueEntries() / e.nominalMu()) : "");
 					row.add(number(ms.meanWaiting()));
 					row.add(ms.maxWaiting());
 					row.add(ms.waitingAtEnd());
