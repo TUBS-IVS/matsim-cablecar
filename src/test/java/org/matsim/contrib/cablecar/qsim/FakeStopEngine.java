@@ -31,6 +31,7 @@ import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.contrib.cablecar.service.ServiceTimeRegistry;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.vehicles.Vehicle;
 
 /**
@@ -61,7 +62,7 @@ final class FakeStopEngine {
 			this.id = id;
 			this.windows = windows;
 			this.service = new CablecarStopService(Id.create(id, Vehicle.class), stationId, capacity, windows, null, null,
-					station, registry, new Port(this));
+					rule, station, registry, new Port(this));
 		}
 	}
 
@@ -106,6 +107,11 @@ final class FakeStopEngine {
 		}
 
 		@Override
+		public List<PassengerRef> waitingList() {
+			return List.copyOf(waiting);
+		}
+
+		@Override
 		public void serviceStarted(ServiceRecord record) {
 			records.add(record);
 		}
@@ -132,6 +138,7 @@ final class FakeStopEngine {
 	private final Map<String, Double> boardingCallbackTimes = new HashMap<>();
 	private final List<String> durationAssigned = new ArrayList<>();
 	private final Map<String, VisitSummary> summaries = new HashMap<>();
+	private SharingRule rule;
 	private int nextWaiting = 1;
 	private int alighted;
 
@@ -143,6 +150,15 @@ final class FakeStopEngine {
 
 	static FakeStopEngine at(String stationId, int capacity, ServiceDurationSource durations) {
 		return new FakeStopEngine(stationId, capacity, durations);
+	}
+
+	/** Every cabin of the fixture gets the rule; the port's waiting list is the fixture's. Call before adding cabins. */
+	FakeStopEngine withRule(SharingRule rule) {
+		if (!cabins.isEmpty()) {
+			throw new IllegalStateException("set the sharing rule before adding cabins");
+		}
+		this.rule = rule;
+		return this;
 	}
 
 	FakeStopEngine cabin(String vehicleId, VisitWindows windows, int throughOnBoard, int alightingOnBoard) {

@@ -33,13 +33,15 @@ import org.matsim.contrib.cablecar.service.PassengerServiceTimeModel;
 import org.matsim.contrib.cablecar.service.ServiceKey;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.contrib.cablecar.service.ServiceTimeRegistry;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.vehicles.Vehicle;
 
 /**
  * Stop service of one cabin visit (§5.2–§5.5). The cabin has one service channel. The handler is called at whole
  * seconds; services run on a continuous virtual clock ({@code channelFreeAt}) and are completed through the port
  * at the first call at or after their virtual end. While its boarding window is open, the cabin is registered at
- * the station, and the station assigns each queue head to one of the boarding cabins (§5.5).
+ * the station, and the station assigns each queue head to one of the boarding cabins (§5.5). An optional sharing
+ * rule limits how far the cabin fills while the queue is short (§5.7).
  */
 public final class CablecarStopService implements BoardingCabin {
 
@@ -55,6 +57,8 @@ public final class CablecarStopService implements BoardingCabin {
 	private final VisitWindows windows;
 	private final PassengerServiceTimeModel alightingModel;
 	private final PassengerServiceTimeModel boardingModel;
+	/** Null at a stop without a sharing rule; the fill limit is then the capacity. */
+	private final SharingRule sharingRule;
 	private final CablecarStationState station;
 	private final ServiceTimeRegistry registry;
 	private final StopServicePort port;
@@ -68,9 +72,16 @@ public final class CablecarStopService implements BoardingCabin {
 	private InService inService;
 	private int boarded;
 	private int alighted;
+	/** Boardings this cabin started in this visit, for the queue pressure of the sharing rule (§5.7). */
+	private int boardedThisVisit;
+	/**
+	 * The last head that declined this cabin under the sharing rule (§5.7), kept across calls until this cabin starts
+	 * a boarding or a head is deferred instead; null otherwise.
+	 */
+	private Deferred held;
 
 	public CablecarStopService(Id<Vehicle> vehicleId, String stationId, int capacity, VisitWindows windows,
-			PassengerServiceTimeModel alightingModel, PassengerServiceTimeModel boardingModel,
+			PassengerServiceTimeModel alightingModel, PassengerServiceTimeModel boardingModel, SharingRule sharingRule,
 			CablecarStationState station, ServiceTimeRegistry registry, StopServicePort port) {
 		this.vehicleId = vehicleId;
 		this.stationId = stationId;
@@ -78,6 +89,7 @@ public final class CablecarStopService implements BoardingCabin {
 		this.windows = windows;
 		this.alightingModel = alightingModel;
 		this.boardingModel = boardingModel;
+		this.sharingRule = sharingRule;
 		this.station = station;
 		this.registry = registry;
 		this.port = port;
@@ -94,6 +106,9 @@ public final class CablecarStopService implements BoardingCabin {
 					+ " instead of the arrival " + windows.arrival());
 		}
 		station.observe(candidates, now);
+		if (sharingRule != null) {
+			station.observeWaitingList(port.waitingList(), now);
+		}
 		if (!started) {
 			alightQueue.addAll(leaving);
 			started = true;
@@ -122,9 +137,15 @@ public final class CablecarStopService implements BoardingCabin {
 				break;
 			}
 			double d = registry.durationFor(key(head, ServiceProcess.BOARDING), boardingModel);
-			if (earliestStart(head) + d > windows.boardingClose()) {
+			double earliest = earliestStart(head);
+			if (earliest == Double.POSITIVE_INFINITY) {
+				// the head declines this cabin for now under the sharing rule (§5.7)
+				held = new Deferred(head, d);
+				deferred = null;
+			} else if (earliest + d > windows.boardingClose()) {
 				// full fit (§5.3): the head does not fit this cabin
 				deferred = new Deferred(head, d);
+				held = null;
 			}
 			Optional<BoardingCabin> chosen = station.chooseCabin(head, d);
 			if (chosen.isEmpty() || chosen.get() != this) {
@@ -133,16 +154,22 @@ public final class CablecarStopService implements BoardingCabin {
 			}
 			double s = earliestStart(head);
 			deferred = null;
+			held = null;
 			start(head, ServiceProcess.BOARDING, s, d);
+			boardedThisVisit++;
 			station.markInService(head.personId(), vehicleId);
 			station.recordBoardingStart(s);
 		}
 
 		if (now >= windows.departure() && inService == null) {
 			// a head that went to another cabin has its draw visible there already
-			if (deferred != null && candidates.contains(deferred.head())
-					&& !station.isInService(deferred.head().personId())) {
-				port.durationAssigned(deferred.head(), ServiceProcess.BOARDING, deferred.duration());
+			Deferred waitsWithDraw = deferred != null ? deferred : held;
+			// Defensive for a deferred head: it is decided in this call, and nobody starts it later in this call.
+			// A held head may stem from an earlier call and may since have boarded another cabin; there the guard
+			// matters.
+			if (waitsWithDraw != null && candidates.contains(waitsWithDraw.head())
+					&& !station.isInService(waitsWithDraw.head().personId())) {
+				port.durationAssigned(waitsWithDraw.head(), ServiceProcess.BOARDING, waitsWithDraw.duration());
 			}
 			if (windows.boards()) {
 				station.deregister(this);
@@ -210,18 +237,40 @@ public final class CablecarStopService implements BoardingCabin {
 
 	@Override
 	public boolean hasFreeSeat() {
+		return capacity - occupancy() > 0;
+	}
+
+	/** Everyone on board, through passengers included, plus a boarding in progress (§5.7). */
+	private int occupancy() {
 		int reserved = inService != null && inService.process() == ServiceProcess.BOARDING ? 1 : 0;
-		return capacity - port.onBoard() - reserved > 0;
+		return port.onBoard() + reserved;
 	}
 
 	/**
 	 * No start before the channel is free, the window opens or the head was first seen (§5.3, §5.4), and none
 	 * before the station's previous boarding start, so virtual starts follow queue order across cabins (§5.5).
+	 * Under a sharing rule the start is also no earlier than the first observed time at which the occupancy is
+	 * below the fill limit of the queue pressure (§5.7); positive infinity while the rule keeps the head out.
 	 */
 	@Override
 	public double earliestStart(PassengerRef head) {
-		return Math.max(Math.max(channelFreeAt, windows.boardingOpen()),
+		double s = Math.max(Math.max(channelFreeAt, windows.boardingOpen()),
 				Math.max(station.firstSeen(head.personId()), station.lastBoardingStart()));
+		if (sharingRule == null || belowFillLimit(s)) {
+			return s;
+		}
+		for (double t : station.firstSeenTimesAbove(s)) {
+			if (belowFillLimit(t)) {
+				return t;
+			}
+		}
+		return Double.POSITIVE_INFINITY;
+	}
+
+	/** Queue pressure at {@code t}: boardings started in this visit plus people waiting, seen by t, not in service. */
+	private boolean belowFillLimit(double t) {
+		int queuePressure = boardedThisVisit + station.waitingSeenBy(t);
+		return occupancy() < FillLimit.of(sharingRule, queuePressure, capacity);
 	}
 
 	private void start(PassengerRef p, ServiceProcess process, double s, double d) {
@@ -244,6 +293,9 @@ public final class CablecarStopService implements BoardingCabin {
 		}
 		if (deferred != null) {
 			return CloseReason.HEAD_DID_NOT_FIT;
+		}
+		if (held != null) {
+			return CloseReason.SHARING_LIMIT;
 		}
 		return CloseReason.QUEUE_EMPTY;
 	}

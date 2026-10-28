@@ -77,6 +77,22 @@ The reader checks the structure (elements, attributes, references, order). The v
 
 Boarding and alighting durations come from the profiles of `cablecar.xml`. A truncated profile is a conditional distribution, not a clipped one: `quantile(u) = F^-1(F(lo) + u (F(hi) - F(lo)))`. Each draw is keyed, so it does not depend on the order of events and a passenger who is retried for the next cabin keeps the same draw. Key function: let `h` be the FNV-1a 64-bit hash of the UTF-8 string `personId|legIndex|stationId|process` (`process` is `BOARDING` or `ALIGHTING`). The uniform number is `RandomSource.SPLIT_MIX_64.create(h ^ globalSeed).nextDouble()`.
 
+## Parallel boarding
+
+Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin that closes first among those that can serve it. Virtual service times do not depend on the order in which the engine calls the cabins of one second. With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
+
+## Sharing rule
+
+While the queue is short, people often keep a cabin to their own party; as the queue grows they accept strangers. A `sharingRule` element defines this with three integers, and a route stop that boards may reference one rule through its `sharingRule` attribute:
+
+- `partySize` p: the fill limit while the queue is short;
+- `aloneUpToQueue` qa: up to this queue pressure the limit is p;
+- `fullFromQueue` qf: from this queue pressure on the limit is the capacity; in between it rises as `p + floor((capacity - p) (q - qa) / (qf - qa))`.
+
+The queue pressure q of a cabin is the number of people who started boarding it in this visit plus the people waiting at the stop who were first seen by the decision time and are not in service. The head boards only while the cabin's occupancy (through passengers and a boarding in progress included) is below the limit; otherwise it declines the cabin, nobody behind it boards that cabin, and it goes to another boarding cabin if one can take it. Arrivals that raise the limit let boarding resume, but never earlier than they were first seen. A cabin that leaves with free seats for this reason closes with `SHARING_LIMIT`.
+
+The rule is off by default: without a rule the limit is the capacity and nothing is computed. All values are placeholders until observations are available; for example, with 6 seats and p = 2, qa = 4, qf = 8, a cabin takes 2 of 3 waiting, 4 of 6, and fills up with 9.
+
 ## License
 
 GPL-2.0-or-later, see `LICENSE`.

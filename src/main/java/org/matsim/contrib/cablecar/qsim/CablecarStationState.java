@@ -19,6 +19,7 @@
 
 package org.matsim.contrib.cablecar.qsim;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.population.Person;
@@ -33,14 +35,17 @@ import org.matsim.vehicles.Vehicle;
 
 /**
  * State shared by all cabins at one stop facility: when each waiting person was first seen (§5.4, no look-ahead),
- * who is currently being served by some cabin, which cabins are boarding, and the latest virtual boarding start
- * (§5.5). Not thread-safe; used from the single-threaded QSim.
+ * who is currently being served by some cabin, which cabins are boarding, the latest virtual boarding start
+ * (§5.5), and at stops with a sharing rule the last observed waiting list (§5.7). Not thread-safe; used from the
+ * single-threaded QSim.
  */
 public final class CablecarStationState {
 
 	private final Map<Id<Person>, Double> firstSeen = new HashMap<>();
 	private final Map<Id<Person>, Id<Vehicle>> inService = new HashMap<>();
 	private final Set<BoardingCabin> boardingCabins = new LinkedHashSet<>();
+	/** The facility's waiting list at the last observation, for the queue pressure of the sharing rule (§5.7). */
+	private final List<Id<Person>> waitingList = new ArrayList<>();
 	private double lastBoardingStart = Double.NEGATIVE_INFINITY;
 
 	/** Records {@code now} for every candidate not seen before; keeps earlier times. */
@@ -48,6 +53,44 @@ public final class CablecarStationState {
 		for (PassengerRef c : candidates) {
 			firstSeen.putIfAbsent(c.personId(), now);
 		}
+	}
+
+	/**
+	 * Records {@code now} as first-seen time for everyone in the facility's waiting list not seen before, and keeps
+	 * the list for {@link #waitingSeenBy(double)} (§5.7).
+	 */
+	public void observeWaitingList(List<PassengerRef> waiting, double now) {
+		waitingList.clear();
+		for (PassengerRef p : waiting) {
+			firstSeen.putIfAbsent(p.personId(), now);
+			waitingList.add(p.personId());
+		}
+	}
+
+	/** People in the kept waiting list who are not in service and were first seen at or before {@code virtualTime}. */
+	public int waitingSeenBy(double virtualTime) {
+		int n = 0;
+		for (Id<Person> p : waitingList) {
+			if (!inService.containsKey(p) && firstSeen.get(p) <= virtualTime) {
+				n++;
+			}
+		}
+		return n;
+	}
+
+	/**
+	 * The distinct first-seen times above {@code virtualTime} of the people in the kept waiting list who are not in
+	 * service, in increasing order: the times at which the queue pressure can rise (§5.7).
+	 */
+	List<Double> firstSeenTimesAbove(double virtualTime) {
+		TreeSet<Double> times = new TreeSet<>();
+		for (Id<Person> p : waitingList) {
+			double t = firstSeen.get(p);
+			if (!inService.containsKey(p) && t > virtualTime) {
+				times.add(t);
+			}
+		}
+		return List.copyOf(times);
 	}
 
 	public double firstSeen(Id<Person> person) {
@@ -69,10 +112,14 @@ public final class CablecarStationState {
 		}
 	}
 
-	/** The person has boarded: forgets the service and the first-seen time, so a later visit starts afresh. */
+	/**
+	 * The person has boarded: forgets the service, the first-seen time and the entry in the kept waiting list, so a
+	 * later visit starts afresh and the queue pressure does not count the person as waiting any more (§5.7).
+	 */
 	void release(Id<Person> person) {
 		inService.remove(person);
 		firstSeen.remove(person);
+		waitingList.remove(person);
 	}
 
 	void register(BoardingCabin cabin) {

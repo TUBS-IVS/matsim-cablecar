@@ -19,6 +19,8 @@
 
 package org.matsim.contrib.cablecar.qsim;
 
+import java.util.List;
+
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 
 /**
@@ -38,6 +40,12 @@ public interface StopServicePort {
 
 	/** Passengers currently waiting at the stop. */
 	int waitingAtStop();
+
+	/**
+	 * The facility's full waiting list in FIFO order, people in service included. Read only at stops with a sharing
+	 * rule (§5.7).
+	 */
+	List<PassengerRef> waitingList();
 
 	void serviceStarted(ServiceRecord record);
 

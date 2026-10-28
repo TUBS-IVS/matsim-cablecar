@@ -1,0 +1,130 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.qsim;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder.BY_VEHICLE_ID;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.matsim.contrib.cablecar.events.CloseReason;
+import org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder;
+import org.matsim.contrib.cablecar.service.ServiceDurationSource;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+
+/** T23–T25: the sharing rule limits how far a cabin fills while the queue is short (§5.7). */
+class SharingRuleTest {
+
+	private static ServiceDurationSource constant(double duration) {
+		return (key, model) -> duration;
+	}
+
+	private static VisitWindows firstStation(double open, double close) {
+		return new VisitWindows(open, open, open, close, true);
+	}
+
+	private static SharingRule rule(int partySize, int aloneUpToQueue, int fullFromQueue) {
+		return new SharingRule("r", partySize, aloneUpToQueue, fullFromQueue);
+	}
+
+	/** Cabin c1 boards from 0 to 8 and c2 from 12 to 20; {@code count} people wait from 0 on. */
+	private static FakeStopEngine twoCabins(int count) {
+		return FakeStopEngine.at("A", 6, constant(1.0)).withRule(rule(2, 4, 8))
+				.cabin("c1", firstStation(0, 8), 0, 0).cabin("c2", firstStation(12, 20), 0, 0)
+				.waiting(count, 0.0);
+	}
+
+	@Test
+	void t23ShortQueueTakesOneParty() {
+		FakeStopEngine e = twoCabins(3);
+		e.run(0, 30, BY_VEHICLE_ID);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2");
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.SHARING_LIMIT);
+		assertThat(e.durationAssigned()).containsExactly("p3@c1=1.0");
+		assertThat(e.boardedBy("c2")).containsExactly("p3");
+		assertThat(e.summary("c2").reason()).isEqualTo(CloseReason.QUEUE_EMPTY);
+	}
+
+	@Test
+	void withoutRuleEverybodyBoardsTheFirstCabin() {
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0))
+				.cabin("c1", firstStation(0, 8), 0, 0).cabin("c2", firstStation(12, 20), 0, 0)
+				.waiting(3, 0.0);
+		e.run(0, 30, BY_VEHICLE_ID);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2", "p3");
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.QUEUE_EMPTY);
+	}
+
+	@Test
+	void t23LimitBetweenTheThresholds() {
+		FakeStopEngine e = twoCabins(6);
+		e.run(0, 30, BY_VEHICLE_ID);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2", "p3", "p4"); // q = 6 → L = 4
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.SHARING_LIMIT);
+		assertThat(e.boardedBy("c2")).containsExactly("p5", "p6");
+	}
+
+	@Test
+	void t23PressureFillsTheCabin() {
+		FakeStopEngine e = twoCabins(9);
+		e.run(0, 30, BY_VEHICLE_ID);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2", "p3", "p4", "p5", "p6"); // q = 9 → L = 6
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.FULL);
+	}
+
+	@Test
+	void t23ThroughPassengersCount() {
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0)).withRule(rule(2, 4, 8))
+				.cabin("c1", new VisitWindows(0, 0, 0, 8, true), 2, 0)
+				.waiting(3, 0.0);
+		e.run(0, 30, BY_VEHICLE_ID);
+		assertThat(e.boardedBy("c1")).isEmpty();
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.SHARING_LIMIT);
+		assertThat(e.summary("c1").occupancy()).isEqualTo(2);
+	}
+
+	@Test
+	void t24ArrivalsRaiseTheLimit() {
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0)).withRule(rule(2, 4, 8))
+				.cabin("c1", firstStation(0, 12), 0, 0)
+				.waiting(3, 0.0)
+				.joinAfterCalls("q1", 4).joinAfterCalls("q2", 4).joinAfterCalls("q3", 4);
+		e.run(0, 30, BY_VEHICLE_ID);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2", "p3", "q1");
+		assertThat(e.record("p3").virtualStart()).isEqualTo(5.0); // not 2.0: the limit rises only with the arrivals seen at 5
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.SHARING_LIMIT);
+		assertThat(e.stillWaiting()).isEqualTo(2);
+	}
+
+	@ParameterizedTest
+	@EnumSource(CallOrder.class)
+	void t25CabinAtItsLimitLeavesTheHeadToAnother(CallOrder order) {
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0)).withRule(rule(2, 4, 8))
+				.cabin("X", firstStation(0, 20), 0, 0).cabin("Y", firstStation(12, 32), 0, 0)
+				.waiting(5, 0.0);
+		e.run(0, 40, order);
+		assertThat(e.boardedBy("X")).containsExactly("p1", "p2", "p3"); // q = 5 → L = 3
+		assertThat(e.boardedBy("Y")).containsExactly("p4", "p5");
+		assertThat(e.record("p4").virtualStart()).isEqualTo(12.0);
+		assertThat(e.summary("X").reason()).isEqualTo(CloseReason.SHARING_LIMIT);
+		assertThat(e.boardingRecords()).extracting(r -> r.passenger().personId()).doesNotHaveDuplicates();
+	}
+}

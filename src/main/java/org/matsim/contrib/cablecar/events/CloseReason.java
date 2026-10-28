@@ -25,6 +25,8 @@ public enum CloseReason {
 	FULL,
 	/** The queue head did not fit into the rest of the boarding window, so nobody behind it started. */
 	HEAD_DID_NOT_FIT,
+	/** The queue head declined the cabin under the sharing rule (§5.7), so the cabin left with free seats. */
+	SHARING_LIMIT,
 	/** Nobody eligible was waiting when the window closed. */
 	QUEUE_EMPTY,
 	/** Boarding is off at this stop; only alighting happened. */
