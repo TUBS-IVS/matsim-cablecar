@@ -1,7 +1,7 @@
 # MATSim Cablecar v1: Design
 
 **Date:** 2026-10-28
-**Status:** for review
+**Status:** approved (2026-10-28)
 **Repository:** TUBS-IVS/matsim-cablecar
 **Supersedes:** the external planning package `matsim_cablecar_architekturpaket_v14` (revisions V5–V14, 2026-10-20). That package stays outside the repository. This document is the only binding design.
 
@@ -32,7 +32,7 @@ The extension is tested first on a small grid scenario and then applied to the S
 2. **Supply:** a generator turns this file into standard MATSim public transport data before the controller starts: network links, stop facilities, a transit line with one route per direction, departures, a vehicle type and one vehicle per departure. **(decided)**
 3. **Operation:** cabins run exactly on schedule on the SBB deterministic transit engine, with only the mode `cablecar` deterministic. All other public transport keeps running as before. **(proposed)**
 4. **Station service:** fixed alighting and boarding windows per cabin visit, finite capacity, a FIFO queue, alighting before boarding, and per-person service times (constant or drawn from a distribution) that are reproducible from the MATSim seed. **(decided:** stochastic service times; the detailed rules in §5 are **proposed)**
-5. **Routing:** SwissRailRaptor on the standard controller path, plus capacity learning (`useCapacityConstraints`) in the learning profile of the examples. Capacity learning stays off by default until the question of §6 is settled. **(decided)**
+5. **Routing:** SwissRailRaptor on the standard controller path, plus capacity learning (`useCapacityConstraints`) in the learning profile of the examples. Capacity learning stays off by default until a MATSim build with the fix of §6 is used. **(decided)**
 6. **Evaluation:** waiting times and queue lengths per station from the event stream during the run, classified with Flesser's waiting-time LOS and area requirement. **(decided)**
 7. **Visualization:** alignment with vertices, towers and heights; GeoJSON export; cabin trajectories for animation. **(decided)**
 8. **Scenarios:** a small grid test scenario first; Sioux Falls as the first larger application once the grid works. **(decided)**
@@ -64,7 +64,7 @@ The extension is tested first on a small grid scenario and then applied to the S
 - No new runtime dependency: Commons Statistics (distributions) and Commons RNG (random sources) already come with MATSim 2026.0. **(proposed)**
 - License GPL-2.0-or-later, as MATSim. **(decided)**
 - MATSim coding conventions: English identifiers and comments, tabs, MATSim file header.
-- CI builds against 2026.0. If T0 confirms the defect of §6, a second CI job runs the learning profile against the first MATSim weekly build that contains the fix. **(decided)**
+- CI builds against 2026.0. Because of the confirmed defect of §6, a second CI job runs the learning profile against the first MATSim weekly build that contains the fix. **(decided)**
 
 ## 4. How MATSim executes a stop
 
@@ -160,11 +160,17 @@ All numbers in the examples are synthetic placeholders. No empirical boarding da
 - Transfers between a feeder stop and a cable car stop come from Raptor's beeline transfer search. The stop facilities must lie within its radius (`transitRouter` settings).
 - Capacity learning: `swissRailRaptor.useCapacityConstraints=true` in the learning profile. Raptor then learns, per departure and stop, the latest waiting start that still got on.
 
-**Step 0, known risk (proposed).** In `OccupancyData.buildCache` (2026.0 and main), a departure at which nobody boarded keeps `latestWaitStart = −∞` and inherits the value of the previous departure. The normalization in `StopData.getSortedDepartures()`, which sets such departures to their departure time, is not applied on the router path. This contradicts the comment in `OccupancyTracker` ("if nobody entered, store the departure time as latest time").
+**Known defect in capacity learning (confirmed).** The router reads the query cache built in `OccupancyData.buildCache`, which skips the normalization in `StopData.getSortedDepartures()`. This contradicts the comment in `OccupancyTracker` ("if nobody entered, store the departure time as latest time"). As a result:
 
-If this reading is right, departures without boarders look unavailable to later travelers, and after the last boarder of the day no departure looks available at all. At a 12 s headway most cabins leave without boarders off-peak, so the effect would dominate the learning results rather than bias them. No clean local workaround exists: `buildCache` is private and the data classes are package-private. The builder check reached the same reading independently. It is still a static reading and is verified first (T0).
+- a departure that left nobody behind counts as available only until its last boarder started waiting, not until it departs;
+- a departure without boarders inherits the value of the previous departure;
+- after the last observed boarder of the day, no departure is available at all.
 
-**Decision (decided):** v1 builds on 2026.0 with capacity learning off by default. If T0 confirms the defect, the test and a fix go upstream to matsim-libs. The learning profile and T13 then run in a second CI job against the first weekly build that contains the fix. The switch is cheap because this code depends only on core interfaces that are the same in 2026.0 and main. If T0 refutes the defect, capacity learning is switched on in the learning profile on 2026.0 directly.
+At a 12 s headway most cabins leave without boarders off-peak, so the effect dominates the learning results rather than biasing them. No clean local workaround exists: `buildCache` is private and the data classes are package-private.
+
+T0 confirmed this on 2026-10-28 on 2026.0 and on 2027.0-2026w44. Arrivals at 06:59, 07:03 and 07:23 were routed to 07:20, 07:20 and no route, instead of 07:00, 07:10 and 07:30. A three-line fix that normalizes each stop in `buildCache` makes the reproduction pass, and all 102 tests in `ch.sbb.matsim.routing.pt.raptor` stay green. The defect is reported upstream as matsim-org/matsim-libs#5236, with the test and the proposed fix; there is no pull request yet.
+
+**Decision (decided):** v1 builds on 2026.0 with capacity learning off by default. The learning profile and T13 run in a second CI job against the first MATSim weekly build that contains the fix. The switch is cheap because this code depends only on core interfaces that are the same in 2026.0 and main.
 
 ## 7. Analysis and evaluation
 
@@ -318,7 +324,7 @@ Demand comes from the calibrated state of matsim-siouxfalls-ptopt (about 26 % pu
 
 | Id | Case | Expected result |
 |---|---|---|
-| T0 | Step 0: Raptor occupancy cache for departures without boarders (unit test against 2026.0) | Confirms or refutes §6. If confirmed, the test goes upstream with a fix. |
+| T0 | Raptor occupancy cache for departures that left nobody behind | Done on 2026-10-28: defect confirmed and reported as matsim-org/matsim-libs#5236 (§6). |
 | T1 | Capacity: 13 waiting before the first window; 6 seats; boarding windows 20–28, 32–40, 44–52 s; constant 1 s | Boardings 6/6/1; queue waiting integral 386 person-s; integral until completed boarding 399 person-s. |
 | T2 | Intermediate station: capacity 6, 4 on board, 1 alights, 10 waiting | 3 through passengers stay, 3 board, 7 remain. No seat is used before its alighting is complete. |
 | T3 | Sub-second durations (V14 case S3) in a full QSim run at 1 s steps | 5 complete with virtual ends 1.0/2.4/4.1/5.6/7.2 s; the 6th keeps its 1.8 s draw for the next cabin. |
@@ -331,7 +337,7 @@ Demand comes from the calibrated state of matsim-siouxfalls-ptopt (about 26 % pu
 | T10 | Causality | An agent joining between two calls never starts before `firstSeen`; no event lies before an earlier one. |
 | T11 | Raptor door to door | A routed trip without a predefined route uses the cable car and reaches the destination activity. |
 | T12 | Departure = boarding close | A traveler reaching the queue after boarding close is routed to the next cabin. |
-| T13 | Capacity learning | 7 eligible passengers, 6 seats: the one left behind boards a later cabin. After one iteration the router uses the learned availability. Runs in the weekly-build CI job if T0 confirms the defect. |
+| T13 | Capacity learning | 7 eligible passengers, 6 seats: the one left behind boards a later cabin. After one iteration the router uses the learned availability. Runs in the weekly-build CI job (§6). |
 | T14 | Feeder transfer | 20 feeder passengers of whom 7 transfer: exactly 7 cable car boardings at A. |
 | T15 | Two directions, overload and drain | The queue builds up and drains; every person is accounted for. |
 | T16 | Analysis | The integrals of T1 are reproduced from events; censoring at the end is correct. |
@@ -344,14 +350,14 @@ Demand comes from the calibrated state of matsim-siouxfalls-ptopt (about 26 % pu
 
 ## 13. Order of work
 
-0. Verify the Raptor occupancy suspicion (T0). If it is confirmed, open the upstream issue and pull request with test and fix.
+0. Done: T0 confirmed the Raptor defect, reported as matsim-org/matsim-libs#5236. A pull request with the fix is not part of this plan unless the owner asks for it.
 1. Project skeleton: Maven, MATSim 2026.0, Java 25, CI build, license file. Grid baseline with stock SBB, with the cable car as an ordinary deterministic line and the default stop handler.
 2. `cablecar.xml` reader and writer, specification, supply generator, validator (T7, T18).
 3. Service time model and registry (T6).
 4. Stop service state machine and station state against a fake port (T1–T5 and T22 as unit tests).
 5. SBB integration: handler, factory, QSim module, custom events (T3 in a full run, T8–T10).
 6. Analysis, Flesser evaluation and outputs (T16, T17).
-7. Raptor tests on the grid (T11–T15; T13 in the weekly-build CI job if T0 confirms the defect).
+7. Raptor tests on the grid (T11–T15; T13 in the weekly-build CI job).
 8. Geometry, GeoJSON, trajectories (T19–T21).
 9. Sioux Falls: copy the calibrated ptopt inputs, run the baseline comparison, then add the first cable car line.
 
