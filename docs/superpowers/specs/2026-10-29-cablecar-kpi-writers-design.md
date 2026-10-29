@@ -72,7 +72,7 @@ Why now: the next Sioux Falls runs will use 6-seat cabins and a configuration in
 These definitions apply to every file. Times are seconds unless a column says otherwise.
 
 - **Line, route, facility.** As in v1: a line has routes (one per direction); each route stop is one stop facility, that is one station and direction.
-- **Ride.** One person entering a cable car cabin at a facility. A ride is counted where v1 counts a boarding (`PersonEntersVehicleEvent` matched to the person's queue episode). The rides of a line therefore equal the sum of `boardings` of its facilities in `cablecar_stations.csv`. The ride ends with the person's `PersonLeavesVehicleEvent`. The alighting facility is the facility at which the cabin last arrived (`VehicleArrivesAtFacilityEvent`).
+- **Ride.** One person entering a cable car cabin at a facility. A ride is counted where v1 counts a boarding (`PersonEntersVehicleEvent` matched to the person's queue episode). The rides of a line therefore equal the sum of `boardings` of its facilities in `cablecar_stations.csv`. The ride ends with the person's `PersonLeavesVehicleEvent`. The alighting facility is the facility at which the cabin last arrived (`VehicleArrivesAtFacilityEvent`). A ride still on board at the end of the iteration has no alighting facility: `cablecar_od.csv` lists it with the station `unknown` and no passenger-km.
 - **Trip.** From the end of an activity that is not a stage activity to the start of the next one, as in v1 §7.2. The **trip index** is the person's count of non-stage activity ends in the iteration (1 for the first trip).
 - **Transit ride.** A person who is not a transit driver enters a transit vehicle. The vehicle's transit line comes from the vehicle's most recent `TransitDriverStartsEvent`. The drivers are the `driverId`s of those events. SBB's `SBBTransitDriverAgent` extends core's `TransitDriverAgentImpl`, which emits the event; the builder verifies this in the grid test. If the event is missing, the schedule's departure-to-vehicle mapping is the fallback, because this contrib and the Sioux Falls schedule use one vehicle per departure.
 - **Pt trip.** A trip with at least one transit ride. **Cable car trip of a line:** a trip with at least one ride on that line.
@@ -193,7 +193,7 @@ The charts are 1024 × 768 px, like the leg histograms. The time of day is the x
 What the builder must keep:
 
 - The new handlers are added like the v1 analysis: they are singletons bound as event handlers, and they are cleared in `startIteration`.
-- Ride counts are consistent with v1 (§5). In `cablecar_stats.csv`, `rides` equals the sum of the line's `boardings` in `cablecar_stations.csv`. The `rides` of `cablecar_transfers.csv` sum to the rides for each side, and the `rides` of `cablecar_od.csv` sum to the rides.
+- Ride counts are consistent with v1 (§5). In `cablecar_stats.csv`, `rides` equals the sum of the line's `boardings` in `cablecar_stations.csv`. In `cablecar_transfers.csv` the `access` rows sum to the rides and the `egress` rows to the rides that alighted. The `rides` of `cablecar_od.csv` sum to the rides.
 - Trip tracking covers every person, because pt trips, the pt trip share and the modes of the first iteration need all trips. Transit drivers are excluded.
 - The modes of the first iteration are kept for the whole run: one small entry per trip. That is about 170,000 trips for Sioux Falls at 100 %.
 - Section loads, seats offered and close reasons come from `cablecarStopVisitClosed`. Cabin-km and cabin-hours come from the cabins' arrivals and departures.
