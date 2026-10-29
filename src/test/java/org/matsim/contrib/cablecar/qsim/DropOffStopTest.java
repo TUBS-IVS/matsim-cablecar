@@ -96,8 +96,15 @@ class DropOffStopTest {
 		// transfer: they live at the bus start and the bus is their way to the cable car
 		CreateCablecarGridExample.addRoutedTravelers(scenario, "transfer_", 3, new Coord(3500, 1000), hill,
 			Time.parseTime("06:58:00"), 3.0);
+		// controls, so that the test cannot pass vacuously: the router does use bus line X and the cabin elsewhere
+		CreateCablecarGridExample.addRoutedTravelers(scenario, "busControl_", 1, new Coord(3500, 1000), new Coord(2500, 2470),
+			Time.parseTime("06:58:00"), 0.0);
+		CreateCablecarGridExample.addRoutedTravelers(scenario, "cabinControl_", 1, new Coord(1050, 2010), hill,
+			Time.parseTime("06:58:00"), 0.0);
 		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
 
+		assertThat(lineIdsOfPlan(scenario, "busControl_0")).contains("X");
+		assertThat(lineIdsOfPlan(scenario, "cabinControl_0")).contains("cc_L1");
 		// Raptor plans no cabin leg that starts at the drop-off stop. The simulation alone would not show it: its stop
 		// handler never boards there, so a wrongly planned traveller waits in vain and produces no event.
 		assertThat(scenario.getPopulation().getPersons().values()).allSatisfy(person ->
