@@ -104,14 +104,16 @@ class GridKpiTest {
 	void graphsOffWritesCsvsButNoCharts() {
 		Config config = config("nographs", "fixture-6seat.xml");
 		config.controller().setCreateGraphsInterval(0);
+		config.controller().setLastIteration(1); // a history of two iterations would draw the over-iteration charts
 		run("nographs", config, 13);
 
-		assertThat(new File(outputFile("nographs", "cablecar_stats.csv"))).exists();
-		for (String f : List.of("boardings", "waits", "section_loads", "transfers", "od", "operation")) {
-			assertThat(new File(iterationFile("nographs", 0, "cablecar_" + f + ".csv"))).exists();
+		assertThat(cablecarFiles("nographs")).contains("cablecar_stats.csv").noneMatch(n -> n.endsWith(".png"));
+		for (int it = 0; it <= 1; it++) {
+			for (String f : List.of("boardings", "waits", "section_loads", "transfers", "od", "operation")) {
+				assertThat(new File(iterationFile("nographs", it, "cablecar_" + f + ".csv"))).exists();
+			}
+			assertThat(cablecarFiles("nographs/ITERS/it." + it)).isNotEmpty().noneMatch(n -> n.endsWith(".png"));
 		}
-		assertThat(cablecarFiles(outputFile("nographs", ""))).noneMatch(n -> n.endsWith(".png"));
-		assertThat(cablecarFiles(iterationFile("nographs", 0, ""))).noneMatch(n -> n.endsWith(".png"));
 	}
 
 	@Test
@@ -122,7 +124,7 @@ class GridKpiTest {
 
 		assertThat(parse(outputFile("noanalysis", "cablecar_stats.csv"), ";"))
 			.extracting(r -> r.get("iteration"), r -> r.get("rides")).containsExactly(tuple("0", "13"));
-		assertThat(cablecarFiles(iterationFile("noanalysis", 0, ""))).isEmpty();
+		assertThat(cablecarFiles("noanalysis/ITERS/it.0")).isEmpty();
 	}
 
 	/** Spec §12: the new files and the v1 files follow a non-default delimiter. */
@@ -201,10 +203,10 @@ class GridKpiTest {
 		return utils.getOutputDirectory() + run + "/" + name;
 	}
 
-	/** The names of the cable car files in the directory of {@code prefix}, a path built for an empty name. */
-	private static List<String> cablecarFiles(String prefix) {
-		String[] names = new File(prefix).getParentFile().list();
-		assertThat(names).as("directory of " + prefix).isNotNull();
+	/** The names of the cable car files in {@code directory}, relative to the test output directory. */
+	private List<String> cablecarFiles(String directory) {
+		String[] names = new File(utils.getOutputDirectory() + directory).list();
+		assertThat(names).as("directory " + directory).isNotNull();
 		return Arrays.stream(names).filter(n -> n.contains("cablecar_")).toList();
 	}
 
