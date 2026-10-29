@@ -16,6 +16,7 @@ describe the line of the first run and have to be checked against every new run.
 from __future__ import annotations
 
 import argparse
+import itertools
 import sys
 from functools import cached_property
 from pathlib import Path
@@ -27,6 +28,7 @@ from matplotlib.patches import FancyArrowPatch, Rectangle
 
 import lineinfo
 import neon
+import pttimes
 import runio
 from lineinfo import number_word
 from neon import AMBER, AXIS, BG, CYAN, GRID, LOS_COLOURS, LOS_GRADES, MAGENTA, MUTED, TEXT, TEXT2, VIOLET, WHITE
@@ -136,6 +138,23 @@ class Run:
         return strong
 
     @cached_property
+    def schedule(self) -> pttimes.Schedule:
+        return pttimes.Schedule.load(self.scenario / "transitSchedule.xml.gz")
+
+    @cached_property
+    def bus_lines(self) -> list[str]:
+        """The bus lines with a stop within 300 m of a station, in station order."""
+        st = self.spec["stations"]
+        return list(dict.fromkeys(line for s in self.line.stations
+                                  for line in self.schedule.lines_near((st[s]["x"], st[s]["y"]))))
+
+    @cached_property
+    def bus_colours(self) -> dict:
+        """Bus line -> colour for the lines at the stations (amber, magenta, violet, ...); the cable car stays cyan."""
+        palette = [AMBER, MAGENTA, VIOLET, "#5FD4FF", "#C0EE22", "#F16C07"]
+        return {line: palette[k % len(palette)] for k, line in enumerate(self.bus_lines)}
+
+    @cached_property
     def focus(self) -> lineinfo.Focus:
         """The stop and minute of the largest queue: what the single-station figures look at."""
         focus = self.line.focus(self.stations, self.queue)
@@ -170,12 +189,19 @@ def station_visit(run: Run, out: Path, cabins=5):
     services = ev[(ev.type == "cablecarPassengerService") & (ev.stop == facility)]
 
     t0 = visits.time.iloc[0]
+    headway = run.line.headway(focus.route)
+    lanes = max(1, int(np.ceil((b_close - b_open) / headway - 1e-9)))  # cabins whose windows are open at once
+    boarded = [int(closed.loc[v].boarded) for v in visits.vehicle]
+    waiting = max(int(closed.loc[v].stillWaiting) for v in visits.vehicle)
+    rhythm = (f"Boarding windows of {b_close - b_open:.0f} s open every {headway:.0f} s, so {number_word(lanes)} cabins "
+              f"board at once; the next person takes the cabin whose door is free first."
+              if lanes > 1 else
+              f"Each cabin boards for {b_close - b_open:.0f} of every {headway:.0f} s; a person who no longer fits takes "
+              f"the next cabin.")
     fig = neon.card(10, 6.0, "Anatomy of a station visit",
-                    # RUN CLAIM: "during the evening queue", "takes five people", "leaves half empty", "more than 160"
-                    f"Station {focus.station}, direction {run.line.arrow(focus.route)}, during the evening queue: "
-                    f"{number_word(cabins)} consecutive cabins. Every cabin takes five people in its "
-                    f"{b_close - b_open:.0f} s boarding window\nand leaves half empty while more than 160 people wait. "
-                    f"The window, not the cabin, sets the pace.", run.footer)
+                    f"Station {focus.station}, direction {run.line.arrow(focus.route)}, {day_part(focus.minute)} peak: "
+                    f"{number_word(cabins)} consecutive cabins, which take {min(boarded)} to {max(boarded)} people each "
+                    f"while at most {waiting} wait.\n{rhythm}", run.footer)
     ax = fig.add_axes([0.13, 0.15, 0.645, 0.59])
     neon.style_axes(ax, grid_axis=None)
     h = 0.52
@@ -230,21 +256,23 @@ def station_visit(run: Run, out: Path, cabins=5):
                 color=TEXT2, fontsize=7.2, va="top")
         ax.text(-1.2, y, f"cabin {visit.vehicle.split('_')[-1]}", color=TEXT, fontsize=8.5, ha="right", va="bottom")
         ax.text(-1.2, y - 0.05, f"arrives {hhmmss(visit.time)}", color=MUTED, fontsize=7, ha="right", va="top")
-    # union strip: when does the station board at all?
+    # strip: when does the station board, and with how many cabins at once? (one lane per cabin boarding at once)
     yb = -1.25
     last = visits.time.iloc[-1] - t0
     ax.plot([0, last + rope], [yb, yb], color=AXIS, lw=0.8)
-    for _, visit in visits.iterrows():
+    lane_h = 0.32 / lanes
+    for k, (_, visit) in enumerate(visits.iterrows()):
         arr = visit.time - t0
-        ax.add_patch(Rectangle((arr + b_open, yb - 0.16), b_close - b_open, 0.32, facecolor=CYAN, alpha=0.85,
-                               edgecolor=BG, lw=1.2, zorder=3))
+        ax.add_patch(Rectangle((arr + b_open, yb + 0.16 - (k % lanes + 1) * lane_h), b_close - b_open, lane_h,
+                               facecolor=CYAN, alpha=0.85, edgecolor=BG, lw=1.2, zorder=3))
     for k in range(cabins - 1):
-        arr = visits.time.iloc[k] - t0
-        ax.text(arr + (b_close + rope) / 2, yb - 0.30, f"{rope - b_close:.0f} s idle", color=MUTED, fontsize=6.5,
-                ha="center", va="top")
+        gap = (visits.time.iloc[k + 1] + b_open) - (visits.time.iloc[k] + b_close)
+        if gap >= 1:
+            ax.text(visits.time.iloc[k] - t0 + b_close + gap / 2, yb - 0.30, f"{gap:.0f} s idle", color=MUTED,
+                    fontsize=6.5, ha="center", va="top")
     ax.text(-1.2, yb, "station boards", color=TEXT, fontsize=8.5, ha="right", va="bottom")
-    ax.text(-1.2, yb - 0.05, f"{b_close - b_open:.0f} of every {run.line.headway(focus.route):.0f} s",
-            color=MUTED, fontsize=7, ha="right", va="top")
+    ax.text(-1.2, yb - 0.05, f"{number_word(lanes)} cabins at once" if lanes > 1 else
+            f"{b_close - b_open:.0f} of every {headway:.0f} s", color=MUTED, fontsize=7, ha="right", va="top")
     ax.set_xlim(-0.5, last + rope + 0.5)
     ax.set_ylim(yb - 0.6, cabins - 0.45)
     ax.set_yticks([])
@@ -257,7 +285,7 @@ def station_visit(run: Run, out: Path, cabins=5):
     lx, ly = 0.045, 0.775
     items = [("alighting window", AMBER, 0.25), ("boarding window", CYAN, 0.3), ("rope coupling", VIOLET, 0.3),
              ("alighting", AMBER, 1), ("boarding", CYAN, 1),
-             ("next head: its service would end after the close, so it boards the next cabin", WHITE, 1)]
+             ("a head that boards the next cabin instead", WHITE, 1)]
     for label, colour, alpha in items:
         fig.patches.append(Rectangle((lx, ly), 0.012, 0.02, transform=fig.transFigure, facecolor=colour,
                                      alpha=alpha, lw=0))
@@ -269,6 +297,11 @@ def station_visit(run: Run, out: Path, cabins=5):
 # ---------------------------------------------------------------------------------------------------------------
 # Shared helpers for the station results
 # ---------------------------------------------------------------------------------------------------------------
+
+def day_part(minute: float) -> str:
+    """'morning', 'afternoon' or 'evening' for a minute of the day."""
+    return "morning" if minute < 12 * 60 else "afternoon" if minute < 16 * 60 else "evening"
+
 
 def facility_label(run: Run, station: str, route: str) -> str:
     return f"{station}  ·  {run.line.arrow(route)}"
@@ -311,13 +344,11 @@ def siouxfalls_line(run: Run, out: Path):
     order = line.stations
     xs, ys = [st[s]["x"] for s in order], [st[s]["y"] for s in order]
     seg = np.array(list(ends.values()))
+    farthest = max(min(np.hypot(x - sx, y - sy) for x, y in stops.values()) for sx, sy in zip(xs, ys))
     fig = neon.card(10, 5.9, f"Line {line.id} on Sioux Falls",
-                    # RUN CLAIM: "between the densest parts of the city", "within 100 m of a bus stop" and "no bus runs
-                    # from ... to ... without a transfer" are statements about the first line, not derived
-                    f"{number_word(len(order)).capitalize()} stations over {line.length / 1000:.1f} km between the "
-                    f"densest parts of the city. Every station lies within 100 m of a bus stop;\nno bus runs from "
-                    f"{order[0]} to {order[-1]} without a transfer. Glow: where the {len(acts):,} activities of the "
-                    f"plans take place.", run.footer)
+                    f"{number_word(len(order)).capitalize()} stations over {line.length / 1000:.1f} km. Every station "
+                    f"lies within {np.ceil(farthest / 10) * 10:.0f} m of a bus stop, and its marker grows with its "
+                    f"boardings.\nGlow: where the {len(acts):,} activities of the plans take place.", run.footer)
     haze = LinearSegmentedColormap.from_list("haze", [(0, (0.03, 0.04, 0.09, 0.0)), (0.35, (0.10, 0.10, 0.32, 0.55)),
                                                       (0.75, (0.30, 0.18, 0.75, 0.80)), (1, (0.75, 0.45, 1.0, 0.95))])
     boardings = run.stations.groupby("station").boardings.sum()
@@ -399,6 +430,236 @@ def siouxfalls_line(run: Run, out: Path):
     neon.save(fig, out / "siouxfalls-line.png")
 
 
+def join_words(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def distance_to_path(point, path) -> float:
+    """Metres from a point to the nearest point of a polyline."""
+    p = np.asarray(point, dtype=float)
+    best = float("inf")
+    for a, b in itertools.pairwise(np.asarray(path, dtype=float)):
+        v = b - a
+        t = np.clip(np.dot(p - a, v) / np.dot(v, v), 0, 1)
+        best = min(best, float(np.hypot(*(p - (a + t * v)))))
+    return best
+
+
+@figure("siouxfalls-why-here")
+def siouxfalls_why_here(run: Run, out: Path):
+    """The bus lines the stations link, and where those lines meet without the cable car."""
+    from matplotlib.colors import LinearSegmentedColormap
+    from scipy.ndimage import gaussian_filter
+    _, ends = runio.network(run.scenario / "network.xml.gz")
+    bus = runio.bus_line_routes(run.scenario / "transitSchedule.xml.gz", ends)
+    acts = runio.activity_coordinates(run.scenario / "population.xml.gz", run.dir)
+    line, schedule, colours = run.line, run.schedule, run.bus_colours
+    st = run.spec["stations"]
+    path = [(st[s]["x"], st[s]["y"]) for s in line.stations]
+    linked = run.bus_lines
+    meet, never = [], []
+    for a, b in itertools.combinations(linked, 2):
+        point = schedule.meeting(a, b)
+        if point is None:
+            never.append((a, b))
+        else:
+            meet.append((a, b, point, distance_to_path(point, path)))
+    along = pttimes.share_along(path, [p for _, p in bus])
+    clauses = [f"{a} and {b} meet {d / 1000:.1f} km from it" if d >= 300 else f"{a} and {b} meet at it"
+               for a, b, _, d in meet] + [f"{a} and {b} never meet" for a, b in never]
+    fig = neon.card(8.6, 9.4, "Why the line runs here",
+                    f"Its {number_word(len(line.stations))} stations lie at stops of bus lines {join_words(linked)}, so "
+                    f"every station is a transfer point.\nWithout the cable car, lines {join_words(clauses)}.\n"
+                    + ("No bus runs along the line: " if along < 0.1 else "")
+                    + f"{along:.0%} of it lies within 200 m of a bus route.",
+                    "Bus routes from the scenario's schedule, along their links  ·  rings: the closest stops of two "
+                    "lines (within 300 m)  ·  glow: where the activities of the plans take place")
+    ax = fig.add_axes([0.03, 0.05, 0.94, 0.78])
+    xs = [p[0] for p in path] + [m[2][0] for m in meet]
+    ys = [p[1] for p in path] + [m[2][1] for m in meet]
+    margin = 900.0
+    x0, x1, y0, y1 = min(xs) - margin, max(xs) + margin, min(ys) - margin, max(ys) + margin
+    aspect = 0.94 * fig.get_figwidth() / (0.78 * fig.get_figheight())
+    if (x1 - x0) / (y1 - y0) < aspect:
+        grow = ((y1 - y0) * aspect - (x1 - x0)) / 2
+        x0, x1 = x0 - grow, x1 + grow
+    else:
+        grow = ((x1 - x0) / aspect - (y1 - y0)) / 2
+        y0, y1 = y0 - grow, y1 + grow
+    u = (x1 - x0) / 6400.0
+    cell = 50 * u
+    hist, _, _ = np.histogram2d(acts[:, 0], acts[:, 1], bins=[np.arange(x0, x1 + cell, cell), np.arange(y0, y1 + cell, cell)])
+    dens = gaussian_filter(np.log1p(hist), 4)
+    haze = LinearSegmentedColormap.from_list("haze", [(0, (0.03, 0.04, 0.09, 0.0)), (0.35, (0.10, 0.10, 0.32, 0.55)),
+                                                      (0.75, (0.30, 0.18, 0.75, 0.80)), (1, (0.75, 0.45, 1.0, 0.95))])
+    ax.imshow(0.5 * dens.T / dens.max(), origin="lower", extent=(x0, x1, y0, y1), cmap=haze, vmin=0, vmax=1,
+              interpolation="bilinear", zorder=0)
+    seg = np.array(list(ends.values()))
+    ax.add_collection(LineCollection(seg.reshape(-1, 2, 2), colors="#1C2333", linewidths=0.35, zorder=1))
+    for name, pts in bus:
+        if name not in colours:
+            ax.plot(pts[:, 0], pts[:, 1], color="#3B4160", lw=1.4, zorder=2, solid_capstyle="round")
+    for name, pts in bus:
+        if name in colours:
+            ax.plot(pts[:, 0], pts[:, 1], color=colours[name], lw=2.0, alpha=0.9, zorder=3, solid_capstyle="round")
+    for a, b, (mx, my), _ in meet:
+        ax.scatter([mx], [my], s=150, facecolors="none", edgecolors=TEXT, linewidths=1.2, zorder=6)
+        ax.text(mx + 170 * u, my, f"{a} meets {b}", color=TEXT, fontsize=8.5, va="center", ha="left", zorder=6)
+    neon.glow_line(ax, [p[0] for p in path], [p[1] for p in path], CYAN, lw=3.4, glow=13, layers=10, alpha=0.05,
+                   zorder=7)
+    for s, (x, y) in zip(line.stations, path):
+        neon.glow_dot(ax, x, y, CYAN, size=90, zorder=8)
+        ax.scatter([x], [y], s=22, color=BG, zorder=9, linewidths=0)
+        ax.text(x - 200 * u, y, s, color=TEXT, fontsize=13, fontweight="bold", ha="right", va="center", zorder=9)
+        here = schedule.lines_near((x, y))
+        if here:
+            ax.text(x - 650 * u, y + 130 * u, "bus " + "/".join(here), color=TEXT, fontsize=9, ha="right", va="center",
+                    zorder=9,
+                    bbox=dict(boxstyle="round,pad=0.25", fc=BG, ec=colours.get(here[0], TEXT2), lw=1.0))
+    mid = len(path) // 2
+    ax.text((path[mid - 1][0] + path[mid][0]) / 2 + 220 * u, (path[mid - 1][1] + path[mid][1]) / 2,
+            f"cable car\n{line.length / 1000:.1f} km", color=TEXT2, fontsize=8.5, ha="left", va="center", zorder=9)
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    ax.plot([x1 - 1400 * u, x1 - 400 * u], [y0 + 250 * u] * 2, color=TEXT2, lw=1.2, zorder=9)
+    ax.text(x1 - 900 * u, y0 + 330 * u, "1 km" if abs(u - 1) < 0.35 else f"{1000 * u:,.0f} m", color=TEXT2,
+            fontsize=8, ha="center", va="bottom", zorder=9)
+    neon.save(fig, out / "siouxfalls-why-here.png")
+
+
+@figure("siouxfalls-travel-times")
+def siouxfalls_travel_times(run: Run, out: Path):
+    """Public transport between the station areas: by bus without the cable car, against the cable car."""
+    line, schedule = run.line, run.schedule
+    st = run.spec["stations"]
+    xy = {s: (st[s]["x"], st[s]["y"]) for s in line.stations}
+    rows = []
+    pairs = sorted(itertools.combinations(line.stations, 2),
+                   key=lambda p: (line.stations.index(p[1]) - line.stations.index(p[0]), line.stations.index(p[0])))
+    for a, b in pairs:
+        there, lines = schedule.bus_trip(xy[a], xy[b])
+        back, _ = schedule.bus_trip(xy[b], xy[a])
+        rows.append((f"{a} ↔ {b}", (there + back) / 2 / 60, (line.ride_time(a, b) + line.ride_time(b, a)) / 2 / 60,
+                     lines))
+    finite = [r[1] for r in rows if np.isfinite(r[1])]
+    transfers = sorted({len(r[3]) - 1 for r in rows if r[3]})
+    headways = sorted({round(r.headway / 60) for r in schedule.routes})
+    fig = neon.card(8.6, 4.9, "Minutes instead of a detour",
+                    f"Between the station areas the bus takes {min(finite):.0f} to {max(finite):.0f} minutes, with "
+                    f"{' or '.join(str(t) for t in transfers)} transfer{'s' if max(transfers) > 1 else ''}. The cable "
+                    f"car takes "
+                    f"{min(r[2] for r in rows):.0f} to {max(r[2] for r in rows):.0f} minutes.",
+                    f"Half the headway as waiting per boarding (bus every {join_words([str(h) for h in headways])} min, "
+                    f"cable car every {line.headway_text()} s), in-vehicle times from the schedules, transfer walks; the "
+                    f"cable car\nruns at the travel times of its sections and stays at a station in between until its "
+                    f"rope coupling; mean of both directions")
+    ax = fig.add_axes([0.16, 0.16, 0.74, 0.56])
+    neon.style_axes(ax, grid_axis="x")
+    h = 0.32
+    top = max(max(finite), max(r[2] for r in rows))
+    for k, (label, bus, cable, lines) in enumerate(rows):
+        y = len(rows) - 1 - k
+        if np.isfinite(bus):
+            ax.barh(y + h / 2 + 0.03, bus, height=h, color="#8A7BFF", zorder=3)
+            count = len(lines) - 1
+            text = f"{bus:.0f} min · bus {'+'.join(lines)} · {count} transfer{'' if count == 1 else 's'}"
+            ax.text(bus + 0.012 * top, y + h / 2 + 0.03, text, color=TEXT2, fontsize=8.5, va="center")
+        else:
+            ax.text(0.012 * top, y + h / 2 + 0.03, "no bus connection", color=TEXT2, fontsize=8.5, va="center")
+        ax.barh(y - h / 2 - 0.03, cable, height=h, color=CYAN, zorder=3)
+        ax.text(cable + 0.012 * top, y - h / 2 - 0.03, f"{cable:.0f} min", color=TEXT, fontsize=8.5, va="center",
+                fontweight="bold")
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0] for r in rows][::-1], color=TEXT, fontsize=10)
+    ax.set_xlim(0, top * 1.45)
+    ax.set_xlabel("minutes", color=TEXT2, fontsize=8.5)
+    ax.tick_params(axis="x", colors=TEXT2, labelsize=8)
+    ax.tick_params(axis="y", length=0)
+    lx = 0.16
+    for colour, text in (("#8A7BFF", "bus, no cable car"), (CYAN, "cable car")):
+        ax.figure.patches.append(Rectangle((lx, 0.768), 0.016, 0.026, transform=fig.transFigure, facecolor=colour,
+                                           edgecolor="none"))
+        fig.text(lx + 0.024, 0.781, text, color=TEXT2, fontsize=9, va="center")
+        lx += 0.2
+    neon.save(fig, out / "siouxfalls-travel-times.png")
+
+
+@figure("siouxfalls-transfers")
+def siouxfalls_transfers(run: Run, out: Path):
+    """How the riders of the last iteration reach and leave every station: on foot, or from or to which bus line."""
+    import matplotlib.ticker as ticker
+    line = run.line
+    station_of = {f"cc_{route}_{s}": s for route in line.routes for s in line.route_stations(route)}
+    legs = runio.legs(run.dir)
+    pt = legs[legs.transit_line.notna()].copy()
+    pt["t"] = pd.to_timedelta(pt.dep_time).dt.total_seconds()
+    pt = pt.sort_values(["trip_id", "t"])
+    pt["before"] = pt.groupby("trip_id").transit_line.shift(1)
+    pt["after"] = pt.groupby("trip_id").transit_line.shift(-1)
+    cc = pt[pt.access_stop_id.isin(station_of)].copy()
+
+    def mode(transit_line):
+        if pd.isna(transit_line):
+            return "on foot"
+        return "cable car" if str(transit_line).startswith("cc_") else "bus " + pttimes.line_name(str(transit_line))
+
+    cc["from"] = cc.before.map(mode)
+    cc["to"] = cc.after.map(mode)
+    cc["board"] = cc.access_stop_id.map(station_of)
+    cc["alight"] = cc.egress_stop_id.map(station_of)
+    board = cc.groupby(["board", "from"]).size().unstack(fill_value=0)
+    alight = cc.groupby(["alight", "to"]).size().unstack(fill_value=0)
+    share = float(((cc["from"] != "on foot") | (cc["to"] != "on foot")).mean())
+    kinds = sorted({k for k in list(board.columns) + list(alight.columns) if k != "on foot"},
+                   key=lambda k: (k.removeprefix("bus ") not in run.bus_lines, k))
+    spare = iter(["#5FD4FF", "#C0EE22", "#F16C07", "#37FFD3", WHITE])
+    colour = {k: run.bus_colours.get(k.removeprefix("bus "), None) or next(spare) for k in kinds}
+    colour["on foot"] = "#3A4256"
+    kinds.append("on foot")
+    title = "Most riders change from or to a bus" if share >= 0.5 else "How riders reach and leave the line"
+    fig = neon.card(8.6, 5.4, title,
+                    f"How the {len(cc):,} rides of the last iteration reach and leave each station: {share:.0%} of them "
+                    "come from a bus or go on to one.\nUpper bar of each station: boarding there; lower bar: alighting "
+                    "there.",
+                    "Last iteration of the Sioux Falls example  ·  MATSim's output_legs: the public transport leg "
+                    "before and after each cable car leg of a trip")
+    ax = fig.add_axes([0.10, 0.12, 0.76, 0.60])
+    neon.style_axes(ax, grid_axis="x")
+    for k, station in enumerate(line.stations):
+        y = len(line.stations) - 1 - k
+        for dy, table, word in ((0.18, board, "board"), (-0.18, alight, "alight")):
+            if station not in table.index:
+                continue
+            row = table.loc[station]
+            total = row.sum()
+            left = 0.0
+            for kind in kinds:
+                v = float(row.get(kind, 0)) / total if total else 0.0
+                if v <= 0:
+                    continue
+                ax.barh(y + dy, v, left=left, height=0.3, color=colour[kind], edgecolor=BG, linewidth=1.2, zorder=3)
+                if v >= 0.07:
+                    ax.text(left + v / 2, y + dy, f"{v:.0%}", color=TEXT if kind == "on foot" else BG, fontsize=7.5,
+                            ha="center", va="center", fontweight="bold", zorder=4)
+                left += v
+            ax.text(1.01, y + dy, f"{word} {total:,.0f}", color=TEXT2, fontsize=7.5, va="center", ha="left")
+    ax.set_yticks(range(len(line.stations)))
+    ax.set_yticklabels(line.stations[::-1], color=TEXT, fontsize=12, fontweight="bold")
+    ax.set_xlim(0, 1)
+    ax.xaxis.set_major_formatter(ticker.PercentFormatter(1.0))
+    ax.tick_params(axis="x", colors=TEXT2, labelsize=8)
+    ax.tick_params(axis="y", length=0)
+    lx = 0.10
+    for kind in kinds:
+        fig.patches.append(Rectangle((lx, 0.768), 0.014, 0.024, transform=fig.transFigure, facecolor=colour[kind],
+                                     edgecolor="none"))
+        fig.text(lx + 0.02, 0.78, kind, color=TEXT2, fontsize=8.5, va="center")
+        lx += 0.12
+    neon.save(fig, out / "siouxfalls-transfers.png")
+
+
 @figure("space-time")
 def space_time(run: Run, out: Path):
     feats = runio.trajectories(run.dir, run.it)
@@ -412,12 +673,17 @@ def space_time(run: Run, out: Path):
     queue_route = focus.route  # the cabins of the queue shown below ...
     other_route = next(r for r in line.routes if r != queue_route)  # ... and the others
     names = {r: neon.COLOUR_NAMES[run.colours[r]] for r in line.routes}
+    # the fullest departures in the window: mean occupancy of the cabins leaving each boarding stop
+    stop_of = {facility: key for key, facility in run.facilities.items()}
+    window = closed[(closed.time >= lo) & (closed.time <= hi) & closed.stop.isin(stop_of)]
+    fullest = window.groupby("stop").occupancy.mean()
+    f_station, f_route = stop_of[fullest.idxmax()]
     fig = neon.card(10, 6.2, "Every cabin, every second",
-                    # RUN CLAIM: "evening queue", "nearly empty", "five or six people", "carry few"
-                    f"Space-time diagram of the evening queue: each line is one cabin, brighter and thicker the fuller "
-                    f"it is. {line.arrow(queue_route)} cabins ({names[queue_route]})\narrive at {focus.station} nearly "
-                    f"empty and leave with five or six people while the queue below grows; "
-                    f"{line.arrow(other_route)} cabins ({names[other_route]}) carry few.", run.footer)
+                    f"Space-time diagram, {hhmm(lo)}–{hhmm(hi)}: each line is one cabin, brighter and thicker the fuller "
+                    f"it is; {line.arrow(queue_route)} cabins {names[queue_route]}, {line.arrow(other_route)} cabins "
+                    f"{names[other_route]}.\nThe fullest cabins leave {f_station} toward {line.destination(f_route)}, "
+                    f"with {fullest.max():.1f} people on average. Below: people waiting at {focus.station} "
+                    f"({line.arrow(focus.route)}).", run.footer)
     ax = fig.add_axes([0.09, 0.33, 0.885, 0.47])
     neon.style_axes(ax, grid_axis=None)
     for s, p in pos.items():
@@ -495,16 +761,22 @@ def plt_line(fig, x0, y, colour, alpha, lw):
 def queue_day(run: Run, out: Path):
     lo, hi = run.line.hours
     (a_station, a_route), (b_station, b_route) = run.strong  # the earlier queue peak first
+    st = run.stations.set_index(["station", "route"])
+    most = st.loc[run.boarding].maxWaiting.astype(int)
+    if most.max() < 10:
+        (w_station, w_route) = most.idxmax()
+        lead = (f"Hardly anyone queues: at most {most.max()} people wait at once, at {w_station} toward "
+                f"{run.line.destination(w_route)}.")
+    else:
+        part = [f"at {s} toward {run.line.destination(r)} in the {day_part(st.loc[(s, r), 'peakHourStart'])}"
+                for s, r in ((a_station, a_route), (b_station, b_route))]
+        lead = f"Two queues matter: {part[0]} and {part[1]}."
     fig = neon.card(10, 4.8, "Queues over the day",
-                    # RUN CLAIM: "Two queues matter", "in the morning" and "in the evening" (the stops come from the
-                    # data, the times of day do not)
-                    f"Time-weighted number of people waiting per minute at every station that boards. Two queues "
-                    f"matter: at {a_station} toward {run.line.destination(a_route)} in the\nmorning and at "
-                    f"{b_station} toward {run.line.destination(b_route)} in the evening. Shaded: the peak hour of "
-                    f"each, by queue entries. Labels read station · direction.", run.footer)
+                    f"Time-weighted number of people waiting per minute at every station that boards. {lead}\nShaded: "
+                    f"the peak hour of the two busiest stops, by queue entries. Labels read station · direction.",
+                    run.footer)
     ax = fig.add_axes([0.07, 0.13, 0.80, 0.62])
     neon.style_axes(ax)
-    st = run.stations.set_index(["station", "route"])
     for station, route in run.boarding:
         m = minutes(run, station, route, lo, hi)
         x = m.index.values + 0.5
@@ -553,11 +825,21 @@ def los_overview(run: Run, out: Path):
     from matplotlib.transforms import blended_transform_factory
     area = run.line.area_text()
     against = f", against the placeholder area of {area}" if area else ""
+    rows = st.loc[run.boarding]
+    late = int(rows.waitsAtLeast20Min.fillna(0).sum())
+    benchmark = "All waits meet the 20-minute benchmark" if late == 0 else f"{late:,} waits miss the 20-minute benchmark"
+    grades = rows.areaLos.dropna()
+    if grades.empty:
+        area_text = "no stop has a waiting area"
+    elif grades.max() == "A":
+        area_text = "the waiting area stays at grade A everywhere"
+    else:
+        worst = grades.max()  # the grades A to F sort alphabetically
+        at = [facility_label(run, s, r) for (s, r), g in grades.items() if g == worst]
+        area_text = f"the area drops to {worst} at {join_words(at)}"
     fig = neon.card(10, 5.0, "Level of service per station",
-                    # RUN CLAIM: "All waits meet the 20-minute benchmark; at the two busy stations the area drops to D"
                     f"Share of waits per Flesser grade (trips under 60 min), whole day and peak hour. Right: waiting "
-                    f"area per person at the largest\nqueue{against}. All waits meet the 20-minute benchmark; at the "
-                    f"two busy stations the area drops to D.", run.footer)
+                    f"area per person at the largest\nqueue{against}. {benchmark}; {area_text}.", run.footer)
     ax = fig.add_axes([0.20, 0.10, 0.43, 0.60])
     neon.style_axes(ax, grid_axis=None)
     ax.spines["bottom"].set_visible(False)
@@ -584,7 +866,9 @@ def los_overview(run: Run, out: Path):
             ax.add_patch(Rectangle((0.885, y0 - 0.26), 0.032, 0.52, transform=mixed, facecolor=LOS_COLOURS[grade],
                                    lw=0, clip_on=False))
             ax.text(0.901, y0, grade, color=BG, fontsize=11, ha="center", va="center", transform=mixed)
-            ax.text(0.925, y0 + 0.12, f"{row.areaPerPersonAtPeak:.2f}", color=TEXT, fontsize=7.5, va="center",
+            per_person = row.areaPerPersonAtPeak
+            ax.text(0.925, y0 + 0.12, f"{per_person:.0f}" if per_person >= 10 else f"{per_person:.2f}", color=TEXT,
+                    fontsize=7.5, va="center",
                     transform=mixed)
             ax.text(0.925, y0 - 0.14, "m² per person", color=MUTED, fontsize=6.6, va="center", transform=mixed)
     ax.text(0.66, len(run.boarding) - 0.42, "boardings and waits", color=MUTED, fontsize=7, va="bottom",
@@ -610,11 +894,14 @@ def waits_by_minute(run: Run, out: Path):
     p = p[(p.station == station) & (p.route == route) & (p.state == "BOARDED")]
     p = p[(p.queueEntry >= lo * 60) & (p.queueEntry < hi * 60)]
     m = minutes(run, station, route, lo, hi)
+    longest = float(p["wait"].max()) if len(p) else 0.0
+    grade = LOS_GRADES[int(np.searchsorted(neon.WAIT_BOUNDS_MIN, longest / 60, side="right")) - 1]
+    tail = (f"Even the longest wait, {longest / 60:.1f} min, stays in grade {grade}." if longest >= 60 else
+            f"Nobody waits longer than {longest:.0f} s: grade A throughout.")
     fig = neon.card(10, 4.9, "Waits against the LOS bands",
-                    # RUN CLAIM: "Even at the top of the queue the waits stay in grade B"
                     f"Station {station}, direction {run.line.arrow(route)}: every dot is one passenger's wait "
                     f"(service start − queue entry), plotted at the minute they joined the queue.\nThe line is the "
-                    f"mean per minute. Even at the top of the queue the waits stay in grade B.", run.footer)
+                    f"mean per minute. {tail}", run.footer)
     ax = fig.add_axes([0.07, 0.13, 0.81, 0.61])
     neon.style_axes(ax, grid_axis=None)
     ymax = 12.5
@@ -657,14 +944,17 @@ def arrivals_capacity(run: Run, out: Path):
     lo, hi = run.line.waits_window(run.focus)  # minutes
     st = run.stations.set_index(["station", "route"]).loc[(station, route)]
     m = minutes(run, station, route, lo, hi)
-    _, b_open, b_close, _ = run.line.windows(station, route)
-    window = b_close - b_open
+    arrivals, started = int(m.queueEntries.max()), int(m.servicesStarted.max())
+    if run.focus.waiting < 10:
+        tail = (f"At most {arrivals} people arrive in one minute, and they start boarding within that minute: the "
+                f"station keeps up.")
+    else:
+        tail = (f"At most {started} start boarding in one minute while up to {arrivals} arrive, so a queue "
+                f"builds.")
     fig = neon.card(10, 4.9, "Arrivals against capacity",
-                    # RUN CLAIM: "fits about five boardings per cabin" and "≈ 5 per ... window" below
                     f"Station {station}, direction {run.line.arrow(route)}, per minute. Bars: people joining the queue "
                     f"(λ). Cyan: boardings started (achieved μ). The cabins could take\n{st.nominalMu:.0f} people per "
-                    f"minute, but the {window:.0f} s boarding window fits about five boardings per cabin, so the "
-                    f"station tops out near {st.achievedPeakMu:.0f}.", run.footer)
+                    f"minute. {tail}", run.footer)
     ax = fig.add_axes([0.07, 0.13, 0.80, 0.63])
     neon.style_axes(ax)
     x = m.index.values
@@ -673,8 +963,7 @@ def arrivals_capacity(run: Run, out: Path):
     ax.axhline(st.nominalMu, color=TEXT2, lw=0.9, zorder=3)
     ax.text(hi + 1, st.nominalMu, f"nominal μ {st.nominalMu:.0f}/min\n{run.line.capacity} seats × "
             f"{60 / run.line.headway(route):g} cabins", color=TEXT2, fontsize=7.2, va="center")
-    ax.text(hi + 1, st.achievedPeakMu, f"achieved μ ≤ {st.achievedPeakMu:.0f}/min\n≈ 5 per {window:.0f} s window",
-            color=TEXT, fontsize=7.2, va="center")
+    ax.text(hi + 1, started, f"most in one minute:\n{started} boardings", color=TEXT, fontsize=7.2, va="center")
     ax.set_ylabel("people per minute", fontsize=8)
     ax.set_ylim(0, max(m.queueEntries.max(), st.nominalMu) * 1.15)
     time_axis(ax, lo, hi, 15)

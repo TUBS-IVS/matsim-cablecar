@@ -117,6 +117,27 @@ class Line:
         return (float(stop.get("alightingClose", 0.0)), float(stop["boardingOpen"]), close,
                 float(stop.get("ropeCoupling", close)))
 
+    def ride_time(self, a: str, b: str) -> float:
+        """Seconds from reaching station a to leaving the cabin at b, on the route that runs from a to b.
+
+        Half the headway until a cabin departs (with overlapping windows the head boards the cabin that closes first
+        when both doors are free), the rope coupling after the close at a, the sections, the stay at every station in
+        between until its rope coupling, and half the alighting window at b.
+        """
+        for route in self.routes:
+            stations = self.route_stations(route)
+            if a in stations[:-1] and b in stations and stations.index(a) < stations.index(b):
+                break
+        else:
+            raise SpecError(f"no route of line {self.id} runs from {a} to {b}")
+        i, j = stations.index(a), stations.index(b)
+        _, _, close, rope = self.windows(a, route)
+        seconds = self.headway(route) / 2 + rope - close
+        times = {frozenset((x, y)): section["time"] for x, y, section in self.sections()}
+        seconds += sum(times[frozenset((stations[k], stations[k + 1]))] for k in range(i, j))
+        seconds += sum(self.windows(stations[k], route)[3] for k in range(i + 1, j))
+        return seconds + float(self.stop(b, route).get("alightingClose", 0.0)) / 2
+
     def area_text(self) -> str | None:
         """The waiting area of the boarding stops, e.g. '60 m²' (None if the spec sets none)."""
         areas = [float(self.stop(s, r)["waitingAreaSquareMeters"]) for s, r in self.boarding

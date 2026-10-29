@@ -173,6 +173,36 @@ def bus_routes(path: Path, link_ends: dict) -> tuple[list[np.ndarray], dict]:
     return polylines, stops
 
 
+def bus_line_routes(path: Path, link_ends: dict) -> list[tuple[str, np.ndarray]]:
+    """Like bus_routes, with the line of every route ('Line3_r' becomes '3')."""
+    out, line = [], None
+    with _open_text(path) as f:
+        for event, el in ET.iterparse(f, events=("start", "end")):
+            if event == "start" and el.tag == "transitLine":
+                line = el.get("id").replace("_r", "").replace("Line", "")
+            elif event == "end" and el.tag == "transitRoute":
+                pts = []
+                for link in el.iter("link"):
+                    if link.get("refId") in link_ends:
+                        x0, y0, x1, y1 = link_ends[link.get("refId")]
+                        if not pts:
+                            pts.append((x0, y0))
+                        pts.append((x1, y1))
+                if len(pts) > 1:
+                    out.append((line, np.array(pts)))
+                el.clear()
+    return out
+
+
+def legs(run: Path) -> pd.DataFrame:
+    """MATSim's output_legs of a run (the last iteration), whichever compression it has."""
+    for name in ("output_legs.csv.zst", "output_legs.csv.gz", "output_legs.csv"):
+        if (run / name).exists():
+            with _open_text(run / name) as f:
+                return pd.read_csv(f, sep=";", low_memory=False)
+    raise FileNotFoundError(f"{run} has no output_legs.csv(.zst/.gz)")
+
+
 def activity_coordinates(path: Path, cache_dir: Path) -> np.ndarray:
     """x, y of every activity in the plans of a population file (cached in cache_dir as .npy)."""
     cache = cache_dir / "population.activities.npy"
