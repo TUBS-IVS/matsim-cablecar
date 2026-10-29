@@ -62,6 +62,21 @@ class CablecarReanalysisTest {
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
 	}
 
+	/** A qsim.endTime before the last event cannot end the iteration: the last event does, as in the live run. */
+	@Test
+	void aQsimEndBeforeTheLastEventIsIgnored() throws IOException {
+		Path run = liveRun("early", null, ";", 20); // 7 people wait until the end: their wait shows the end time
+		Path config = run.resolve("output_config.xml");
+		String xml = Files.readString(config);
+		String early = xml.replaceAll("(?<head><module name=\"qsim\"[\\s\\S]*?<param name=\"endTime\" value=\")[^\"]*", "${head}00:00:05");
+		assertThat(early).isNotEqualTo(xml);
+		Files.writeString(config, early);
+		Path out = Path.of(utils.getOutputDirectory(), "re-early");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+	}
+
 	@Test
 	void runIdPrefixAndCommaDelimiter() throws IOException {
 		Path run = liveRun("prefixed", "r7", ",");
@@ -111,13 +126,18 @@ class CablecarReanalysisTest {
 
 	/** A grid run of two iterations with events in both; returns its directory. */
 	private Path liveRun(String name, String runId, String delimiter) throws IOException {
+		return liveRun(name, runId, delimiter, 13);
+	}
+
+	/** As above with {@code travelers} travelers; the fixture serves 13, so more of them are left waiting. */
+	private Path liveRun(String name, String runId, String delimiter, int travelers) throws IOException {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
 		config.controller().setLastIteration(1);
 		config.controller().setWriteEventsInterval(1);
 		config.controller().setRunId(runId);
 		config.global().setDefaultDelimiter(delimiter);
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
-		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", travelers, 0.0, 0.0, "fixed_");
 		SimulationRun.run(scenario, new CablecarModule());
 		Path run = Path.of(utils.getOutputDirectory(), name);
 		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml

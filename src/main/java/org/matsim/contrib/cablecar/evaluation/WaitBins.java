@@ -34,7 +34,8 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop
 
 /**
  * Waits per 15-minute bin of queue entry and stop facility. Every row counts in the queue entries of its bin; only
- * boarded rows count in the boardings and in the wait statistics, and censored rows also in the longest wait. Statistics of an empty sample are {@code NaN}.
+ * boarded rows count in the boardings and in the wait statistics, and censored rows also in the longest wait.
+ * Statistics of an empty sample are {@code NaN}.
  */
 public final class WaitBins implements PassengerRowSink {
 

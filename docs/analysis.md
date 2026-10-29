@@ -287,7 +287,7 @@ The charts are in the same directory, 1024 × 768 px, one per line, with the tit
 
 ## Re-analysing a finished run
 
-The analysis files can be made again from the events files of a finished run, without a new simulation. `MatsimEventsReader` does not know the two cable car events, so the reanalysis registers a mapper for `cablecarPassengerService` and `cablecarStopVisitClosed` (`CablecarEvents.registerMappers`). It then sends the events through the same analyses and the same writer (`CablecarIterationWriter`) as the live run, so the CSV files equal the live files byte for byte. The charts are drawn again and are not compared.
+The analysis files can be made again from the events files of a finished run, without a new simulation. `MatsimEventsReader` does not know the two cable car events, so the reanalysis registers a mapper for `cablecarPassengerService` and `cablecarStopVisitClosed` (`CablecarEvents.registerMappers`). It then sends the events through the same analyses and the same writer (`CablecarIterationWriter`) as the live run, so the CSV files equal the live files byte for byte, provided the live mobsim ended at `qsim.endTime` (or at the last event when that is undefined). A live run can end earlier when no agent is left, and the end of the iteration then differs for people left waiting. The charts are drawn again and are not compared.
 
 ```
 java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --run <run directory> --iterations 0,50,100 [--out <directory>]
@@ -296,7 +296,7 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 - **Reads** from the run directory: `output_config.xml`, the output network, transit schedule and transit vehicles, the specification (`output_cablecar.xml`, or for a v1 run the copy `cablecar.xml`), and `ITERS/it.N/[runId.]N.events.xml[.gz|.zst]` for every iteration asked for. Events must have been written for these iterations (`controller.writeEventsInterval`).
 - **Writes** into `--out`, by default `<run>/cablecar-reanalysis`. The per-iteration files of iteration N go into `it.N/`, with the same names as in `ITERS/it.N`. The over-iteration files (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`) go into the root and hold only the iterations given.
 - **Every iteration gets full files.** The reanalysis writes all per-iteration files for every iteration given, whatever `writeAnalysisInterval` of the run was. The iterations must be strictly ascending, without duplicates. All events files are looked up before anything is written, so a missing file stops the tool at once.
-- **End of the iteration.** There is no mobsim, so the end is `qsim.endTime` of the run's `output_config.xml` if it is defined, else the time of the last event (logged as a warning). A live run uses the end of the mobsim, so the two can differ when `qsim.endTime` is undefined.
+- **End of the iteration.** There is no mobsim, so the end is `qsim.endTime` of the run's `output_config.xml` if it is defined and not before the last event, else the time of the last event (logged as a warning). A live run uses the end of the mobsim, so the two can differ when `qsim.endTime` is undefined.
 - **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run.
 - **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run.
 - **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.
