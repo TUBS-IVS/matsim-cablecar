@@ -61,6 +61,11 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
+	void analysisDefaultsToTrue() {
+		assertThat(new CablecarConfigGroup().isAnalysis()).isTrue();
+	}
+
+	@Test
 	void negativeIntervalIsRejected() {
 		Config config = ConfigUtils.createConfig();
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);

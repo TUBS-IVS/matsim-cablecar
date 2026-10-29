@@ -21,22 +21,20 @@ package org.matsim.contrib.cablecar.analysis;
 
 import com.google.inject.Inject;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
-import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.controler.events.IterationEndsEvent;
 import org.matsim.core.controler.events.IterationStartsEvent;
-import org.matsim.core.controler.events.StartupEvent;
 import org.matsim.core.controler.listener.IterationEndsListener;
 import org.matsim.core.controler.listener.IterationStartsListener;
-import org.matsim.core.controler.listener.StartupListener;
 
 /**
- * Orchestrates the cable car analysis (design §6, §7). Writes the geometry once at startup if {@code writeGeometry}
- * is on. In every iteration it starts and finishes the events, ride and operation analyses, evaluates the stations and
- * computes the KPIs of the iteration; the analyses only observe. Then:
+ * Orchestrates the cable car analysis (design §6, §7). The geometry is not written here but at startup by
+ * {@link org.matsim.contrib.cablecar.geometry.CablecarGeometryListener}. In every iteration it starts and finishes the
+ * events, ride and operation analyses, evaluates the stations and computes the KPIs of the iteration; the analyses only
+ * observe. Then:
  * <ul>
  * <li>in every iteration, whatever {@code writeAnalysisInterval} is, it adds the KPIs to the history, which starts at
  * the first iteration of this run, and rewrites the over-iteration files {@code cablecar_stats.csv},
@@ -53,9 +51,8 @@ import org.matsim.core.controler.listener.StartupListener;
  * or a multiple of the interval. A chart that fails to draw is logged and never stops the run. All CSVs use
  * {@code global.defaultDelimiter}.
  */
-public final class CablecarAnalysisListener implements StartupListener, IterationStartsListener, IterationEndsListener {
+public final class CablecarAnalysisListener implements IterationStartsListener, IterationEndsListener {
 
-	private final CablecarSpecification spec;
 	private final OutputDirectoryHierarchy io;
 	private final Config config;
 	private final CablecarIterationWriter writer;
@@ -66,7 +63,6 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
 			OutputDirectoryHierarchy io, Config config, MobsimEndTime mobsimEndTime) {
 		this.mobsimEndTime = mobsimEndTime;
-		this.spec = spec;
 		this.io = io;
 		this.config = config;
 		this.writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, spec,
@@ -81,14 +77,6 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 						return io.getIterationFilename(iteration, name);
 					}
 				});
-	}
-
-	@Override
-	public void notifyStartup(StartupEvent event) {
-		if (ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).isWriteGeometry()) {
-			CablecarGeometryExporter.write(spec, CablecarGeometryExporter.toWgs84(config, spec),
-					io.getOutputFilename(CablecarGeometryExporter.FILE));
-		}
 	}
 
 	@Override

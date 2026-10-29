@@ -28,8 +28,11 @@ import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,6 +45,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles.StationRow;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
@@ -170,6 +174,21 @@ class GridAnalysisTest {
 		}
 		assertThat(serviceStarted(withoutAnalysis)).isNotEmpty().isEqualTo(serviceStarted(reference));
 		assertThat(serviceStarted(withoutEventsFile)).isEqualTo(serviceStarted(reference));
+	}
+
+	/** K9c: with {@code cablecar.analysis} off, no analysis file is written anywhere, but the geometry still is. */
+	@Test
+	void analysisFalseWritesNoCablecarAnalysisFiles() throws IOException {
+		Config config = config("noanalysis", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setAnalysis(false);
+		run("noanalysis", config, 13);
+
+		Path dir = Path.of(utils.getOutputDirectory(), "noanalysis");
+		try (Stream<Path> files = Files.walk(dir)) {
+			assertThat(files.map(p -> p.getFileName().toString())
+					.filter(n -> n.startsWith("cablecar_") && !n.equals(CablecarGeometryExporter.FILE)).toList()).isEmpty();
+		}
+		assertThat(dir.resolve(CablecarGeometryExporter.FILE)).exists();
 	}
 
 	@Test

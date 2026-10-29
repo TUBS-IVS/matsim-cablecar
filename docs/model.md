@@ -84,7 +84,7 @@ Once per visit, when the cabin may depart, the stop handler sends the event `cab
 | `QUEUE_EMPTY` | Nobody eligible was waiting when the window closed. |
 | `TERMINUS` | Boarding is off at this stop; only alighting happened. |
 
-If more than one applies, the reason is the first in the order `TERMINUS`, `FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`. The event also has `stillWaiting`, the people waiting at the stop facility when the cabin may depart. At a stop with parallel boarding this includes people who are already in service with another cabin. The analysis counts the visits that closed with free seats while people waited and the visits closed by the sharing limit, see [Analysis](analysis.md#cablecar_stationscsv).
+If more than one applies, the reason is the first in the order `TERMINUS`, `FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`. When the windows of two consecutive cabins touch (one closes in the second in which the next opens), the reason of a visit can depend on the order in which the engine calls the two cabins in that second. The boarding times do not depend on it. The event also has `stillWaiting`, the people waiting at the stop facility when the cabin may depart. At a stop with parallel boarding this includes people who are already in service with another cabin. The analysis counts the visits that closed with free seats while people waited and the visits closed by the sharing limit, see [Analysis](analysis.md#cablecar_stationscsv).
 
 ## Parallel boarding
 

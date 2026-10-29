@@ -53,6 +53,9 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 	private final TransitStopAgentTracker tracker;
 	/** One model per profile, shared by all handlers of the QSim. */
 	private final Map<ProfileSpec, PassengerServiceTimeModel> models = new HashMap<>();
+	/** Handlers created for cabins and handlers delegated to the default factory; the QSim has one thread. */
+	private int cabinHandlers;
+	private int delegatedHandlers;
 
 	@Inject
 	CablecarTransitStopHandlerFactory(@Named(DELEGATE) TransitStopHandlerFactory delegate, CablecarServiceIndex index,
@@ -69,9 +72,24 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 	@Override
 	public TransitStopHandler createTransitStopHandler(Vehicle vehicle) {
 		return index.forVehicle(vehicle.getId())
-				.<TransitStopHandler> map(service -> new CablecarTransitStopHandler(service, stations, registry, events,
-						tracker, this::model))
-				.orElseGet(() -> delegate.createTransitStopHandler(vehicle));
+				.<TransitStopHandler> map(service -> {
+					cabinHandlers++;
+					return new CablecarTransitStopHandler(service, stations, registry, events, tracker, this::model);
+				})
+				.orElseGet(() -> {
+					delegatedHandlers++;
+					return delegate.createTransitStopHandler(vehicle);
+				});
+	}
+
+	/** Handlers created for cabins so far in this QSim. */
+	public int cabinHandlers() {
+		return cabinHandlers;
+	}
+
+	/** Handlers delegated to the default factory so far in this QSim. */
+	public int delegatedHandlers() {
+		return delegatedHandlers;
 	}
 
 	/** DSim restores handlers from messages; cable car handlers never produce one, so this is always the delegate. */

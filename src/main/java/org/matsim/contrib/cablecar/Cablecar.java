@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar;
 
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
 import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
+import org.matsim.contrib.cablecar.qsim.CablecarQSimModule;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.controler.Controler;
 
@@ -38,7 +39,10 @@ public final class Cablecar {
 	 */
 	public static void install(Controler controler) {
 		controler.addOverridingModule(new SBBTransitModule());
-		controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
+		controler.configureQSimComponents(components -> {
+			new SBBTransitEngineQSimModule().configure(components);
+			components.addNamedComponent(CablecarQSimModule.STOP_HANDLER_LOG);
+		});
 		controler.addOverridingModule(new CablecarModule());
 	}
 }

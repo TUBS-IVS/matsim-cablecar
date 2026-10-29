@@ -27,10 +27,13 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometry.Tower;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -45,6 +48,8 @@ import org.matsim.core.utils.geometry.transformations.TransformationFactory;
 public final class CablecarGeometryExporter {
 
 	public static final String FILE = "cablecar_geometry.geojson";
+
+	private static final Logger LOG = LogManager.getLogger(CablecarGeometryExporter.class);
 
 	private CablecarGeometryExporter() {
 	}
@@ -82,7 +87,7 @@ public final class CablecarGeometryExporter {
 		for (Line line : spec.lines()) {
 			for (Section section : line.sections()) {
 				CablecarGeometry geometry = CablecarGeometry.of(spec, section, false);
-				features.add(alignment(spec, line, section, geometry, toWgs84));
+				alignment(spec, line, section, geometry, toWgs84).ifPresent(features::add);
 				for (Tower tower : geometry.towers()) {
 					if (seenTowers.add(List.of(tower.coord().getX(), tower.coord().getY(), tower.heightAboveGround()))) {
 						Map<String, Object> properties = new LinkedHashMap<>();
@@ -105,11 +110,20 @@ public final class CablecarGeometryExporter {
 		}
 	}
 
-	private static Map<String, Object> alignment(CablecarSpecification spec, Line line, Section section,
+	/** Empty, with a warning, if the section has one point after deduplication: a LineString needs two. */
+	private static Optional<Map<String, Object>> alignment(CablecarSpecification spec, Line line, Section section,
 			CablecarGeometry geometry, CoordinateTransformation toWgs84) {
 		List<List<Double>> coordinates = new ArrayList<>();
 		for (Coord vertex : geometry.vertices()) {
-			coordinates.add(position(toWgs84, vertex, geometry.heightsConsistent()));
+			List<Double> position = position(toWgs84, vertex, geometry.heightsConsistent());
+			// a repeated position adds neither length nor shape
+			if (coordinates.isEmpty() || !coordinates.get(coordinates.size() - 1).equals(position)) {
+				coordinates.add(position);
+			}
+		}
+		if (coordinates.size() < 2) {
+			LOG.warn("cable car section '{}' is left out of {}: it has one point after deduplication", section.id(), FILE);
+			return Optional.empty();
 		}
 		Station from = spec.station(section.fromStation());
 		Station to = spec.station(section.toStation());
@@ -123,7 +137,7 @@ public final class CablecarGeometryExporter {
 		// the operational distance, as the supply builder takes it
 		properties.put("distanceMeters", section.distanceMeters().orElse(Math.hypot(to.x() - from.x(), to.y() - from.y())));
 		properties.put("geometricLength", geometry.length());
-		return feature("LineString", coordinates, properties);
+		return Optional.of(feature("LineString", coordinates, properties));
 	}
 
 	private static Map<String, Object> feature(String type, Object coordinates, Map<String, Object> properties) {
