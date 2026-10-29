@@ -131,6 +131,8 @@ class CablecarEventsAnalysisTest {
 		assertThat(evaluation.maxWait()).isEqualTo(2400.0);
 		assertThat(evaluation.gradeShares()[Grade.F.ordinal()]).isEqualTo(1.0);
 		assertThat(a.minutes().stream().mapToInt(m -> m.entriesByGrade()[Grade.F.ordinal()]).sum()).isEqualTo(1);
+		assertThat(a.minutes().stream().mapToDouble(m -> m.maxWaitOfEntries()).filter(w -> !Double.isNaN(w)).max())
+			.hasValue(2400.0); // the per-minute maximum wait covers the censored wait too
 		PassengerRow p1 = row("p1");
 		assertThat(p1.censored()).isTrue();
 		assertThat(p1.state()).isEqualTo(WAITING_AT_END);

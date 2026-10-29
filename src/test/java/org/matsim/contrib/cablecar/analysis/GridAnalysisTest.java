@@ -36,6 +36,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.events.PersonStuckEvent;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
@@ -117,6 +118,27 @@ class GridAnalysisTest {
 			assertThat(r.los()).isNotNull();
 			assertThat(r.waitTime()).isEqualTo(Time.parseTime("00:00:40") - r.queueEntry());
 		});
+	}
+
+	/**
+	 * K8: the mobsim ends at 00:30:00, long after the last event. The fixture has three cabin runs of 6 seats, so some
+	 * of the 20 travelers are left waiting; their wait is measured up to the mobsim end.
+	 */
+	@Test
+	void theLiveEndIsTheMobsimEndNotTheLastEvent() {
+		Config config = config("liveend", "fixture-6seat.xml");
+		config.qsim().setEndTime(Time.parseTime("00:30:00"));
+		RecordedEvents events = run("liveend", config, 20);
+
+		// the end-of-run stuck events of the people left waiting sit at the mobsim end; the service itself ends early
+		double lastCablecarEvent = events.all().stream().filter(e -> !(e instanceof PersonStuckEvent))
+			.mapToDouble(e -> e.getTime()).max().orElseThrow();
+		List<PassengerRow> rows = readPassengers(iterationFile("liveend", 0, "cablecar_passengers.csv.gz"));
+		assertThat(rows).filteredOn(PassengerRow::censored).isNotEmpty().allSatisfy(r ->
+			assertThat(r.waitTime()).isEqualTo(1800.0 - r.queueEntry()));
+		assertThat(lastCablecarEvent).isLessThan(1800.0);
+		StationRow a = stationsRow(iterationFile("liveend", 0, "cablecar_stations.csv"), "A", "AB");
+		assertThat(a.waitMax()).isEqualTo(1800.0);
 	}
 
 	@Test

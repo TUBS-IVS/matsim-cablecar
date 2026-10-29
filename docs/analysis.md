@@ -74,7 +74,7 @@ One row per facility and clock minute, from the facility's first to its last cha
 | `meanWaiting`, `maxWaiting` | Time-weighted mean and maximum number of people waiting in this minute. |
 | `waitingAtEnd` | People waiting at the end of this minute. |
 | `meanInService` | Time-weighted mean number of people in boarding service. |
-| `meanWait`, `maxWait` | Mean and maximum wait of the people who entered the queue in this minute and boarded. |
+| `meanWait`, `maxWait` | Mean wait of the people who entered the queue in this minute and boarded; the maximum wait of these people and of the censored ones of the minute (minimum waits). |
 | `waitsAtLeast20Min` | Of these, waits of 20 min or more. |
 | `losA` … `losF` | Of these, counts per Flesser grade, over trips under 60 min and the censored people of the minute. |
 
@@ -214,7 +214,7 @@ One row per boarding facility and 15-min bin of the queue entry. The waits are t
 | `line`, `route`, `station`, `stopFacility` | Facility. |
 | `time` | Start of the bin. |
 | `queueEntries`, `boarded` | People who entered the queue in the bin, and of these those who boarded. |
-| `waitMean`, `waitP95`, `waitMax` | Waits in seconds. |
+| `waitMean`, `waitP95`, `waitMax` | Waits in seconds. Mean and 95th percentile are those of the boarded people; `waitMax` also covers the censored minimum waits of the bin. |
 | `waitsAtLeast20Min` | Waits of 20 min or more. |
 
 ### `cablecar_section_loads.csv`

@@ -348,7 +348,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			// K8: a censored wait counts in the LOS shares as a lower bound; the 60-minute trip rule needs a closed
 			// trip, so it is skipped
 			Grade grade = FlesserLevelOfService.waitingTime(wait);
-			e.facility.minute(minuteOf(e.entry)).entriesByGrade[grade.ordinal()]++;
+			MinuteAccumulator minute = e.facility.minute(minuteOf(e.entry));
+			minute.entriesByGrade[grade.ordinal()]++;
+			minute.maxWait = Math.max(minute.maxWait, wait);
 			sink.accept(row(e, wait, Double.NaN, grade.name(),
 					inService ? PassengerRow.State.IN_SERVICE_AT_END : PassengerRow.State.WAITING_AT_END));
 		}
@@ -464,7 +466,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		MinuteStats toStats(int minute) {
 			return new MinuteStats(minute, queueEntries, servicesStarted, waitingSeconds / 60.0, maxWaiting,
 					waitingAtEnd, inServiceSeconds / 60.0, waitCount == 0 ? Double.NaN : waitSum / waitCount,
-					waitCount == 0 ? Double.NaN : maxWait, waitsAtLeast20Min, entriesByGrade.clone());
+					maxWait == Double.NEGATIVE_INFINITY ? Double.NaN : maxWait, waitsAtLeast20Min, entriesByGrade.clone());
 		}
 	}
 

@@ -34,7 +34,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop
 
 /**
  * Waits per 15-minute bin of queue entry and stop facility. Every row counts in the queue entries of its bin; only
- * boarded rows count in the boardings and in the wait statistics. Statistics of an empty sample are {@code NaN}.
+ * boarded rows count in the boardings and in the wait statistics, and censored rows also in the longest wait. Statistics of an empty sample are {@code NaN}.
  */
 public final class WaitBins implements PassengerRowSink {
 
@@ -69,6 +69,9 @@ public final class WaitBins implements PassengerRowSink {
 		cell.queueEntries++;
 		if (row.state() == PassengerRow.State.BOARDED) {
 			cell.waits.add(row.waitTime());
+		} else {
+			// K8: a censored wait is only a minimum; it enters the longest wait of its bin, nothing else
+			cell.censoredWaits.add(row.waitTime());
 		}
 	}
 
@@ -85,7 +88,7 @@ public final class WaitBins implements PassengerRowSink {
 			result.add(new WaitBin(lineOfRoute.get(key.stop().routeId()), key.stop().routeId(),
 					key.stop().stationId(), cell.stopFacility, key.bin(), cell.queueEntries, waits.size(),
 					CablecarEvaluator.mean(waits), CablecarEvaluator.percentile(waits, 95),
-					CablecarEvaluator.percentile(waits, 100), atLeast20Min));
+					CablecarEvaluator.maxWait(waits, cell.censoredWaits), atLeast20Min));
 		}
 		return List.copyOf(result);
 	}
@@ -98,7 +101,7 @@ public final class WaitBins implements PassengerRowSink {
 	 * @param boarded passengers of the bin who boarded
 	 * @param waitMean mean wait of the boarded passengers
 	 * @param waitP95 95th percentile of the waits, nearest rank
-	 * @param waitMax longest wait
+	 * @param waitMax longest wait, censored minimum waits included (K8)
 	 * @param waitsAtLeast20Min waits of at least {@link FlesserLevelOfService#ACCEPTABLE_WAIT_SECONDS}
 	 */
 	public record WaitBin(String lineId, String routeId, String stationId, String stopFacility, int bin,
@@ -115,6 +118,7 @@ public final class WaitBins implements PassengerRowSink {
 		private final String stopFacility;
 		private int queueEntries;
 		private final List<Double> waits = new ArrayList<>();
+		private final List<Double> censoredWaits = new ArrayList<>();
 
 		private Cell(String stopFacility) {
 			this.stopFacility = stopFacility;

@@ -58,10 +58,21 @@ class WaitBinsTest {
 		bins.accept(row(0, 0, State.IN_SERVICE_AT_END));
 
 		assertThat(bins.bins()).containsExactly(
-				new WaitBin("L1", "AC", "A", "cc_AC_A", 0, 1, 0, Double.NaN, Double.NaN, Double.NaN, 0));
+				new WaitBin("L1", "AC", "A", "cc_AC_A", 0, 1, 0, Double.NaN, Double.NaN, 0.0, 0));
 	}
 
-	/** A row at facility {@code cc_AC_A}; the wait is only used for boarded rows. */
+	/** K8: a censored wait longer than every boarded wait is the bin's waitMax; the other columns stay boarded-only. */
+	@Test
+	void aCensoredWaitEntersWaitMax() {
+		WaitBins bins = new WaitBins(spec);
+		bins.accept(row(0, 60, State.BOARDED));
+		bins.accept(row(100, 2400, State.WAITING_AT_END));
+
+		assertThat(bins.bins()).containsExactly(
+				new WaitBin("L1", "AC", "A", "cc_AC_A", 0, 2, 1, 60.0, 60.0, 2400.0, 0));
+	}
+
+	/** A row at facility {@code cc_AC_A}; the wait is the wait of a boarded row and the minimum wait of a censored one. */
 	private static PassengerRow row(double queueEntry, double wait, State state) {
 		return new PassengerRow("p", "A", "AC", "cc_AC_A", "cc_AC_0", queueEntry, queueEntry, queueEntry + wait,
 				queueEntry + wait, 0, wait, 0, "A", state);
