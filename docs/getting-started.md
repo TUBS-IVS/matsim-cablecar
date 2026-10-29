@@ -20,7 +20,7 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 
 ## Use as a dependency
 
-Releases are published to GitHub Packages. Add the repository and the dependency to your `pom.xml`:
+Releases are published to GitHub Packages. From v1.1.0 on, add the repository and the dependency to your `pom.xml`:
 
 ```xml
 <repositories>
@@ -39,7 +39,7 @@ Releases are published to GitHub Packages. Add the repository and the dependency
 
 GitHub Packages needs a login even for reading. Put a `<server>` with the id `github`, your GitHub user name and a personal access token with the `read:packages` scope into `~/.m2/settings.xml`.
 
-A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag and deploys. Started by hand with `dryRun`, it only builds the runner jar.
+A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag and deploys. A release contains the jar, its sources and its javadoc. Started by hand, the workflow only builds the runner jar and deploys nothing.
 
 ## Runner jar
 

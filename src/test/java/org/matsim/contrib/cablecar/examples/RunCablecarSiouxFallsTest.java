@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.examples;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -48,6 +49,16 @@ class RunCablecarSiouxFallsTest {
 		}
 		String text = captured.toString(StandardCharsets.UTF_8);
 		assertThat(text).contains("--config").contains("--output").contains("--iterations");
+		assertThat(Files.exists(output)).isFalse();
+	}
+
+	@Test
+	void unknownArgumentFailsWithTheUsageAndDoesNotRun() {
+		Path output = tmp.resolve("must-not-exist");
+		assertThatThrownBy(() -> RunCablecarSiouxFalls.main(new String[] {"--bogus", "--output", output.toString()}))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("Unknown argument --bogus")
+			.hasMessageContaining("--output");
 		assertThat(Files.exists(output)).isFalse();
 	}
 }

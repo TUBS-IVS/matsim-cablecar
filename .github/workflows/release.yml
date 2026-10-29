@@ -5,11 +5,6 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      dryRun:
-        description: 'Only package the runner jar, do not deploy'
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -29,14 +24,14 @@ jobs:
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
       - name: Set the version from the tag
-        if: ${{ github.ref_type == 'tag' }}
+        if: ${{ github.event_name == 'push' }}
         run: ./mvnw -B versions:set -DnewVersion=${GITHUB_REF_NAME#v} -DgenerateBackupPoms=false
-      - name: Package the runner jar (dry run)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dryRun }}
+      - name: Package the runner jar (manual run, no deploy)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         run: ./mvnw -B -Prunner -DskipTests package
       - name: Deploy to GitHub Packages
-        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dryRun && github.ref_type == 'tag') }}
-        run: ./mvnw -B -Prunner deploy -DskipTests
+        if: ${{ github.event_name == 'push' }}
+        run: ./mvnw -B -Prelease deploy -DskipTests
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
