@@ -27,6 +27,7 @@ import java.util.function.Function;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Message;
+import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
@@ -108,13 +109,15 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 			throw new IllegalStateException("cable car " + service.vehicleId() + " called at " + stop.getId()
 					+ " but the next stop of route " + service.route().routeId() + " is " + template.facilityId());
 		}
-		return new Visit(template);
+		return new Visit(template, stop.getLinkId());
 	}
 
 	/** One visit of the cabin at a stop and the port its stop service uses. */
 	private final class Visit implements StopServicePort {
 
 		private final Id<TransitStopFacility> facilityId;
+		/** The link of the stop facility, as core's handler passes it when a passenger leaves. */
+		private final Id<Link> linkId;
 		private final CablecarStationState station;
 		private final CablecarStopService stopService;
 		/** Every agent seen during the visit: a person in service can be missing from SBB's truncated candidate list. */
@@ -123,7 +126,8 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		private PassengerAccessEgress accessEgress;
 		private TransitVehicle vehicle;
 
-		Visit(StopTemplate template) {
+		Visit(StopTemplate template, Id<Link> linkId) {
+			this.linkId = linkId;
 			this.facilityId = template.facilityId();
 			this.station = stations.of(facilityId);
 			double t0 = service.departureTime();
@@ -163,7 +167,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		@Override
 		public boolean completeAlighting(PassengerRef p, double time) {
 			PTPassengerAgent agent = agent(p);
-			return accessEgress.handlePassengerLeaving(agent, vehicle, agent.getDestinationLinkId(), time);
+			return accessEgress.handlePassengerLeaving(agent, vehicle, linkId, time);
 		}
 
 		@Override

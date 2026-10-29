@@ -52,7 +52,7 @@ controler.run();
 
 `CablecarModule` checks the configuration again, binds the specification and the keyed service time draws, and
 replaces the transit stop handler factory: cable car vehicles get the cable car stop handler, every other vehicle the
-default handler. It installs neither SBB nor SwissRailRaptor. Loading the config group alone changes nothing.
+default handler (`ComplexTransitStopHandlerFactory`); a custom stop handler factory you set for other vehicles is replaced. It installs neither SBB nor SwissRailRaptor. Loading the config group alone changes nothing.
 
 The handler writes two event types into the normal events file:
 
@@ -139,6 +139,12 @@ Boarding and alighting durations come from the profiles of `cablecar.xml`. A tru
 
 Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin that closes first among those that can serve it. Virtual service times do not depend on the order in which the engine calls the cabins of one second. With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
 
+## Departure time and SwissRailRaptor
+
+The planned departure of a cabin at a stop that boards is its boarding close (a stop without boarding: its alighting close). SwissRailRaptor's planned boarding time is therefore a timetable bound, not a guarantee: a traveler who reaches the queue shortly before the close can take the next cabin when the boarding cannot finish in time, by up to one service time plus 1 s.
+
+`stillWaiting` in the `cablecarStopVisitClosed` event and the statistic `cabinsLeftWithFreeSeatsWhileWaiting` count people already in service with another cabin at parallel-boarding stops.
+
 ## Sharing rule
 
 While the queue is short, people often keep a cabin to their own party; as the queue grows they accept strangers. A `sharingRule` element defines this with three integers, and a route stop that boards may reference one rule through its `sharingRule` attribute:
@@ -170,7 +176,7 @@ seconds, and an unknown value is an empty cell. Each stop facility is one statio
 How the analysis measures a passenger:
 
 - The queue entry is the `AgentWaitingForPtEvent` at the facility.
-- The service start and end are the virtual times of the `SERVICE_STARTED` boarding event.
+- The service start and end are the virtual times of the `SERVICE_STARTED` boarding event. They can lie before or after the event that reports them.
 - The passenger counts as boarded at the `PersonEntersVehicleEvent`.
 - The departure is the cabin's `VehicleDepartsAtFacilityEvent` at that facility.
 - The wait is the service start minus the queue entry.
@@ -203,7 +209,7 @@ end of the iteration are censored. They are reported with their minimum wait so 
 | `nominalMu` | 60 × capacity / headway, persons per minute. |
 | `achievedPeakMu` | Largest number of boardings started in one minute. |
 | `seatUtilisation` | `meanOccupancyAtDeparture` / capacity. |
-| `cabinsLeftWithFreeSeatsWhileWaiting` | Visits closed with `stillWaiting > 0` and `occupancy < capacity`. |
+| `cabinsLeftWithFreeSeatsWhileWaiting` | Visits closed with `stillWaiting > 0` and `occupancy < capacity`. At parallel-boarding stops `stillWaiting` also counts people already in service with another cabin. |
 | `closedBySharingLimit` | Visits closed with reason `SHARING_LIMIT`. |
 | `meanOccupancyAtDeparture` | Mean `occupancy` of the visit-closed events, at stops that board. |
 | `queueAtPeakHourEnd` | People waiting at the end of the last peak-hour minute; empty without a queue. |
@@ -230,8 +236,9 @@ change of the queue. A facility that never boards has no rows.
 | `losA` … `losF` | Of these, counts per Flesser grade, over trips under 60 min. |
 
 The queue counts change at the queue entry (+1 waiting), at the virtual service start (−1 waiting, +1 in service) and
-at the virtual service end (−1 in service). They are integrated piecewise constant. A virtual time can lie up to one
-boarding window before the event that reports it, so the analysis buffers these change points briefly and integrates
+at the virtual service end (−1 in service). They are integrated piecewise constant. A virtual time can lie before or after the
+event that reports it (a boarding can start virtually after the reporting call when alighting finished early); the analysis assumes at most one
+boarding window before it, so the analysis buffers these change points briefly and integrates
 them in time order. The curve ends at the time of the last event.
 
 `cablecar_passengers.csv.gz` has one row per completed or censored boarding:

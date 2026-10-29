@@ -180,11 +180,11 @@ public final class CablecarSupplyBuilder {
 			Station station = spec.station(stop.stationId());
 			if (i > 0) {
 				RouteStop previous = stops.get(i - 1);
-				double previousClose = previous.boardingClose().orElse(0);
+				double previousClose = departureClose(previous);
 				double previousDeparture = routeStops.get(i - 1).getDepartureOffset().seconds();
 				arrival = previousDeparture + (previous.ropeCoupling().orElse(previousClose) - previousClose) + sectionTime[i];
 			}
-			double departure = arrival + (i == n - 1 ? stop.alightingClose() : stop.boardingClose().orElse(0));
+			double departure = arrival + departureClose(stop);
 			if (i == 0) {
 				firstClose = departure;
 			}
@@ -214,6 +214,11 @@ public final class CablecarSupplyBuilder {
 			transitRoute.addDeparture(d);
 		}
 		return transitRoute;
+	}
+
+	/** The time after the arrival at which the cabin may depart: the boarding close, or the alighting close without boarding. */
+	private static double departureClose(RouteStop stop) {
+		return stop.boardingClose().isPresent() ? stop.boardingClose().getAsDouble() : stop.alightingClose();
 	}
 
 	private static double departureTime(Route route, int k) {

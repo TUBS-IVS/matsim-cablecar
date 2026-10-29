@@ -150,6 +150,32 @@ class CablecarSupplyBuilderTest {
 		return new Line(lineId, "cab", List.of(section), List.of(new Route(routeId, first, last, headway, List.of(s0, s1))));
 	}
 
+	/** A to B to C; B only lets people alight (alighting close 12) and the cabin leaves it at that close. */
+	@Test
+	void dropOffOnlyStopDepartsAtTheAlightingClose() {
+		Station a = new Station("A", "A", 0, 0, OptionalDouble.empty());
+		Station b = new Station("B", "B", 100, 0, OptionalDouble.empty());
+		Station c = new Station("C", "C", 200, 0, OptionalDouble.empty());
+		RouteStop s0 = new RouteStop("A", 0, OptionalDouble.of(0), OptionalDouble.of(10), OptionalDouble.of(16),
+				Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		RouteStop s1 = new RouteStop("B", 12, OptionalDouble.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
+				Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		RouteStop s2 = new RouteStop("C", 5, OptionalDouble.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
+				Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		Line line = new Line("L1", "cab", List.of(new Section("AB", "A", "B", 60, OptionalDouble.empty(), Optional.empty()),
+				new Section("BC", "B", "C", 10, OptionalDouble.empty(), Optional.empty())),
+				List.of(new Route("ABC", 100, 100, 60, List.of(s0, s1, s2))));
+		Scenario s = emptyScenario();
+		CablecarSupplyBuilder.build(s, new CablecarSpecification(null, List.of(new CabinType("cab", 4)), List.of(), List.of(),
+				List.of(a, b, c), List.of(line)));
+		TransitRoute r = route(s, "cc_L1", "cc_ABC");
+		assertOffsets(r.getStops().get(0), 0, 10);
+		// arrival at B: departure 10 + (rope coupling 16 - boarding close 10) + 60
+		assertOffsets(r.getStops().get(1), 76, 88);
+		// arrival at C: departure at B + 10; the hop adds nothing because the rope coupling defaults to the close
+		assertOffsets(r.getStops().get(2), 98, 103);
+	}
+
 	private static Scenario emptyScenario() {
 		return ScenarioUtils.createScenario(ConfigUtils.createConfig());
 	}

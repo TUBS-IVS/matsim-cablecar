@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cablecar>
+	<geoAnchor lon="10.5268" lat="52.2689"/>
+	<cabinType id="cabin10" capacity="10"/>
+	<serviceTimeProfile id="board" type="triangular" min="1.0" mode="1.4" max="2.0"/>
+	<serviceTimeProfile id="alight" type="triangular" min="0.6" mode="0.9" max="1.2"/>
+	<station id="A" name="Valley" x="1050" y="2000"/>
+	<station id="B" name="Middle" x="2500" y="2500"/>
+	<station id="C" name="Hill" x="3900" y="3000"/>
+	<line id="L1" cabinType="cabin10">
+		<section id="AB" from="A" to="B" travelTimeSeconds="60"/>
+		<section id="BC" from="B" to="C" travelTimeSeconds="10"/>
+		<!-- B only lets people alight: the cabin leaves it at the alighting close, which is longer than the next section -->
+		<route id="AC" firstDeparture="07:00:12" lastDeparture="07:01:00" headwaySeconds="12">
+			<stop station="A" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"/>
+			<stop station="B" alightingClose="12" alightingProfile="alight"/>
+			<stop station="C" alightingClose="12" alightingProfile="alight"/>
+		</route>
+	</line>
+</cablecar>

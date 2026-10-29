@@ -68,7 +68,7 @@ import org.matsim.vehicles.Vehicle;
  * The row then waits for the end of its trip: the next start of an activity that is not a stage activity. Only then
  * does the wait enter the statistics of its queue-entry minute.
  *
- * <p>Virtual times can lie up to one boarding window before the event that reports them. The change points of the
+ * <p>Virtual times can lie before or after the event that reports them (a boarding can start virtually after the reporting call when alighting finished early); the analysis assumes they lie up to one boarding window before it. The change points of the
  * queue curve are therefore buffered per facility in time order and integrated only once they are older than the last
  * event time minus the longest boarding window and one second; {@link #finish} integrates the rest.
  */
