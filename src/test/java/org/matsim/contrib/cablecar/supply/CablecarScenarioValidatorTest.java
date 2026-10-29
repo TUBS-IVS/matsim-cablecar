@@ -40,7 +40,9 @@ import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.io.CablecarWriter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Empirical;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
@@ -295,6 +297,8 @@ class CablecarScenarioValidatorTest {
 		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
 			assertThat(p.code()).isEqualTo(Code.START_TIME);
 			assertThat(p.location()).isEqualTo("config qsim");
+			// both routes arrive at their first stop at 21576 s, so both are named
+			assertThat(p.message()).contains("route AC, stop A").contains("route CA, stop C");
 		});
 	}
 
@@ -324,6 +328,56 @@ class CablecarScenarioValidatorTest {
 		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 1, 1.5, 2, Optional.of(new Truncation(1.2, 1.8)))),
 				spec.sharingRules(), spec.lines());
 		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+	}
+
+	@Test
+	void empiricalTruncationOutsideItsPointsIsAProblem() throws Exception {
+		init();
+		// the points span 1..3, so a truncation from 4 to 5 has no probability
+		List<CdfPoint> points = List.of(new CdfPoint(1, 0), new CdfPoint(2, 0.5), new CdfPoint(3, 1));
+		spec = with(spec, replaceProfile(spec, "board", new Empirical("board", points, Optional.of(new Truncation(4, 5)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.TRUNCATION);
+			assertThat(p.location()).isEqualTo("profile board");
+		});
+	}
+
+	@Test
+	void truncationFarInTheTailIsAProblem() throws Exception {
+		init();
+		// Gamma(2, 0.1) at 10 and 11 is at x / scale = 100 and 110, where F rounds to 1.0 for both, so the mass is exactly 0
+		spec = with(spec, replaceProfile(spec, "board", new Gamma("board", 2.0, 0.1, Optional.of(new Truncation(10, 11)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.TRUNCATION);
+			assertThat(p.location()).isEqualTo("profile board");
+		});
+	}
+
+	@Test
+	void invalidTriangularParametersAreProblemsNotExceptions() throws Exception {
+		init();
+		// min 2 > mode 1
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 2, 1, 3, Optional.empty())), spec.sharingRules(),
+				spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.PROFILE_PARAMETERS);
+			assertThat(p.location()).isEqualTo("profile board");
+			assertThat(p.message()).contains("mode");
+		});
+	}
+
+	@Test
+	void gammaShapeOfZeroIsAProblemNotAnException() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Gamma("board", 0.0, 1.0, Optional.of(new Truncation(0.5, 5)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.PROFILE_PARAMETERS);
+			assertThat(p.location()).isEqualTo("profile board");
+			assertThat(p.message()).contains("shape");
+		});
 	}
 
 	@Test
@@ -436,11 +490,9 @@ class CablecarScenarioValidatorTest {
 	void firstDepartureBeforeBoardingCloseFails() throws Exception {
 		init();
 		spec = mapRoute(spec, "AC", r -> new Route(r.id(), 5, 3605, r.headwaySeconds(), r.stops()));
-		// the cabin would arrive at -19 s, so the config's start time of 0 s is too late as well (START_TIME)
-		List<ValidationProblem> problems = problemsOfAddCablecars();
-		assertThat(problems).extracting(ValidationProblem::code).containsExactlyInAnyOrder(Code.WINDOW_ORDER, Code.START_TIME);
-		assertThat(problems).extracting(ValidationProblem::code, ValidationProblem::location)
-				.contains(tuple(Code.WINDOW_ORDER, "route AC, stop A"));
+		// the cabin arrives at -19 s, which is not before a start time of -100 s
+		config.qsim().setStartTime(-100);
+		assertOnly(Code.WINDOW_ORDER, "route AC, stop A");
 	}
 
 	@Test

@@ -31,12 +31,15 @@ import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.LogNormal;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
@@ -73,8 +76,7 @@ public final class CablecarScenarioValidator {
 		if (startTime.isUndefined()) {
 			return;
 		}
-		double earliest = Double.POSITIVE_INFINITY;
-		String earliestWhere = null;
+		List<String> early = new ArrayList<>();
 		for (Line line : spec.lines()) {
 			for (Route route : line.routes()) {
 				if (route.stops().isEmpty() || route.firstDeparture() > route.lastDeparture()) {
@@ -82,15 +84,15 @@ public final class CablecarScenarioValidator {
 				}
 				RouteStop first = route.stops().get(0);
 				double arrival = route.firstDeparture() - CablecarSupplyBuilder.departureClose(first);
-				if (arrival < earliest) {
-					earliest = arrival;
-					earliestWhere = "route " + route.id() + ", stop " + first.stationId();
+				if (arrival < startTime.seconds()) {
+					early.add("route " + route.id() + ", stop " + first.stationId() + " at " + arrival + " s");
 				}
 			}
 		}
-		if (earliestWhere != null && startTime.seconds() > earliest) {
+		if (!early.isEmpty()) {
 			problems.add(new ValidationProblem(Code.START_TIME, "config qsim", "qsim.startTime " + startTime.seconds()
-					+ " is after the earliest cabin arrival at its first stop, " + earliest + " s (" + earliestWhere + ")"));
+					+ " is after the cabin arrival at the first stop of " + (early.size() == 1 ? "a route" : early.size() + " routes")
+					+ ": " + String.join("; ", early)));
 		}
 	}
 
@@ -245,6 +247,11 @@ public final class CablecarScenarioValidator {
 			problems.add(new ValidationProblem(Code.NON_POSITIVE_DURATION, where,
 					"service times must be positive, but the smallest possible value is " + profile.supportMin()));
 		}
+		Optional<String> parameters = parameterProblem(profile);
+		if (parameters.isPresent()) {
+			problems.add(new ValidationProblem(Code.PROFILE_PARAMETERS, where, parameters.get()));
+			return; // the distribution cannot be built, so there is no truncation to check
+		}
 		// a constant has no distribution to truncate; the others need probability between the bounds (design section 5.2)
 		if (!(profile instanceof Constant)) {
 			double mass = DistributionServiceTimeModel.of(profile).massWithinSupport();
@@ -253,6 +260,42 @@ public final class CablecarScenarioValidator {
 						+ profile.supportMax() + "] has no probability under the distribution: F(max) - F(min) = " + mass));
 			}
 		}
+	}
+
+	/** The first parameter of the profile that the distribution cannot take, or empty if they are all valid. */
+	private static Optional<String> parameterProblem(ProfileSpec profile) {
+		if (profile instanceof Triangular t) {
+			if (!(isFinite(t.min()) && isFinite(t.mode()) && isFinite(t.max()))) {
+				return Optional.of("triangular min, mode and max must be finite, but are " + t.min() + ", " + t.mode() + " and " + t.max());
+			}
+			if (!(t.min() < t.max() && t.min() <= t.mode() && t.mode() <= t.max())) {
+				return Optional.of("triangular parameters must satisfy min < max and min <= mode <= max, but are min " + t.min()
+						+ ", mode " + t.mode() + " and max " + t.max());
+			}
+		} else if (profile instanceof Gamma g) {
+			if (!isPositiveFinite(g.shape())) {
+				return Optional.of("gamma shape must be positive and finite, but is " + g.shape());
+			}
+			if (!isPositiveFinite(g.scale())) {
+				return Optional.of("gamma scale must be positive and finite, but is " + g.scale());
+			}
+		} else if (profile instanceof LogNormal l) {
+			if (!isFinite(l.mu())) {
+				return Optional.of("lognormal mu must be finite, but is " + l.mu());
+			}
+			if (!isPositiveFinite(l.sigma())) {
+				return Optional.of("lognormal sigma must be positive and finite, but is " + l.sigma());
+			}
+		}
+		return Optional.empty();
+	}
+
+	private static boolean isFinite(double value) {
+		return Double.isFinite(value);
+	}
+
+	private static boolean isPositiveFinite(double value) {
+		return value > 0 && Double.isFinite(value);
 	}
 
 	private static void checkSharingRule(SharingRule rule, List<ValidationProblem> problems) {
