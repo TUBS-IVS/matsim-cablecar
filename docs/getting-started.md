@@ -124,9 +124,11 @@ Everything goes to the directory given by `--output`, the controller output dire
 | File | Location | Written |
 |---|---|---|
 | `cablecar_geometry.geojson` | Output directory | Once at startup, if `cablecar.writeGeometry` is on (the default). |
-| `N.cablecar_stations.csv`, `N.cablecar_queue_per_minute.csv`, `N.cablecar_passengers.csv.gz`, `N.cablecar_trajectories.json` | `ITERS/it.N/` | In the first and the last iteration and every `cablecar.writeAnalysisInterval`-th iteration. Not at all if the interval is 0. |
+| `cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv` and the charts `cablecar_stats_*_<line>.png` | Output directory | The files in every iteration. The charts in the last iteration and every `controller.createGraphsInterval`-th iteration, once the run has two iterations. See [Analysis](analysis.md#over-the-iterations). |
+| `N.cablecar_stations.csv`, `N.cablecar_queue_per_minute.csv`, `N.cablecar_passengers.csv.gz`, `N.cablecar_trajectories.json` | `ITERS/it.N/` | In the first iteration, in the last one as the controller reports it (also after an early end by a termination criterion) and every `cablecar.writeAnalysisInterval`-th iteration. Not at all if the interval is 0. |
+| `N.cablecar_boardings.csv`, `N.cablecar_waits.csv`, `N.cablecar_section_loads.csv`, `N.cablecar_transfers.csv`, `N.cablecar_od.csv`, `N.cablecar_operation.csv` and the charts `N.cablecar_*_<line>.png` | `ITERS/it.N/` | The files in the same iterations as the files above. The charts in those iterations that `controller.createGraphsInterval` also selects. See [Analysis](analysis.md#one-day-in-detail). |
 | `N.events.xml.zst` and `output_events.xml.zst` | `ITERS/it.N/` and the output directory | As `controller.writeEventsInterval` says. The analysis files do not depend on it. |
 
 The grid runner also copies `grid-cablecar.xml` into the output directory and points the config to the copy.
 
-The columns of the three analysis files are in [Analysis](analysis.md). The geometry file and the trajectories are in [Visualization](visualization.md). The `cablecar.xml` format is in [Configuration](configuration.md).
+The columns of the analysis files and the charts are in [Analysis](analysis.md). The geometry file and the trajectories are in [Visualization](visualization.md). The `cablecar.xml` format is in [Configuration](configuration.md).

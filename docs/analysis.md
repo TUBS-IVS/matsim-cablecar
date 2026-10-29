@@ -2,11 +2,17 @@
 
 [← Documentation index](README.md)
 
-An events analysis measures the queue of every station and direction during the run and writes three files per analysed iteration. This page lists every column, explains how a passenger is measured and which Flesser level-of-service (LOS) classes apply, and shows how to read the charts of the Sioux Falls example.
+An events analysis measures the queue of every station and direction during the run and writes files and charts for the cable car. This page lists every column and chart, explains how a passenger and the KPIs are measured and which Flesser level-of-service (LOS) classes apply, and shows how to read the charts of the Sioux Falls example.
 
 ## Files
 
-`CablecarModule` also installs an events analysis. It reads the live event stream of every iteration and only observes, so it never changes boarding. In the first and the last iteration and every `writeAnalysisInterval`-th iteration, it writes three analysis files and the cabin trajectories into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. The files do not depend on `controller.writeEventsInterval`. The CSV files use `;` as separator. Times and waits are in seconds, and an unknown value is an empty cell. Each stop facility is one station and direction.
+`CablecarModule` also installs an events analysis. It reads the live event stream of every iteration and only observes, so it never changes boarding. It writes three groups of output:
+
+- **Per-iteration files** (the three v1 files, the cabin trajectories and the six day files of [One day in detail](#one-day-in-detail)) go into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. They are written in the first iteration, in the last iteration and in every `writeAnalysisInterval`-th iteration. The last iteration is the one the controller reports as last, so an early end by a termination criterion counts. `writeAnalysisInterval` 0 switches them off.
+- **Over-iteration files** (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`, see [Over the iterations](#over-the-iterations)) go into the output directory. They are written in every iteration, whatever `writeAnalysisInterval` is, and rewritten from the history of the run.
+- **Charts** follow `controller.createGraphsInterval`: they are drawn in the last iteration and in every n-th iteration, and 0 switches them off. The per-iteration charts are also drawn only in iterations that write per-iteration files.
+
+The files do not depend on `controller.writeEventsInterval`. The CSV files use `global.defaultDelimiter` as separator, `;` by default. Times and waits are in seconds, and an unknown value is an empty cell. Each stop facility is one station and direction. A `controller.runId` prefixes every file name, as in every MATSim output.
 
 The trajectories are described in [Visualization](visualization.md#cabin-trajectories).
 
@@ -89,6 +95,194 @@ One row per completed or censored boarding:
 | `tripDuration` | Duration of the trip; empty if the trip was still open at the end. |
 | `los` | Flesser grade of the wait; only for boarded passengers of trips under 60 min. |
 | `state` | `BOARDED`, `WAITING_AT_END` or `IN_SERVICE_AT_END`. |
+
+## Over the iterations
+
+Three files in the output directory hold one record per iteration, so you can follow the cable car over the run. They are rewritten in every iteration from a history kept in memory, as core's `modestats.csv` is. The history starts at the first iteration of this run. Each file has a `line` column, and the charts are drawn per line with the line id as suffix.
+
+### Definitions
+
+- **Ride.** One person entering a cabin at a facility. The rides of a line equal the sum of `boardings` of its facilities in `cablecar_stations.csv`. A ride ends with the person leaving the vehicle. The alighting facility is the one at which the cabin last arrived. A ride still on board at the end of the iteration has no alighting facility: its station is `unknown` and it has no passenger-km.
+- **Trip.** As in [How a passenger is measured](#how-a-passenger-is-measured): from the end of an activity that is not a stage activity to the start of the next one. The trip index is the person's count of such activity ends in the iteration.
+- **Access and egress category of a ride.** The transit line of the nearest transit ride before (access) or after (egress) the ride within the same trip. Without one, it is the mode of the leg directly before or after, for example `walk`. A bus line that runs in both directions as two lines in the schedule, such as `Line3` and `Line3_r`, appears as two categories. The category is `unknown` if the trip is still open at the end (egress), if no leg lies before the ride (access), or if no leg lies after it (egress). The ride of a person who left the cabin but whose trip had not ended is therefore an `unknown` egress.
+- **Transfer share.** The share of rides whose access or egress category is a transit line, whichever line it is. A transfer share per station counts the rides boarding there with a transit line as access, plus the rides alighting there with a transit line as egress, divided by the boardings plus the alightings of that station and direction.
+- **Pt trip.** A trip with at least one transit ride.
+- **Pt trip share.** The cable car trips of the line (trips with at least one ride on the line) divided by all pt trips of the iteration.
+- **Mode of a trip.** What the person actually travelled, checked in this order: `cablecar` if the trip has a ride on any cable car line; `pt` if it has transit rides but none on a cable car; `walk` if all its legs are walk legs, whatever their routing mode; otherwise the routing mode of its first leg, or its leg mode if the routing mode is missing.
+- **Mode before.** For each cable car trip of iteration i, the mode of the trip with the same person and trip index in the first iteration of the run (`controller.firstIteration`). It is `unknown` if that trip did not exist there, for example because the person's activity chain changed. In the first iteration every cable car trip has the mode before `cablecar`.
+- **Passenger-km.** The length of the cable car links between the boarding and the alighting stop. The link length of a section is its `distanceMeters`, or the straight line between its stations if that is missing.
+- **Cabin run.** One cabin, that is one departure.
+- **Cabin-km.** The sum of the lengths of the sections that the cabins traversed.
+- **Cabin-hours.** The sum over the cabin runs of the last arrival minus the first departure.
+- **Seat-km.** Cabin-km times the capacity of the cabin type.
+- **Load factor.** Passenger-km divided by seat-km.
+- **Section load.** The passengers on a section in a clock hour: the sum of `occupancy` of the visit-closed events at the start facility of the section in that hour.
+- **Nominal capacity of a route.** 3600 / headway × cabin capacity, persons per hour and direction.
+- **Section load ratio.** The section load divided by the nominal capacity of the route. It does not use the seats offered, because an hour at the end of service can hold a single cabin, and a ratio against its seats would reach 1 and fake a peak.
+- **Peak section load.** The highest section load ratio of the line over its sections, both directions and all hours. Ties go to the earliest hour.
+
+### `cablecar_stats.csv`
+
+One row per iteration and line:
+
+| Column | Meaning |
+|---|---|
+| `iteration`, `line` | Iteration and cable car line. |
+| `rides` | Rides of the day. |
+| `passengerKm` | Passenger-km of all rides. |
+| `transferShare` | Share (0–1) of rides with another transit line directly before or after. |
+| `ptTripShare` | Cable car trips of the line divided by all pt trips. |
+| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of all facilities of the line pooled, in seconds. Percentiles use the nearest rank. |
+| `losA` … `losF` | Pooled LOS shares (0–1), over trips under 60 min. |
+| `waitsAtLeast20Min` | Waits of 20 min or more. |
+| `maxQueue` | Highest `maxWaiting` of the line's facilities. |
+| `worstAreaLos` | Worst `areaLos` of the line's facilities; empty if no facility has a waiting area. |
+| `cabinRuns`, `cabinKm`, `cabinHours`, `seatKm` | Operation of the day. |
+| `loadFactor` | Passenger-km divided by seat-km. |
+| `peakSectionLoad`, `peakRoute`, `peakSection`, `peakHour` | The peak section load ratio, its route (the direction), its section id and the start of its hour (`HH:MM:SS`). |
+| `cabinsLeftWithFreeSeatsWhileWaiting` | Sum over the line's facilities, as in `cablecar_stations.csv`. |
+| `censored` | People still waiting or in service at the end. |
+
+### `cablecar_station_stats.csv`
+
+One row per iteration and stop facility. It has no chart.
+
+| Column | Meaning |
+|---|---|
+| `iteration`, `line`, `route`, `station`, `stopFacility` | Iteration and facility. |
+| `boardings`, `alightings` | Boardings and alightings at the facility. |
+| `transferShare` | Transfer share of the facility, see the definitions. |
+| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of the boarded passengers, in seconds. |
+| `losA` … `losF` | LOS shares (0–1). |
+| `maxQueue` | `maxWaiting` of the facility. |
+| `areaLos` | Flesser grade of the waiting area per person; empty without a waiting area. |
+| `censored` | People still waiting or in service at the end. |
+
+### `cablecar_mode_shift.csv`
+
+One row per iteration, line and mode before. A mode that the line did not have in an iteration but had in another one gets 0 trips.
+
+| Column | Meaning |
+|---|---|
+| `iteration`, `line` | Iteration and cable car line. |
+| `modeBefore` | Mode of the same trip in the first iteration, or `unknown`. |
+| `cablecarTrips` | Cable car trips of the line in this iteration with that mode before. |
+
+The mode before compares an iteration with the first iteration of the run. The mode before therefore also counts the relaxation of the run itself: people who change their plans between the first and the later iteration show up as a mode shift, whether or not the cable car caused it. The shift reads as the effect of the cable car only if the run starts from the output plans of a run without the cable car.
+
+### Charts over the iterations
+
+The charts are in the output directory, 800 × 600 px, one per line. `<line>` is the line id. They are drawn only if the history has at least two iterations.
+
+| File | Content |
+|---|---|
+| `cablecar_stats_rides_<line>.png` | `rides` per iteration. |
+| `cablecar_stats_waits_<line>.png` | `waitMean`, `waitP95` and `waitMax` in minutes, with dashed markers at the LOS limits 5, 10, 15, 20 and 30 min. The axis scales to the data, so a marker above the data stays outside the plot. |
+| `cablecar_stats_los_<line>.png` | Stacked bars of `losA` … `losF` per iteration, in %. |
+| `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at 0.30 m² per person, the LOS D/E limit; the axis includes it. There is no marker if no stop of the line has a waiting area. |
+| `cablecar_stats_transfers_<line>.png` | `transferShare` and `ptTripShare` in %. |
+| `cablecar_stats_mode_shift_<line>.png` | Stacked bars per iteration: the cable car trips of the line by mode before. The subtitle says to read it as the effect of the cable car only if the run starts from the output plans of a run without it. |
+| `cablecar_stats_load_<line>.png` | `loadFactor` and `peakSectionLoad` in %, on one axis. |
+
+## One day in detail
+
+Six files and six charts describe the day of one iteration. They are in `ITERS/it.N/` with the prefix `N.`, for example `ITERS/it.0/0.cablecar_boardings.csv`, in the iterations of `writeAnalysisInterval`. The charts also need `controller.createGraphsInterval`.
+
+Time columns are `HH:MM:SS` and give the start of the bin. Boardings and waits use bins of 15 min, section loads use bins of 1 h. For each line, the rows run without gaps over the line's range of bins; a bin without events has zero counts and empty waits. The range differs by file:
+
+- `cablecar_boardings.csv`: from the first to the last bin with a boarding or alighting of the line, for every facility of the line.
+- `cablecar_waits.csv`: from the first to the last bin with a queue entry of the line, for every facility with at least one queue entry.
+- `cablecar_section_loads.csv`: from the first to the last hour with a visit of the line, for every section and direction with visits.
+
+### `cablecar_boardings.csv`
+
+One row per facility and 15-min bin.
+
+| Column | Meaning |
+|---|---|
+| `line`, `route`, `station`, `stopFacility` | Facility. |
+| `time` | Start of the bin. |
+| `boardings`, `alightings` | Boardings and alightings in the bin. |
+
+### `cablecar_waits.csv`
+
+One row per boarding facility and 15-min bin of the queue entry. The waits are those of the people who entered the queue in the bin and boarded.
+
+| Column | Meaning |
+|---|---|
+| `line`, `route`, `station`, `stopFacility` | Facility. |
+| `time` | Start of the bin. |
+| `queueEntries`, `boarded` | People who entered the queue in the bin, and of these those who boarded. |
+| `waitMean`, `waitP95`, `waitMax` | Waits in seconds. |
+| `waitsAtLeast20Min` | Waits of 20 min or more. |
+
+### `cablecar_section_loads.csv`
+
+One row per section, direction and clock hour.
+
+| Column | Meaning |
+|---|---|
+| `line`, `route`, `section`, `fromStation`, `toStation` | Section and direction. |
+| `time` | Start of the hour. |
+| `passengers` | Section load of the hour. |
+| `cabinRuns` | Cabin visits at the section's start facility in the hour. |
+| `seats` | Seats offered in the hour: the visits at the start facility times the cabin capacity. |
+| `capacity` | Nominal capacity of the route, persons per hour. |
+| `loadRatio` | `passengers` / `capacity`; empty if `capacity` is 0. |
+
+### `cablecar_transfers.csv`
+
+One row per facility, side and category with at least one ride.
+
+| Column | Meaning |
+|---|---|
+| `line`, `route`, `station`, `stopFacility` | Facility. |
+| `side` | `access` for rides boarding there, `egress` for rides alighting there. |
+| `category` | Transit line or leg mode, or `unknown`. |
+| `rides` | Rides. |
+
+### `cablecar_od.csv`
+
+One row per route, boarding station and alighting station with rides. It has no chart. Rides that are still on board at the end have the `toStation` `unknown` and no passenger-km.
+
+| Column | Meaning |
+|---|---|
+| `line`, `route`, `fromStation`, `toStation` | Route and stations. |
+| `rides`, `passengerKm` | Rides and their passenger-km. |
+
+### `cablecar_operation.csv`
+
+One row per facility. It has no chart.
+
+| Column | Meaning |
+|---|---|
+| `line`, `route`, `station`, `stopFacility` | Facility. |
+| `visits` | Cabin visits of the facility. |
+| `full`, `headDidNotFit`, `sharingLimit`, `queueEmpty`, `terminus` | Visits per close reason. |
+| `leftWithFreeSeatsWhileWaiting` | Visits that closed with people waiting and free seats. |
+| `meanOccupancyAtDeparture` | Mean occupancy of the visit-closed events. |
+
+### The `unknown` categories
+
+`unknown` is a value, never a dropped row:
+
+- A ride still on board at the end has the alighting station `unknown` in `cablecar_od.csv`, and no passenger-km.
+- A ride that alighted but whose trip had not ended has the egress category `unknown`.
+- A ride with no leg before it has the access category `unknown`, and one with no leg after it has the egress category `unknown`.
+- The mode before is `unknown` if the trip did not exist in the first iteration.
+
+### Charts of one day
+
+The charts are in the same directory, 1024 × 768 px, one per line, with the title ending in `, it.N`. The time of day is the x axis, in hours.
+
+| File | Content |
+|---|---|
+| `cablecar_boardings_<line>.png` | Boardings per 15 min, one series per boarding facility. |
+| `cablecar_queue_<line>.png` | People waiting per minute (`maxWaiting` of `cablecar_queue_per_minute.csv`), one series per boarding facility. The marker of the waiting area is the one of `cablecar_stats_queue_<line>.png`, and the axis includes it. |
+| `cablecar_waits_<line>.png` | Mean wait per 15-min bin of the queue entry, one series per boarding facility, with the LOS markers. |
+| `cablecar_section_loads_<line>.png` | Passengers per hour, one series per section and direction, with a dashed marker per distinct nominal capacity of the line's routes. |
+| `cablecar_transfers_<line>.png` | Horizontal stacked bars in %: for each station one bar for access (boarding) and one for egress (alighting), by category. At most eight categories; the rest are folded into `other`. |
+| `cablecar_los_<line>.png` | Horizontal stacked bars in %: LOS A to F per boarding facility, one bar for the day and one for the peak hour. The grade of the waiting area is part of the bar label. |
 
 ## Comparison with Flesser, Shalaby & Friedrich (2024)
 
