@@ -46,7 +46,10 @@ class EndToleranceTest {
 
 		assertThat(engine.alighted()).isEqualTo(visits * capacity);
 		for (int k = 0; k < visits; k++) {
-			assertThat(engine.boardedBy(String.format("v%05d", k))).as("visit %d", k).hasSize(capacity);
+			String id = String.format("v%05d", k);
+			assertThat(engine.boardedBy(id)).as("visit %d", k).hasSize(capacity);
+			// the tolerated end completes in the call of the close second, so the cabin departs on time
+			assertThat(engine.closeSecond(id)).as("close of visit %d", k).isEqualTo(21600 + 12 * k + 18);
 		}
 	}
 
@@ -58,5 +61,18 @@ class EndToleranceTest {
 		assertThatThrownBy(() -> engine.run(100, 130, FakeStopEngine.CallOrder.BY_VEHICLE_ID))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("after the alighting close");
+	}
+
+	@Test
+	void aBoardingEndBeyondTheToleranceDoesNotStartInThatCabin() {
+		// the head would start at 109 and end at 118 + 1e-6, after the boarding close of 118
+		FakeStopEngine engine = FakeStopEngine.at("M", 10, constant(9 + 1e-6))
+				.cabin("v1", new VisitWindows(100, 100, 109, 118, true), 0, 0)
+				.waiting(1, 100);
+		engine.run(100, 130, FakeStopEngine.CallOrder.BY_VEHICLE_ID);
+
+		assertThat(engine.boardedBy("v1")).isEmpty();
+		assertThat(engine.boardingRecords()).isEmpty();
+		assertThat(engine.stillWaiting()).isEqualTo(1);
 	}
 }

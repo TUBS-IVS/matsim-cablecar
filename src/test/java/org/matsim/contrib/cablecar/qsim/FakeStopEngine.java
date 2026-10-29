@@ -138,6 +138,7 @@ final class FakeStopEngine {
 	private final Map<String, Double> boardingCallbackTimes = new HashMap<>();
 	private final List<String> durationAssigned = new ArrayList<>();
 	private final Map<String, VisitSummary> summaries = new HashMap<>();
+	private final Map<String, Integer> closeSeconds = new HashMap<>();
 	private SharingRule rule;
 	private int nextWaiting = 1;
 	private int alighted;
@@ -204,6 +205,7 @@ final class FakeStopEngine {
 				List<PassengerRef> candidates = List.copyOf(waiting.subList(0, Math.min(free, waiting.size())));
 				if (c.service.handle(t, leaving, candidates) == 0.0) {
 					c.departed = true;
+					closeSeconds.put(c.id, t);
 				}
 			}
 		}
@@ -259,6 +261,15 @@ final class FakeStopEngine {
 			throw new IllegalArgumentException("visit of " + vehicleId + " has not closed");
 		}
 		return s;
+	}
+
+	/** The second of the call in which the visit of the cabin closed. */
+	int closeSecond(String vehicleId) {
+		Integer t = closeSeconds.get(vehicleId);
+		if (t == null) {
+			throw new IllegalArgumentException("visit of " + vehicleId + " has not closed");
+		}
+		return t;
 	}
 
 	int stillWaiting() {

@@ -125,7 +125,7 @@ public final class CablecarStopService implements BoardingCabin {
 
 		Deferred deferred = null;
 		while (true) {
-			if (inService != null && inService.end() <= now) {
+			if (inService != null && inService.end() <= now + END_TOLERANCE) {
 				complete(now);
 			}
 			if (inService != null) {

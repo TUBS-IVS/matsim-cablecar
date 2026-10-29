@@ -272,6 +272,11 @@ class CablecarScenarioValidatorTest {
 				.doesNotContain(Code.ALIGHTING_BUDGET, Code.BOARDING_BUDGET);
 		assertThat(CablecarScenarioValidator.warnings(spec)).extracting(ValidationProblem::code)
 				.doesNotContain(Code.BOARDING_BUDGET, Code.BOARDING_SUPPORT);
+
+		// a window short of the need by 1e-6 s is beyond the tolerance and still fails
+		spec = mapStop(spec, "AC", "B", s -> withWindow(s, 1.7 - 1e-6, 1.7 - 1e-6, 3.4, 4));
+		assertThat(CablecarScenarioValidator.validate(config, spec)).extracting(ValidationProblem::code)
+				.contains(Code.ALIGHTING_BUDGET);
 	}
 
 	@Test
