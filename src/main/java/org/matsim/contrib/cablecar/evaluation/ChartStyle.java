@@ -1,0 +1,122 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.evaluation;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.util.Locale;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.jfree.chart.JFreeChart;
+import org.jfree.chart.axis.NumberAxis;
+import org.jfree.chart.plot.CategoryPlot;
+import org.jfree.chart.plot.Plot;
+import org.jfree.chart.plot.ValueMarker;
+import org.jfree.chart.plot.XYPlot;
+import org.jfree.chart.renderer.category.CategoryItemRenderer;
+import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
+import org.jfree.chart.ui.RectangleAnchor;
+import org.jfree.chart.ui.TextAnchor;
+import org.matsim.core.utils.charts.ChartUtil;
+
+/** The look shared by all cable car charts: English axis numbers, dashed markers, the LOS colors and the PNG output. */
+final class ChartStyle {
+
+	private static final Logger LOG = LogManager.getLogger(ChartStyle.class);
+
+	/** Colors of the levels of service A to F: green, light green, yellow, orange, red and dark red. */
+	private static final Color[] LOS = { new Color(0, 128, 0), new Color(140, 200, 60), new Color(240, 210, 0),
+			new Color(250, 150, 30), new Color(220, 40, 30), new Color(130, 0, 20) };
+
+	private ChartStyle() {
+	}
+
+	/** English tick units, so that 1000 reads "1,000", on every number axis of the chart. */
+	static void english(JFreeChart chart) {
+		Plot plot = chart.getPlot();
+		if (plot instanceof XYPlot xy) {
+			for (int i = 0; i < xy.getDomainAxisCount(); i++) {
+				englishAxis(xy.getDomainAxis(i));
+			}
+			for (int i = 0; i < xy.getRangeAxisCount(); i++) {
+				englishAxis(xy.getRangeAxis(i));
+			}
+		} else if (plot instanceof CategoryPlot category) {
+			for (int i = 0; i < category.getRangeAxisCount(); i++) {
+				englishAxis(category.getRangeAxis(i));
+			}
+		}
+	}
+
+	private static void englishAxis(org.jfree.chart.axis.ValueAxis axis) {
+		if (axis instanceof NumberAxis number) {
+			number.setStandardTickUnits(NumberAxis.createStandardTickUnits(Locale.ENGLISH));
+			// single-valued data would otherwise get a hair-width range and ticks such as "-0 -0 0 0"
+			number.setAutoRangeMinimumSize(1.0);
+		}
+	}
+
+	/** Draws a marker at every point of the XY chart, so that a series of a single point is visible. */
+	static void showShapes(JFreeChart chart) {
+		if (chart.getPlot() instanceof XYPlot xy && xy.getRenderer() instanceof XYLineAndShapeRenderer renderer) {
+			renderer.setDefaultShapesVisible(true);
+		}
+	}
+
+	/** A dashed dark gray horizontal line at {@code y} with its label at the top right. */
+	static void marker(XYPlot plot, double y, String label) {
+		ValueMarker marker = new ValueMarker(y);
+		marker.setPaint(Color.DARK_GRAY);
+		marker.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] { 6f, 4f }, 0f));
+		marker.setLabel(label);
+		marker.setLabelAnchor(RectangleAnchor.TOP_RIGHT);
+		marker.setLabelTextAnchor(TextAnchor.BOTTOM_RIGHT);
+		plot.addRangeMarker(marker);
+	}
+
+	/** Series 0 to 5 get the colors of the levels of service A to F. */
+	static void losColors(CategoryPlot plot) {
+		CategoryItemRenderer renderer = plot.getRenderer();
+		for (int grade = 0; grade < LOS.length; grade++) {
+			renderer.setSeriesPaint(grade, LOS[grade]);
+		}
+	}
+
+	/** Applies the English axes, adds the MATSim logo and writes the PNG. A chart that cannot be drawn only logs a warning. */
+	static void save(ChartUtil chart, String file, int width, int height) {
+		save(chart, file, width, height, false);
+	}
+
+	/** As {@link #save(ChartUtil, String, int, int)}; with {@code integerDomain} the domain axis of an XY chart shows whole numbers only. */
+	static void save(ChartUtil chart, String file, int width, int height, boolean integerDomain) {
+		try {
+			english(chart.getChart());
+			if (integerDomain && chart.getChart().getPlot() instanceof XYPlot xy
+					&& xy.getDomainAxis() instanceof NumberAxis axis) {
+				axis.setStandardTickUnits(NumberAxis.createIntegerTickUnits(Locale.ENGLISH));
+			}
+			chart.addMatsimLogo();
+			chart.saveAsPng(file, width, height);
+		} catch (RuntimeException | LinkageError | InternalError e) {
+			LOG.warn("Could not draw the chart {}", file, e);
+		}
+	}
+}

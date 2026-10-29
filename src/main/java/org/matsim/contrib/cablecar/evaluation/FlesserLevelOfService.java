@@ -62,6 +62,11 @@ public final class FlesserLevelOfService {
 		return REQUIRED_AREA_PER_PERSON * maxWaiting;
 	}
 
+	/** Number of persons that fit on an area at 0.30 m² per person, the border between the area classes D and E (§7.3). */
+	public static int personsAtAreaLimit(double squareMeters) {
+		return (int) Math.floor(squareMeters / REQUIRED_AREA_PER_PERSON + 1e-9);
+	}
+
 	/** Grade of the area per waiting person; a value exactly on a bound belongs to the better class (§7.3). */
 	public static Grade areaPerPerson(double squareMetersPerPerson) {
 		if (squareMetersPerPerson >= 1.20) {

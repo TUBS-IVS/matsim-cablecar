@@ -123,7 +123,7 @@ public final class CablecarEvaluator {
 	 * Nearest rank: the element at index ceil(percent · n / 100) − 1 of the sorted values, computed in integers.
 	 * {@code NaN} if there are none.
 	 */
-	private static double percentile(List<Double> sorted, int percent) {
+	static double percentile(List<Double> sorted, int percent) {
 		if (sorted.isEmpty()) {
 			return Double.NaN;
 		}
@@ -131,7 +131,7 @@ public final class CablecarEvaluator {
 		return sorted.get(Math.max(0, rank - 1));
 	}
 
-	private static double mean(List<Double> values) {
+	static double mean(List<Double> values) {
 		return values.stream().mapToDouble(Double::doubleValue).average().orElse(Double.NaN);
 	}
 

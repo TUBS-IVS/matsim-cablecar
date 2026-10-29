@@ -24,17 +24,15 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRowSink;
 import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
-import org.matsim.core.utils.io.IOUtils;
 
 /**
- * Writes the analysis files (§7.5): {@code ;}-separated, times in seconds, unknown values as empty cells. The columns
- * are documented in the README. A {@code .gz} file name compresses the file.
+ * Writes the analysis files (§7.5): cells separated by {@code global.defaultDelimiter}, times in seconds, unknown
+ * values as empty cells. The columns are documented in the README. A {@code .gz} file name compresses the file.
  */
 public final class CablecarReportWriter {
 
@@ -61,8 +59,8 @@ public final class CablecarReportWriter {
 	}
 
 	/** One row per station and direction. */
-	public static void writeStations(List<StationEvaluation> evaluations, String file) {
-		try (CSVPrinter out = printer(file, STATION_COLUMNS)) {
+	public static void writeStations(List<StationEvaluation> evaluations, String file, String delimiter) {
+		try (CSVPrinter out = Csv.printer(file, delimiter, STATION_COLUMNS)) {
 			for (StationEvaluation e : evaluations) {
 				StationMeasures m = e.measures();
 				List<Object> row = new ArrayList<>();
@@ -71,34 +69,34 @@ public final class CablecarReportWriter {
 				row.add(m.facilityId());
 				row.add(m.boardings());
 				row.add(m.alightings());
-				row.add(number(e.meanWait()));
-				row.add(number(e.medianWait()));
-				row.add(number(e.p95Wait()));
-				row.add(number(e.maxWait()));
-				row.add(number(mean(m.waitsUntilBoarded())));
-				row.add(number(mean(m.waitsUntilDeparture())));
+				row.add(Csv.number(e.meanWait()));
+				row.add(Csv.number(e.medianWait()));
+				row.add(Csv.number(e.p95Wait()));
+				row.add(Csv.number(e.maxWait()));
+				row.add(Csv.number(mean(m.waitsUntilBoarded())));
+				row.add(Csv.number(mean(m.waitsUntilDeparture())));
 				row.add(m.maxWaiting());
 				// a facility without minutes (it only alights) has no queue, hence no peak hour
 				boolean hasQueue = !m.minutes().isEmpty();
 				row.add(hasQueue ? e.peakHourStartMinute() : "");
 				for (double share : e.gradeShares()) {
-					row.add(number(share));
+					row.add(Csv.number(share));
 				}
 				for (double share : e.peakHourGradeShares()) {
-					row.add(hasQueue ? number(share) : "");
+					row.add(hasQueue ? Csv.number(share) : "");
 				}
 				row.add(e.waitsAtLeast20Min());
 				row.add(m.waitsOfLongTrips());
 				row.add(m.waitsOfOpenTrips());
-				row.add(number(e.requiredAreaSquareMeters()));
-				row.add(e.areaPerPersonAtPeak().isPresent() ? number(e.areaPerPersonAtPeak().getAsDouble()) : "");
+				row.add(Csv.number(e.requiredAreaSquareMeters()));
+				row.add(e.areaPerPersonAtPeak().isPresent() ? Csv.number(e.areaPerPersonAtPeak().getAsDouble()) : "");
 				row.add(e.areaGrade().map(Enum::name).orElse(""));
-				row.add(number(e.nominalMu()));
+				row.add(Csv.number(e.nominalMu()));
 				row.add(e.achievedPeakMu());
-				row.add(number(e.seatUtilisation()));
+				row.add(Csv.number(e.seatUtilisation()));
 				row.add(m.cabinsLeftWithFreeSeatsWhileWaiting());
 				row.add(m.closedBySharingLimit());
-				row.add(number(m.meanOccupancyAtDeparture()));
+				row.add(Csv.number(m.meanOccupancyAtDeparture()));
 				row.add(hasQueue ? e.queueAtPeakHourEnd() : "");
 				row.add(hasQueue && e.drainMinutesAfterPeakHour().isPresent() ? e.drainMinutesAfterPeakHour().getAsInt() : "");
 				row.add(m.censoredMinimumWaits().size());
@@ -113,8 +111,8 @@ public final class CablecarReportWriter {
 	 * One row per station, direction and minute; {@code rho} is the queue entries divided by the nominal μ, empty if
 	 * the nominal μ is not positive.
 	 */
-	public static void writeQueuePerMinute(List<StationEvaluation> evaluations, String file) {
-		try (CSVPrinter out = printer(file, MINUTE_COLUMNS)) {
+	public static void writeQueuePerMinute(List<StationEvaluation> evaluations, String file, String delimiter) {
+		try (CSVPrinter out = Csv.printer(file, delimiter, MINUTE_COLUMNS)) {
 			for (StationEvaluation e : evaluations) {
 				StationMeasures m = e.measures();
 				for (MinuteStats ms : m.minutes()) {
@@ -124,13 +122,13 @@ public final class CablecarReportWriter {
 					row.add(ms.minute());
 					row.add(ms.queueEntries());
 					row.add(ms.servicesStarted());
-					row.add(e.nominalMu() > 0 ? number(ms.queueEntries() / e.nominalMu()) : "");
-					row.add(number(ms.meanWaiting()));
+					row.add(e.nominalMu() > 0 ? Csv.number(ms.queueEntries() / e.nominalMu()) : "");
+					row.add(Csv.number(ms.meanWaiting()));
 					row.add(ms.maxWaiting());
 					row.add(ms.waitingAtEnd());
-					row.add(number(ms.meanInService()));
-					row.add(number(ms.meanWaitOfEntries()));
-					row.add(number(ms.maxWaitOfEntries()));
+					row.add(Csv.number(ms.meanInService()));
+					row.add(Csv.number(ms.meanWaitOfEntries()));
+					row.add(Csv.number(ms.maxWaitOfEntries()));
 					row.add(ms.waitsAtLeast20Min());
 					for (int count : ms.entriesByGrade()) {
 						row.add(count);
@@ -144,9 +142,9 @@ public final class CablecarReportWriter {
 	}
 
 	/** Opens the passengers file; each row is written as it arrives. Close it after the iteration. */
-	public static PassengerFile openPassengers(String file) {
+	public static PassengerFile openPassengers(String file, String delimiter) {
 		try {
-			return new PassengerFile(printer(file, PASSENGER_COLUMNS));
+			return new PassengerFile(Csv.printer(file, delimiter, PASSENGER_COLUMNS));
 		} catch (IOException ex) {
 			throw new UncheckedIOException(ex);
 		}
@@ -165,8 +163,8 @@ public final class CablecarReportWriter {
 		public void accept(PassengerRow r) {
 			try {
 				out.printRecord(r.person(), r.station(), r.route(), r.stopFacility(), r.vehicle() == null ? "" : r.vehicle(),
-						number(r.queueEntry()), number(r.serviceStart()), number(r.serviceEnd()), number(r.boarded()),
-						number(r.cabinDeparture()), number(r.waitTime()), number(r.tripDuration()),
+						Csv.number(r.queueEntry()), Csv.number(r.serviceStart()), Csv.number(r.serviceEnd()), Csv.number(r.boarded()),
+						Csv.number(r.cabinDeparture()), Csv.number(r.waitTime()), Csv.number(r.tripDuration()),
 						r.los() == null ? "" : r.los(), r.state().name());
 			} catch (IOException ex) {
 				throw new UncheckedIOException(ex);
@@ -181,22 +179,6 @@ public final class CablecarReportWriter {
 				throw new UncheckedIOException(ex);
 			}
 		}
-	}
-
-	private static CSVPrinter printer(String file, String[] columns) throws IOException {
-		CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(';').setRecordSeparator('\n').setHeader(columns).get();
-		return new CSVPrinter(IOUtils.getBufferedWriter(file), format);
-	}
-
-	/** Empty for NaN, a whole number without decimals, otherwise the shortest exact decimal. */
-	static String number(double value) {
-		if (Double.isNaN(value)) {
-			return "";
-		}
-		if (value == Math.rint(value) && Math.abs(value) < 1e15) {
-			return Long.toString((long) value);
-		}
-		return Double.toString(value);
 	}
 
 	private static double mean(List<Double> values) {

@@ -9,7 +9,7 @@ The `cablecar` config group has three parameters. The other config groups stay i
 | Parameter | Type and default | Meaning |
 |---|---|---|
 | `cablecarFile` | string, required | Path to `cablecar.xml`, relative to the config file. |
-| `writeAnalysisInterval` | int >= 0, 1 | Write the analysis files in the first and last iteration and every n-th iteration. 0 switches them off; operation and events are not affected. |
+| `writeAnalysisInterval` | int >= 0, 1 | Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (`cablecar_stats.csv` and others) are written in every iteration. Operation and events are not affected. |
 | `writeGeometry` | boolean, true | Write the geometry once at startup. |
 
 In a config file the group looks like this:
@@ -22,7 +22,9 @@ In a config file the group looks like this:
 </module>
 ```
 
-The config check rejects a missing `cablecarFile` and a negative `writeAnalysisInterval`. The cabin trajectories are written in the same iterations as the analysis files.
+The config check rejects a missing `cablecarFile` and a negative `writeAnalysisInterval`. The cabin trajectories are written in the same iterations as the per-iteration analysis files.
+
+The KPI files and charts add no parameters. They use three settings of other groups: `controller.createGraphsInterval` decides in which iterations the charts are drawn (0 switches them off), `global.defaultDelimiter` is the separator of every CSV file, and `controller.firstIteration` is the baseline of the mode before in `cablecar_mode_shift.csv`. The last iteration is the one the controller reports as last, so a run that a termination criterion ends early still writes its last iteration. The files and charts are in [Analysis](analysis.md).
 
 ## Required settings
 

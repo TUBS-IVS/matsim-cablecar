@@ -1,0 +1,614 @@
+/* *********************************************************************** *
+ * project: org.matsim.*                                                   *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+
+import com.google.inject.Inject;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.events.ActivityEndEvent;
+import org.matsim.api.core.v01.events.ActivityStartEvent;
+import org.matsim.api.core.v01.events.PersonDepartureEvent;
+import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.events.PersonLeavesVehicleEvent;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
+import org.matsim.api.core.v01.events.handler.ActivityEndEventHandler;
+import org.matsim.api.core.v01.events.handler.ActivityStartEventHandler;
+import org.matsim.api.core.v01.events.handler.PersonDepartureEventHandler;
+import org.matsim.api.core.v01.events.handler.PersonEntersVehicleEventHandler;
+import org.matsim.api.core.v01.events.handler.PersonLeavesVehicleEventHandler;
+import org.matsim.api.core.v01.events.handler.TransitDriverStartsEventHandler;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.cablecar.supply.CablecarIds;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex.CablecarService;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex.RouteTemplate;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex.StopTemplate;
+import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
+import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
+import org.matsim.core.api.experimental.events.handler.AgentWaitingForPtEventHandler;
+import org.matsim.core.api.experimental.events.handler.VehicleArrivesAtFacilityEventHandler;
+import org.matsim.core.router.TripStructureUtils;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.vehicles.Vehicle;
+
+/**
+ * Turns the live event stream of one iteration into the cable car rides with their trip context (design section 5): the
+ * access and egress category of every ride, its OD and passenger-km, and the number of pt trips. It only observes.
+ * State is cleared by {@link #startIteration}, not by {@code reset}.
+ *
+ * <p>A trip opens at the end of an activity that is not a stage activity and closes at the start of the next one; its
+ * index is the person's count of such activity ends in the iteration. Every departure adds a leg to the open trip.
+ * Entering a vehicle with a known transit line marks the current leg as a transit ride on that line; the line comes
+ * from the vehicle's latest {@link TransitDriverStartsEvent}, else from the schedule's departures. A cable car ride is
+ * the entry into a cabin by a person whose latest {@link AgentWaitingForPtEvent} was at a facility of the cabin's
+ * route, where v1 counts a boarding. It alights at the facility at which the cabin last arrived. The drivers' events
+ * and the events of persons without an open trip are ignored.
+ *
+ * <p>Access and egress are resolved when the trip closes, or in {@link #finish} for the trips still open: the transit
+ * line of the nearest transit ride before (after) the ride within the trip, else the leg mode of the leg directly
+ * before (after) it, else {@link #UNKNOWN}. An open trip has the egress {@link #UNKNOWN}, and so has a ride with no leg
+ * before it.
+ *
+ * <p>Rides count only inside an open trip, and any entry into a vehicle consumes the stored wait of the person.
+ *
+ * <p>The mode of a trip is, in this order: {@link #CABLECAR} with a cable car ride, {@link #PT} with a transit ride,
+ * {@code walk} if all its legs are walk legs, else the routing mode of its first leg (its leg mode if that is missing),
+ * {@link #UNKNOWN} without legs. The baseline holds the mode of every trip, by person and trip index, of the first
+ * iteration {@link #startIteration} is called with, the trips still open at its end included; it is frozen at the next
+ * {@link #startIteration} and never cleared. In the first iteration every cable car trip counts as {@link #CABLECAR}; a
+ * trip index missing from the baseline counts as {@link #UNKNOWN}.
+ */
+public final class CablecarRideAnalysis implements TransitDriverStartsEventHandler, AgentWaitingForPtEventHandler,
+		PersonDepartureEventHandler, PersonEntersVehicleEventHandler, PersonLeavesVehicleEventHandler,
+		VehicleArrivesAtFacilityEventHandler, ActivityEndEventHandler, ActivityStartEventHandler {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarRideAnalysis.class);
+
+	/** Width of the boarding and alighting bins, in seconds. */
+	public static final int BIN_SECONDS = 900;
+	/** The category of an access or egress that is not known, and the OD station of a ride still on board. */
+	public static final String UNKNOWN = "unknown";
+	/** The mode of a trip with a ride on a cable car line. */
+	public static final String CABLECAR = "cablecar";
+	/** The mode of a trip with transit rides but none on a cable car line. */
+	public static final String PT = "pt";
+	private static final String WALK = "walk";
+	private static final String NON_NETWORK_WALK = "non_network_walk";
+
+	/**
+	 * The rides of one iteration. Lines come in the order of their first route in the service index, facilities in the
+	 * order of the index (every facility, zeros included), OD by route, boarding stop and alighting stop, with the
+	 * alighting station {@link #UNKNOWN} last.
+	 *
+	 * @param ptTrips trips with at least one transit ride, cable car rides included
+	 */
+	public record Result(int ptTrips, List<LineRides> lines, List<FacilityRides> facilities, List<OdRides> od) {
+	}
+
+	/**
+	 * The rides of one cable car line.
+	 *
+	 * @param rides persons entering a cabin of the line at one of its facilities
+	 * @param passengerKm sum over the rides of the length between boarding and alighting stop; 0 for rides still on board
+	 * @param ridesWithTransfer rides whose access or egress category is a transit line
+	 * @param cablecarTrips trips with at least one ride on this line
+	 * @param tripsByModeBefore the cable car trips by the mode of the same trip in the first iteration of the run
+	 */
+	public record LineRides(String lineId, int rides, double passengerKm, int ridesWithTransfer, int cablecarTrips,
+			Map<String, Integer> tripsByModeBefore) {
+	}
+
+	/**
+	 * The rides at one stop facility, that is one station and direction.
+	 *
+	 * @param accessByCategory the boardings here by access category, a {@link TreeMap}
+	 * @param egressByCategory the alightings here by egress category, a {@link TreeMap}
+	 * @param boardingsPerBin boardings by {@code floor(time / BIN_SECONDS)}
+	 * @param alightingsPerBin alightings by {@code floor(time / BIN_SECONDS)}
+	 */
+	public record FacilityRides(String lineId, String routeId, String stationId, Id<TransitStopFacility> facilityId,
+			int boardings, int alightings, int boardingsWithTransitAccess, int alightingsWithTransitEgress,
+			Map<String, Integer> accessByCategory, Map<String, Integer> egressByCategory,
+			SortedMap<Integer, Integer> boardingsPerBin, SortedMap<Integer, Integer> alightingsPerBin) {
+	}
+
+	/** The rides between two stations of a route; {@code toStation} is {@link #UNKNOWN} for rides still on board. */
+	public record OdRides(String lineId, String routeId, String fromStation, String toStation, int rides, double passengerKm) {
+	}
+
+	private final CablecarServiceIndex index;
+	/** Route templates by route id, in the order of the index. */
+	private final Map<String, RouteTemplate> routes = new LinkedHashMap<>();
+	/** Per route id: element k is the length in meters from stop 0 to stop k along the route. */
+	private final Map<String, double[]> metersFromFirstStop = new HashMap<>();
+	/** The schedule's departure-to-vehicle mapping, the fallback for the line of a vehicle. */
+	private final Map<Id<Vehicle>, Id<TransitLine>> scheduleLines = new HashMap<>();
+
+	// --- state of the iteration ----------------------------------------------------------------------------------
+	private final Set<Id<Person>> drivers = new HashSet<>();
+	private final Map<Id<Vehicle>, Id<TransitLine>> driverLines = new HashMap<>();
+	private final Map<Id<Vehicle>, Id<TransitStopFacility>> lastCabinArrival = new HashMap<>();
+	private final Map<Id<Person>, Integer> tripCounts = new HashMap<>();
+	/** In the order in which they opened, so that the sums do not depend on hashing. */
+	private final Map<Id<Person>, Trip> openTrips = new LinkedHashMap<>();
+	/** Closed trips with at least one cable car ride, in the order in which they closed. */
+	private final List<Trip> closedCablecarTrips = new ArrayList<>();
+	private int closedPtTrips;
+	/** Mode of every trip of the first iteration, by person and trip index; filled while that iteration runs. */
+	private final Map<TripKey, String> baseline = new HashMap<>();
+	private boolean baselineStarted;
+	private boolean buildingBaseline;
+	private int linesFromDriverEvents;
+	private int linesFromSchedule;
+
+	@Inject
+	public CablecarRideAnalysis(CablecarServiceIndex index, Scenario scenario) {
+		this.index = index;
+		for (RouteTemplate route : index.routes()) {
+			routes.put(route.routeId(), route);
+			List<StopTemplate> stops = route.stops();
+			double[] meters = new double[stops.size()];
+			for (int k = 1; k < stops.size(); k++) {
+				Id<Link> linkId = CablecarIds.link(route.routeId(), k);
+				Link link = scenario.getNetwork().getLinks().get(linkId);
+				if (link == null) {
+					throw new IllegalStateException("network has no link " + linkId + " for the section from "
+							+ stops.get(k - 1).stationId() + " to " + stops.get(k).stationId() + " of route " + route.routeId());
+				}
+				meters[k] = meters[k - 1] + link.getLength();
+			}
+			metersFromFirstStop.put(route.routeId(), meters);
+		}
+		for (TransitLine line : scenario.getTransitSchedule().getTransitLines().values()) {
+			for (TransitRoute route : line.getRoutes().values()) {
+				for (Departure departure : route.getDepartures().values()) {
+					if (departure.getVehicleId() != null) {
+						scheduleLines.put(departure.getVehicleId(), line.getId());
+					}
+				}
+			}
+		}
+	}
+
+	/** Clears all state; the events of the iteration follow. */
+	public void startIteration(int iteration) {
+		if (buildingBaseline) {
+			for (Trip trip : openTrips.values()) {
+				baseline.put(new TripKey(trip.person, trip.index), trip.mode());
+			}
+			buildingBaseline = false;
+			LOG.info("mode baseline of {} trips frozen", baseline.size());
+		}
+		if (!baselineStarted) {
+			baselineStarted = true;
+			buildingBaseline = true;
+			LOG.info("the first iteration of the run is {}: its trips are the baseline of the mode before", iteration);
+		}
+		drivers.clear();
+		driverLines.clear();
+		lastCabinArrival.clear();
+		tripCounts.clear();
+		openTrips.clear();
+		closedCablecarTrips.clear();
+		closedPtTrips = 0;
+		linesFromDriverEvents = 0;
+		linesFromSchedule = 0;
+	}
+
+	/**
+	 * The rides of the events since {@link #startIteration}. The trips still open count with the egress
+	 * {@link #UNKNOWN}. It does not change the state.
+	 */
+	public Result finish() {
+		LOG.info("transit line of the vehicles entered: {} from driver events, {} from the schedule (fallback)",
+				linesFromDriverEvents, linesFromSchedule);
+		Accumulator acc = new Accumulator();
+		int ptTrips = closedPtTrips;
+		for (Trip trip : closedCablecarTrips) {
+			acc.add(trip);
+		}
+		for (Trip trip : openTrips.values()) {
+			acc.add(trip);
+			if (trip.hasTransitRide()) {
+				ptTrips++;
+			}
+		}
+		return acc.result(ptTrips);
+	}
+
+	// --- events --------------------------------------------------------------------------------------------------
+
+	@Override
+	public void handleEvent(TransitDriverStartsEvent event) {
+		drivers.add(event.getDriverId());
+		driverLines.put(event.getVehicleId(), event.getTransitLineId());
+	}
+
+	@Override
+	public void handleEvent(ActivityEndEvent event) {
+		Id<Person> person = event.getPersonId();
+		if (drivers.contains(person) || TripStructureUtils.isStageActivityType(event.getActType())) {
+			return;
+		}
+		Trip previous = openTrips.remove(person);
+		if (previous != null) {
+			// no activity start closed it: it stays open, so its egress is unknown
+			close(previous);
+		}
+		int tripIndex = tripCounts.merge(person, 1, Integer::sum);
+		openTrips.put(person, new Trip(person, tripIndex));
+	}
+
+	@Override
+	public void handleEvent(ActivityStartEvent event) {
+		if (TripStructureUtils.isStageActivityType(event.getActType())) {
+			return;
+		}
+		Trip trip = openTrips.remove(event.getPersonId());
+		if (trip != null) {
+			trip.open = false;
+			close(trip);
+		}
+	}
+
+	@Override
+	public void handleEvent(PersonDepartureEvent event) {
+		Trip trip = tripOf(event.getPersonId());
+		if (trip != null) {
+			trip.legs.add(new Leg(event.getLegMode(), event.getRoutingMode()));
+		}
+	}
+
+	@Override
+	public void handleEvent(AgentWaitingForPtEvent event) {
+		Trip trip = tripOf(event.getPersonId());
+		if (trip != null) {
+			trip.waitingAt = index.stopFor(event.getWaitingAtStopId()).orElse(null);
+		}
+	}
+
+	@Override
+	public void handleEvent(PersonEntersVehicleEvent event) {
+		Trip trip = tripOf(event.getPersonId());
+		if (trip == null) {
+			return;
+		}
+		Id<Vehicle> vehicle = event.getVehicleId();
+		Id<TransitLine> line = lineOf(vehicle);
+		if (line != null && !trip.legs.isEmpty()) {
+			trip.legs.getLast().transitLine = line;
+		}
+		StopTemplate boarding = trip.waitingAt;
+		trip.waitingAt = null;
+		CablecarService service = index.forVehicle(vehicle).orElse(null);
+		if (boarding == null || service == null || !service.route().routeId().equals(boarding.routeId())) {
+			return;
+		}
+		Ride ride = new Ride(service.route(), boarding, trip.legs.size() - 1, event.getTime(), vehicle);
+		trip.rides.add(ride);
+		trip.onBoard = ride;
+	}
+
+	@Override
+	public void handleEvent(PersonLeavesVehicleEvent event) {
+		Trip trip = tripOf(event.getPersonId());
+		if (trip == null || trip.onBoard == null || !trip.onBoard.vehicle.equals(event.getVehicleId())) {
+			return;
+		}
+		Ride ride = trip.onBoard;
+		trip.onBoard = null;
+		Id<TransitStopFacility> at = lastCabinArrival.get(event.getVehicleId());
+		StopTemplate stop = at == null ? null : index.stopFor(at).orElse(null);
+		if (stop != null && stop.routeId().equals(ride.route.routeId())) {
+			ride.alighting = stop;
+			ride.alightingTime = event.getTime();
+		}
+	}
+
+	@Override
+	public void handleEvent(VehicleArrivesAtFacilityEvent event) {
+		if (index.isCablecarVehicle(event.getVehicleId())) {
+			lastCabinArrival.put(event.getVehicleId(), event.getFacilityId());
+		}
+	}
+
+	// --- internals ---------------------------------------------------------------------------------------------
+
+	/** The open trip of a person who is not a driver, otherwise {@code null}. */
+	private Trip tripOf(Id<Person> person) {
+		return drivers.contains(person) ? null : openTrips.get(person);
+	}
+
+	/** The line of the vehicle's latest driver event, else of its departure in the schedule, else {@code null}. */
+	private Id<TransitLine> lineOf(Id<Vehicle> vehicle) {
+		Id<TransitLine> line = driverLines.get(vehicle);
+		if (line != null) {
+			linesFromDriverEvents++;
+			return line;
+		}
+		line = scheduleLines.get(vehicle);
+		if (line != null) {
+			linesFromSchedule++;
+		}
+		return line;
+	}
+
+	/** Books a trip that ended (or that a new trip replaced while still open). */
+	private void close(Trip trip) {
+		if (buildingBaseline) {
+			baseline.put(new TripKey(trip.person, trip.index), trip.mode());
+		}
+		if (trip.hasTransitRide()) {
+			closedPtTrips++;
+		}
+		if (!trip.rides.isEmpty()) {
+			closedCablecarTrips.add(trip);
+		}
+	}
+
+	/** The mode of the same trip in the first iteration; every cable car trip in the first iteration itself. */
+	private String modeBefore(Trip trip) {
+		return buildingBaseline ? CABLECAR : baseline.getOrDefault(new TripKey(trip.person, trip.index), UNKNOWN);
+	}
+
+	private record TripKey(Id<Person> person, int index) {
+	}
+
+	private static int binOf(double time) {
+		return (int) Math.floor(time / BIN_SECONDS);
+	}
+
+	/** One leg of a trip. */
+	private static final class Leg {
+		final String mode;
+		final String routingMode;
+		/** The line of the transit vehicle entered on this leg, {@code null} if none. */
+		Id<TransitLine> transitLine;
+
+		Leg(String mode, String routingMode) {
+			this.mode = mode;
+			this.routingMode = routingMode;
+		}
+	}
+
+	/** One cable car ride within a trip. */
+	private static final class Ride {
+		final RouteTemplate route;
+		final StopTemplate boarding;
+		/** The leg on which the ride took place; -1 if the trip had no leg yet. */
+		final int leg;
+		final double boardingTime;
+		final Id<Vehicle> vehicle;
+		/** {@code null} while on board, or if the cabin's last arrival was not at a stop of the route. */
+		StopTemplate alighting;
+		double alightingTime = Double.NaN;
+
+		Ride(RouteTemplate route, StopTemplate boarding, int leg, double boardingTime, Id<Vehicle> vehicle) {
+			this.route = route;
+			this.boarding = boarding;
+			this.leg = leg;
+			this.boardingTime = boardingTime;
+			this.vehicle = vehicle;
+		}
+	}
+
+	/** One trip of a person: its legs and its cable car rides. */
+	private static final class Trip {
+		final Id<Person> person;
+		/** The person's count of non-stage activity ends in the iteration, 1 for the first trip. */
+		final int index;
+		final List<Leg> legs = new ArrayList<>();
+		final List<Ride> rides = new ArrayList<>();
+		/** The cable car stop of the person's latest wait, {@code null} if it was elsewhere or consumed by an entry. */
+		StopTemplate waitingAt;
+		Ride onBoard;
+		boolean open = true;
+
+		Trip(Id<Person> person, int index) {
+			this.person = person;
+			this.index = index;
+		}
+
+		/** The mode of the trip, see the class comment. */
+		String mode() {
+			if (!rides.isEmpty()) {
+				return CABLECAR;
+			}
+			if (hasTransitRide()) {
+				return PT;
+			}
+			if (legs.isEmpty()) {
+				return UNKNOWN;
+			}
+			if (legs.stream().allMatch(l -> WALK.equals(l.mode) || NON_NETWORK_WALK.equals(l.mode))) {
+				return WALK;
+			}
+			Leg first = legs.getFirst();
+			return first.routingMode != null ? first.routingMode : first.mode;
+		}
+
+		boolean hasTransitRide() {
+			return legs.stream().anyMatch(l -> l.transitLine != null);
+		}
+
+		/**
+		 * The category before ({@code step} -1) or after ({@code step} +1) the leg of a ride: the line of the nearest
+		 * transit leg in that direction, else the mode of the adjacent leg, else {@link #UNKNOWN}.
+		 */
+		Category category(int leg, int step) {
+			if (leg < 0) {
+				return Category.NONE;
+			}
+			for (int j = leg + step; j >= 0 && j < legs.size(); j += step) {
+				if (legs.get(j).transitLine != null) {
+					return new Category(legs.get(j).transitLine.toString(), true);
+				}
+			}
+			int next = leg + step;
+			return next >= 0 && next < legs.size() ? new Category(legs.get(next).mode, false) : Category.NONE;
+		}
+	}
+
+	/** An access or egress category; {@code transit} if it is a transit line. */
+	private record Category(String name, boolean transit) {
+		static final Category NONE = new Category(UNKNOWN, false);
+	}
+
+	private record OdKey(int route, int from, int to) {
+		static final Comparator<OdKey> ORDER = Comparator.comparingInt(OdKey::route).thenComparingInt(OdKey::from)
+				.thenComparingInt(OdKey::to);
+	}
+
+	private static final class LineAcc {
+		int rides;
+		double passengerMeters;
+		int ridesWithTransfer;
+		int cablecarTrips;
+		final TreeMap<String, Integer> modeBefore = new TreeMap<>();
+	}
+
+	private static final class FacilityAcc {
+		final RouteTemplate route;
+		final StopTemplate stop;
+		int boardings;
+		int alightings;
+		int boardingsWithTransitAccess;
+		int alightingsWithTransitEgress;
+		final TreeMap<String, Integer> access = new TreeMap<>();
+		final TreeMap<String, Integer> egress = new TreeMap<>();
+		final TreeMap<Integer, Integer> boardingBins = new TreeMap<>();
+		final TreeMap<Integer, Integer> alightingBins = new TreeMap<>();
+
+		FacilityAcc(RouteTemplate route, StopTemplate stop) {
+			this.route = route;
+			this.stop = stop;
+		}
+	}
+
+	private static final class OdAcc {
+		int rides;
+		double passengerMeters;
+	}
+
+	/** The counts of one {@link #finish}, built from the trips without changing them. */
+	private final class Accumulator {
+		final Map<String, LineAcc> lines = new LinkedHashMap<>();
+		final Map<Id<TransitStopFacility>, FacilityAcc> facilities = new LinkedHashMap<>();
+		final List<String> routeOrder = new ArrayList<>(routes.keySet());
+		final TreeMap<OdKey, OdAcc> od = new TreeMap<>(OdKey.ORDER);
+
+		Accumulator() {
+			for (RouteTemplate route : routes.values()) {
+				lines.putIfAbsent(route.lineId(), new LineAcc());
+				for (StopTemplate stop : route.stops()) {
+					facilities.put(stop.facilityId(), new FacilityAcc(route, stop));
+				}
+			}
+		}
+
+		void add(Trip trip) {
+			Set<String> ridden = new LinkedHashSet<>();
+			for (Ride ride : trip.rides) {
+				Category accessCategory = trip.category(ride.leg, -1);
+				Category egressCategory = trip.open ? Category.NONE : trip.category(ride.leg, +1);
+				String access = accessCategory.name();
+				String egress = egressCategory.name();
+				boolean transitAccess = accessCategory.transit();
+				boolean transitEgress = egressCategory.transit();
+				LineAcc line = lines.get(ride.route.lineId());
+				ridden.add(ride.route.lineId());
+				line.rides++;
+				if (transitAccess || transitEgress) {
+					line.ridesWithTransfer++;
+				}
+				FacilityAcc from = facilities.get(ride.boarding.facilityId());
+				from.boardings++;
+				if (transitAccess) {
+					from.boardingsWithTransitAccess++;
+				}
+				from.access.merge(access, 1, Integer::sum);
+				from.boardingBins.merge(binOf(ride.boardingTime), 1, Integer::sum);
+				double meters = 0;
+				int to = Integer.MAX_VALUE;
+				if (ride.alighting != null) {
+					to = ride.alighting.index();
+					double[] along = metersFromFirstStop.get(ride.route.routeId());
+					meters = Math.max(0, along[to] - along[ride.boarding.index()]);
+					FacilityAcc at = facilities.get(ride.alighting.facilityId());
+					at.alightings++;
+					if (transitEgress) {
+						at.alightingsWithTransitEgress++;
+					}
+					at.egress.merge(egress, 1, Integer::sum);
+					at.alightingBins.merge(binOf(ride.alightingTime), 1, Integer::sum);
+				}
+				line.passengerMeters += meters;
+				OdAcc pair = od.computeIfAbsent(
+						new OdKey(routeOrder.indexOf(ride.route.routeId()), ride.boarding.index(), to), k -> new OdAcc());
+				pair.rides++;
+				pair.passengerMeters += meters;
+			}
+			String modeBefore = ridden.isEmpty() ? null : modeBefore(trip);
+			for (String lineId : ridden) {
+				LineAcc line = lines.get(lineId);
+				line.cablecarTrips++;
+				line.modeBefore.merge(modeBefore, 1, Integer::sum);
+			}
+		}
+
+		Result result(int ptTrips) {
+			List<LineRides> lineRides = new ArrayList<>();
+			lines.forEach((id, l) -> lineRides.add(new LineRides(id, l.rides, l.passengerMeters / 1000.0,
+					l.ridesWithTransfer, l.cablecarTrips, l.modeBefore)));
+			List<FacilityRides> facilityRides = new ArrayList<>();
+			for (FacilityAcc f : facilities.values()) {
+				facilityRides.add(new FacilityRides(f.route.lineId(), f.route.routeId(), f.stop.stationId(),
+						f.stop.facilityId(), f.boardings, f.alightings, f.boardingsWithTransitAccess,
+						f.alightingsWithTransitEgress, f.access, f.egress, f.boardingBins, f.alightingBins));
+			}
+			List<OdRides> odRides = new ArrayList<>();
+			od.forEach((key, pair) -> {
+				RouteTemplate route = routes.get(routeOrder.get(key.route()));
+				String toStation = key.to() == Integer.MAX_VALUE ? UNKNOWN : route.stops().get(key.to()).stationId();
+				odRides.add(new OdRides(route.lineId(), route.routeId(), route.stops().get(key.from()).stationId(),
+						toStation, pair.rides, pair.passengerMeters / 1000.0));
+			});
+			return new Result(ptTrips, lineRides, facilityRides, odRides);
+		}
+	}
+}
