@@ -115,7 +115,7 @@ final class ChartStyle {
 			}
 			chart.addMatsimLogo();
 			chart.saveAsPng(file, width, height);
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError | InternalError e) {
 			LOG.warn("Could not draw the chart {}", file, e);
 		}
 	}

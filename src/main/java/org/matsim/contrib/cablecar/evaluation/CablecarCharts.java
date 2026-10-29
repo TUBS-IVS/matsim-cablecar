@@ -179,6 +179,7 @@ public final class CablecarCharts {
 							bins.keySet().stream().mapToDouble(b -> b / 4.0).toArray(),
 							bins.values().stream().mapToDouble(n -> n).toArray());
 				}
+				ChartStyle.showShapes(chart.getChart());
 				saveDay(chart, iterationFile, "boardings", l);
 			});
 			drawDay("queue", l, iterationFile, () -> {
@@ -209,6 +210,7 @@ public final class CablecarCharts {
 							bins.stream().mapToDouble(b -> b.waitMean() / 60).toArray());
 				}
 				losMarkers(chart.getChart().getXYPlot());
+				ChartStyle.showShapes(chart.getChart());
 				saveDay(chart, iterationFile, "waits", l);
 			});
 			drawDay("section_loads", l, iterationFile, () -> sectionLoads(l, operation, it, iterationFile));
@@ -225,7 +227,7 @@ public final class CablecarCharts {
 					String area = evaluation == null || evaluation.areaGrade().isEmpty() ? ""
 							: ", area LOS " + evaluation.areaGrade().get();
 					String name = unique(used, stop.name(), stop.routeId());
-						categories.add(name + " day" + area);
+					categories.add(name + " day" + area);
 					shares.add(evaluation == null ? new double[GRADES.length] : percent(evaluation.gradeShares()));
 					categories.add(name + " peak hour");
 					shares.add(evaluation == null ? new double[GRADES.length] : percent(evaluation.peakHourGradeShares()));
