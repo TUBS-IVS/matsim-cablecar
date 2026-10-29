@@ -112,9 +112,7 @@ public final class CablecarStopService implements BoardingCabin {
 					+ " instead of the arrival " + windows.arrival());
 		}
 		station.observe(candidates, now);
-		if (sharingRule != null) {
-			station.observeWaitingList(port.waitingList(), now);
-		}
+		station.observeWaitingList(port.waitingList(), now);
 		if (!started) {
 			alightQueue.addAll(leaving);
 			started = true;

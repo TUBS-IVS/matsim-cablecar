@@ -36,7 +36,7 @@ import org.matsim.vehicles.Vehicle;
 /**
  * State shared by all cabins at one stop facility: when each waiting person was first seen (§5.4, no look-ahead),
  * who is currently being served by some cabin, which cabins are boarding, the latest virtual boarding start
- * (§5.5), and at stops with a sharing rule the last observed waiting list (§5.7). Not thread-safe; used from the
+ * (§5.5), and the last observed waiting list (§5.7, K13). Not thread-safe; used from the
  * single-threaded QSim.
  */
 public final class CablecarStationState {

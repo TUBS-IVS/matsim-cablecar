@@ -57,7 +57,7 @@ All alightings are served before any boarding starts. The rules for boarding are
 - **First in, first out.** People board in the order of the stop's waiting list. There is no overtaking: if the head does not fit into the rest of the window, the cabin leaves with free seats and the head waits for the next cabin.
 - **Full fit.** A service starts only if it ends by the window close. A completion exactly at the close is allowed. A positive service starting exactly at the close is not.
 - **Draw once.** The service time of a person is drawn once per person, trip leg, station and process (boarding or alighting). It is kept across retries, so a head that did not fit keeps its draw for the next cabin.
-- **No look-ahead.** Only people already observed at the station can start. The handler never assumes future arrivals.
+- **No look-ahead.** Only people already observed at the station can start. The handler never assumes future arrivals. A person counts as observed from the first call at which they are in the stop's full waiting list, at every stop. The engine's shorter candidate list, which is cut to the free seats, does not decide this (K13).
 
 If an alighting does not fit into its window at runtime anyway, the run aborts with an invariant error. A passenger is never carried past the destination.
 

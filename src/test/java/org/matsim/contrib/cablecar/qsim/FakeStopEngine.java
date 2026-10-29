@@ -272,6 +272,11 @@ final class FakeStopEngine {
 		return t;
 	}
 
+	/** The first-seen time the station state holds for the person; throws if never seen. */
+	double firstSeen(String personId) {
+		return station.firstSeen(Id.create(personId, Person.class));
+	}
+
 	int stillWaiting() {
 		return waiting.size();
 	}
