@@ -1,0 +1,317 @@
+/* *********************************************************************** *
+ * project: org.matsim.*                                                   *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.Assertions.within;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.events.ActivityEndEvent;
+import org.matsim.api.core.v01.events.ActivityStartEvent;
+import org.matsim.api.core.v01.events.Event;
+import org.matsim.api.core.v01.events.PersonDepartureEvent;
+import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.events.PersonLeavesVehicleEvent;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
+import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.FacilityRides;
+import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.LineRides;
+import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.OdRides;
+import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.Result;
+import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
+import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
+import org.matsim.core.events.EventsUtils;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.testcases.MatsimTestUtils;
+
+/**
+ * The ride analysis on synthetic events of the grid scenario: the cable car line {@code L1} with route AC (stops A, B, C;
+ * section AB 1540 m, section BC {@code hypot(1400, 500)} m) and the feeder bus line {@code feeder} with its vehicles
+ * {@code bus_F_<k>}.
+ */
+class CablecarRideAnalysisTest {
+
+	private static final Id<TransitStopFacility> AC_A = facility("cc_AC_A");
+	private static final Id<TransitStopFacility> AC_B = facility("cc_AC_B");
+	private static final Id<TransitStopFacility> AC_C = facility("cc_AC_C");
+	private static final double AC_KM = (1540 + Math.hypot(1400, 500)) / 1000;
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private CablecarRideAnalysis analysis;
+
+	@BeforeEach
+	void setUp() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(
+			CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml"));
+		CablecarSpecification spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		CablecarServiceIndex index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
+		analysis = new CablecarRideAnalysis(index, scenario);
+	}
+
+	@Test
+	void ridesTransfersAndOd() {
+		Result r = run(day());
+
+		assertThat(r.ptTrips()).isEqualTo(5);                              // x1, x2, x3, x5, x6; not x4
+		assertThat(r.lines()).extracting(LineRides::lineId).containsExactly("L1");
+		LineRides l1 = r.lines().getFirst();
+		assertThat(l1.rides()).isEqualTo(4);                               // the driver does not ride
+		assertThat(l1.ridesWithTransfer()).isEqualTo(1);                   // x1 from the feeder
+		assertThat(l1.cablecarTrips()).isEqualTo(4);
+		assertThat(l1.passengerKm()).isCloseTo(AC_KM + 2 * 1.540, within(1e-9)); // x1 A–C, x2 and x6 A–B, x5 none
+		assertThat(l1.tripsByModeBefore()).isEmpty();
+		FacilityRides a = facility(r, "cc_AC_A");
+		assertThat(a.boardings()).isEqualTo(4);
+		assertThat(a.boardingsWithTransitAccess()).isEqualTo(1);
+		assertThat(a.accessByCategory()).containsExactly(entry("feeder", 1), entry("walk", 3));
+		assertThat(a.boardingsPerBin()).containsExactly(entry(24, 4));
+		assertThat(a.alightings()).isZero();
+		FacilityRides b = facility(r, "cc_AC_B");
+		assertThat(b.alightings()).isEqualTo(2);
+		assertThat(b.alightingsWithTransitEgress()).isZero();
+		assertThat(b.egressByCategory()).containsExactly(entry("unknown", 1), entry("walk", 1)); // x6 open, x2 walks
+		assertThat(b.alightingsPerBin()).containsExactly(entry(24, 2));
+		FacilityRides c = facility(r, "cc_AC_C");
+		assertThat(c.egressByCategory()).containsExactly(entry("walk", 1));
+		assertThat(c.alightingsPerBin()).containsExactly(entry(24, 1));
+		assertThat(r.od()).extracting(OdRides::lineId, OdRides::routeId, OdRides::fromStation, OdRides::toStation,
+				OdRides::rides)
+			.containsExactly(tuple("L1", "AC", "A", "B", 2), tuple("L1", "AC", "A", "C", 1),
+				tuple("L1", "AC", "A", "unknown", 1));
+		assertThat(r.od().get(0).passengerKm()).isCloseTo(2 * 1.540, within(1e-9));
+		assertThat(r.od().get(1).passengerKm()).isCloseTo(AC_KM, within(1e-9));
+		assertThat(r.od().get(2).passengerKm()).isZero();
+	}
+
+	@Test
+	void everyFacilityIsListedInTheOrderOfTheIndex() {
+		Result r = run();
+
+		assertThat(r.facilities()).extracting(FacilityRides::lineId, FacilityRides::routeId, FacilityRides::stationId,
+				f -> f.facilityId().toString())
+			.containsExactly(tuple("L1", "AC", "A", "cc_AC_A"), tuple("L1", "AC", "B", "cc_AC_B"),
+				tuple("L1", "AC", "C", "cc_AC_C"), tuple("L1", "CA", "C", "cc_CA_C"), tuple("L1", "CA", "B", "cc_CA_B"),
+				tuple("L1", "CA", "A", "cc_CA_A"));
+		assertAllZero(r);
+	}
+
+	@Test
+	void startIterationClearsTheIteration() {
+		run(day());
+
+		analysis.startIteration(1);
+		// the people still on board leave the cabin and end their trips: any state that survived would count them
+		process(leaves(30000, "x5", "cc_AC_0"), depart(30001, "x5", "walk", "pt"), start(30100, "x5", "w"),
+			start(30100, "x6", "w"));
+
+		assertAllZero(analysis.finish());
+	}
+
+	@Test
+	void finishDoesNotChangeTheState() {
+		analysis.startIteration(0);
+		process(day());
+		Result first = analysis.finish();
+		Result second = analysis.finish();
+
+		assertThat(second).isEqualTo(first);
+		// the open trips go on after the first finish and close with their own egress
+		process(arrives(22148, "cc_AC_0", AC_C), leaves(22150, "x5", "cc_AC_0"), depart(22150, "x5", "walk", "pt"),
+			start(22300, "x5", "w"));
+		Result later = analysis.finish();
+		assertThat(facility(later, "cc_AC_C").egressByCategory()).containsExactly(entry("walk", 2));
+		assertThat(later.ptTrips()).isEqualTo(5);
+	}
+
+	@Test
+	void aVehicleWithoutDriverEventTakesItsLineFromTheSchedule() {
+		Result r = run(
+			// no TransitDriverStartsEvent for bus_F_1
+			end(21000, "y", "h"), depart(21000, "y", "walk", "pt"), depart(21100, "y", "pt", "pt"),
+			enters(21100, "y", "bus_F_1"), leaves(21300, "y", "bus_F_1"), depart(21300, "y", "walk", "pt"),
+			start(21500, "y", "w"));
+
+		assertThat(r.ptTrips()).isEqualTo(1);
+		assertThat(r.lines().getFirst().cablecarTrips()).isZero();
+	}
+
+	@Test
+	void aRideBetweenTwoBusesTransfersOnBothSides() {
+		Result r = run(
+			driver("pt_bus_F_0", "bus_F_0", "feeder"), driver("pt_cc_AC_0", "cc_AC_0", "cc_L1"),
+			driver("pt_bus_F_1", "bus_F_1", "feeder"),
+			end(21000, "z", "h"), depart(21000, "z", "pt", "pt"), enters(21000, "z", "bus_F_0"),
+			leaves(21300, "z", "bus_F_0"), depart(21300, "z", "walk", "pt"), depart(21400, "z", "pt", "pt"),
+			waits(21400, "z", AC_A), arrives(21600, "cc_AC_0", AC_A), enters(21611, "z", "cc_AC_0"),
+			arrives(21868, "cc_AC_0", AC_B), leaves(21870, "z", "cc_AC_0"), depart(21870, "z", "walk", "pt"),
+			depart(21900, "z", "pt", "pt"), enters(21900, "z", "bus_F_1"), leaves(22000, "z", "bus_F_1"),
+			depart(22000, "z", "walk", "pt"), start(22100, "z", "w"));
+
+		assertThat(r.ptTrips()).isEqualTo(1);
+		assertThat(r.lines().getFirst().ridesWithTransfer()).isEqualTo(1);
+		assertThat(facility(r, "cc_AC_A").boardingsWithTransitAccess()).isEqualTo(1);
+		assertThat(facility(r, "cc_AC_B").alightingsWithTransitEgress()).isEqualTo(1);
+		assertThat(facility(r, "cc_AC_B").egressByCategory()).containsExactly(entry("feeder", 1));
+	}
+
+	// --- helpers -----------------------------------------------------------------------------------------------
+
+	/** The events of the brief's table in time order. */
+	private static Event[] day() {
+		List<Event> e = new ArrayList<>();
+		e.add(driver("pt_bus_F_0", "bus_F_0", "feeder"));
+		e.add(driver("pt_cc_AC_0", "cc_AC_0", "cc_L1"));
+		for (String x : List.of("x1", "x2", "x3", "x5", "x6")) {
+			e.add(end(21000, x, "h"));
+			e.add(depart(21000, x, "walk", "pt"));
+		}
+		e.add(end(21000, "x4", "h"));
+		e.add(depart(21000, "x4", "car", "car"));
+		e.add(enters(21000, "x4", "x4_car"));
+		for (String x : List.of("x1", "x3")) {
+			e.add(depart(21100, x, "pt", "pt"));
+			e.add(enters(21100, x, "bus_F_0"));
+		}
+		for (String x : List.of("x1", "x3")) {
+			e.add(leaves(21300, x, "bus_F_0"));
+			e.add(depart(21300, x, "walk", "pt"));
+		}
+		for (String x : List.of("x1", "x2", "x5", "x6")) {
+			e.add(depart(21400, x, "pt", "pt"));
+			e.add(waits(21400, x, AC_A));
+		}
+		e.add(start(21500, "x3", "w"));
+		e.add(leaves(21500, "x4", "x4_car"));
+		e.add(start(21500, "x4", "w"));
+		e.add(arrives(21600, "cc_AC_0", AC_A));
+		e.add(new PersonEntersVehicleEvent(21610, Id.createPersonId("pt_cc_AC_0"), Id.createVehicleId("cc_AC_0")));
+		for (String x : List.of("x1", "x2", "x5", "x6")) {
+			e.add(enters(21611, x, "cc_AC_0"));
+		}
+		e.add(arrives(21868, "cc_AC_0", AC_B));
+		e.add(leaves(21870, "x2", "cc_AC_0"));
+		e.add(leaves(21870, "x6", "cc_AC_0"));
+		e.add(depart(21871, "x2", "walk", "pt"));
+		e.add(start(21990, "x2", "w"));
+		e.add(arrives(22148, "cc_AC_0", AC_C));
+		e.add(leaves(22150, "x1", "cc_AC_0"));
+		e.add(depart(22150, "x1", "walk", "pt"));
+		e.add(start(22300, "x1", "w"));
+		return e.toArray(Event[]::new);
+	}
+
+	/** Starts iteration 0, sends the events and finishes. */
+	private Result run(Event... events) {
+		analysis.startIteration(0);
+		process(events);
+		return analysis.finish();
+	}
+
+	private void process(Event... events) {
+		EventsManager manager = EventsUtils.createEventsManager();
+		manager.addHandler(analysis);
+		manager.initProcessing();
+		for (Event e : events) {
+			manager.processEvent(e);
+		}
+		manager.finishProcessing();
+	}
+
+	private static void assertAllZero(Result r) {
+		assertThat(r.ptTrips()).isZero();
+		assertThat(r.lines()).singleElement().satisfies(l -> {
+			assertThat(l.lineId()).isEqualTo("L1");
+			assertThat(l.rides()).isZero();
+			assertThat(l.passengerKm()).isZero();
+			assertThat(l.ridesWithTransfer()).isZero();
+			assertThat(l.cablecarTrips()).isZero();
+			assertThat(l.tripsByModeBefore()).isEmpty();
+		});
+		assertThat(r.facilities()).hasSize(6).allSatisfy(f -> {
+			assertThat(f.boardings()).isZero();
+			assertThat(f.alightings()).isZero();
+			assertThat(f.boardingsWithTransitAccess()).isZero();
+			assertThat(f.alightingsWithTransitEgress()).isZero();
+			assertThat(f.accessByCategory()).isEmpty();
+			assertThat(f.egressByCategory()).isEmpty();
+			assertThat(f.boardingsPerBin()).isEmpty();
+			assertThat(f.alightingsPerBin()).isEmpty();
+		});
+		assertThat(r.od()).isEmpty();
+	}
+
+	private static FacilityRides facility(Result result, String facilityId) {
+		return result.facilities().stream().filter(f -> f.facilityId().toString().equals(facilityId)).findFirst().orElseThrow();
+	}
+
+	private static Id<TransitStopFacility> facility(String id) {
+		return Id.create(id, TransitStopFacility.class);
+	}
+
+	private static TransitDriverStartsEvent driver(String driver, String vehicle, String line) {
+		return new TransitDriverStartsEvent(0, Id.createPersonId(driver), Id.createVehicleId(vehicle),
+			Id.create(line, TransitLine.class), Id.create("r", TransitRoute.class), Id.create("0", Departure.class));
+	}
+
+	private static ActivityEndEvent end(double time, String person, String type) {
+		return new ActivityEndEvent(time, Id.createPersonId(person), null, null, type);
+	}
+
+	private static ActivityStartEvent start(double time, String person, String type) {
+		return new ActivityStartEvent(time, Id.createPersonId(person), null, null, type);
+	}
+
+	private static PersonDepartureEvent depart(double time, String person, String legMode, String routingMode) {
+		return new PersonDepartureEvent(time, Id.createPersonId(person), null, legMode, routingMode);
+	}
+
+	private static PersonEntersVehicleEvent enters(double time, String person, String vehicle) {
+		return new PersonEntersVehicleEvent(time, Id.createPersonId(person), Id.createVehicleId(vehicle));
+	}
+
+	private static PersonLeavesVehicleEvent leaves(double time, String person, String vehicle) {
+		return new PersonLeavesVehicleEvent(time, Id.createPersonId(person), Id.createVehicleId(vehicle));
+	}
+
+	private static AgentWaitingForPtEvent waits(double time, String person, Id<TransitStopFacility> at) {
+		return new AgentWaitingForPtEvent(time, Id.createPersonId(person), at, AC_C);
+	}
+
+	private static VehicleArrivesAtFacilityEvent arrives(double time, String vehicle, Id<TransitStopFacility> at) {
+		return new VehicleArrivesAtFacilityEvent(time, Id.createVehicleId(vehicle), at, 0.0);
+	}
+}
