@@ -139,7 +139,7 @@ One row per iteration and line:
 | `worstAreaLos` | Worst `areaLos` of the line's facilities; empty if no facility has a waiting area. |
 | `cabinRuns`, `cabinKm`, `cabinHours`, `seatKm` | Operation of the day. |
 | `loadFactor` | Passenger-km divided by seat-km. |
-| `peakSectionLoad`, `peakRoute`, `peakSection`, `peakHour` | The peak section load ratio, its route (the direction), its section id and the start of its hour (`HH:MM:SS`). |
+| `peakSectionLoad`, `peakRoute`, `peakSection`, `peakHour` | The peak section load ratio, its route (the direction), its section id and the start of its hour (`HH:MM:SS`). If every section load of the line is 0, the ratio is 0 and route, section and hour are empty. |
 | `cabinsLeftWithFreeSeatsWhileWaiting` | Sum over the line's facilities, as in `cablecar_stations.csv`. |
 | `censored` | People still waiting or in service at the end. |
 
@@ -188,7 +188,7 @@ The charts are in the output directory, 800 × 600 px, one per line. `<line>` is
 
 Six files and six charts describe the day of one iteration. They are in `ITERS/it.N/` with the prefix `N.`, for example `ITERS/it.0/0.cablecar_boardings.csv`, in the iterations of `writeAnalysisInterval`. The charts also need `controller.createGraphsInterval`.
 
-Time columns are `HH:MM:SS` and give the start of the bin. Boardings and waits use bins of 15 min, section loads use bins of 1 h. For each line, the rows run without gaps over the line's range of bins; a bin without events has zero counts and empty waits. The range differs by file:
+Charts over the iterations leave a gap where a value is empty (NaN): the line breaks instead of joining the neighbours. Time columns are `HH:MM:SS` and give the start of the bin. Boardings and waits use bins of 15 min, section loads use bins of 1 h. For each line, the rows run without gaps over the line's range of bins; a bin without events has zero counts and empty waits. The range differs by file:
 
 - `cablecar_boardings.csv`: from the first to the last bin with a boarding or alighting of the line, for every facility of the line.
 - `cablecar_waits.csv`: from the first to the last bin with a queue entry of the line, for every facility with at least one queue entry.
@@ -228,7 +228,7 @@ One row per section, direction and clock hour.
 | `cabinRuns` | Cabin visits at the section's start facility in the hour. |
 | `seats` | Seats offered in the hour: the visits at the start facility times the cabin capacity. |
 | `capacity` | Nominal capacity of the route, persons per hour. |
-| `loadRatio` | `passengers` / `capacity`; empty if `capacity` is 0. |
+| `loadRatio` | `passengers` / `capacity`; empty if `capacity` is 0. A gap row (an hour without riders) carries the route's capacity and a `loadRatio` of 0. |
 
 ### `cablecar_transfers.csv`
 
