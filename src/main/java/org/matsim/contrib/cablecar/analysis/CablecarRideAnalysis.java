@@ -81,7 +81,17 @@ import org.matsim.vehicles.Vehicle;
  *
  * <p>Access and egress are resolved when the trip closes, or in {@link #finish} for the trips still open: the transit
  * line of the nearest transit ride before (after) the ride within the trip, else the leg mode of the leg directly
- * before (after) it, else {@link #UNKNOWN}. An open trip has the egress {@link #UNKNOWN}.
+ * before (after) it, else {@link #UNKNOWN}. An open trip has the egress {@link #UNKNOWN}, and so has a ride with no leg
+ * before it.
+ *
+ * <p>Rides count only inside an open trip, and any entry into a vehicle consumes the stored wait of the person.
+ *
+ * <p>The mode of a trip is, in this order: {@link #CABLECAR} with a cable car ride, {@link #PT} with a transit ride,
+ * {@code walk} if all its legs are walk legs, else the routing mode of its first leg (its leg mode if that is missing),
+ * {@link #UNKNOWN} without legs. The baseline holds the mode of every trip, by person and trip index, of the first
+ * iteration {@link #startIteration} is called with, the trips still open at its end included; it is frozen at the next
+ * {@link #startIteration} and never cleared. In the first iteration every cable car trip counts as {@link #CABLECAR}; a
+ * trip index missing from the baseline counts as {@link #UNKNOWN}.
  */
 public final class CablecarRideAnalysis implements TransitDriverStartsEventHandler, AgentWaitingForPtEventHandler,
 		PersonDepartureEventHandler, PersonEntersVehicleEventHandler, PersonLeavesVehicleEventHandler,
@@ -93,6 +103,12 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	public static final int BIN_SECONDS = 900;
 	/** The category of an access or egress that is not known, and the OD station of a ride still on board. */
 	public static final String UNKNOWN = "unknown";
+	/** The mode of a trip with a ride on a cable car line. */
+	public static final String CABLECAR = "cablecar";
+	/** The mode of a trip with transit rides but none on a cable car line. */
+	public static final String PT = "pt";
+	private static final String WALK = "walk";
+	private static final String NON_NETWORK_WALK = "non_network_walk";
 
 	/**
 	 * The rides of one iteration. Lines come in the order of their first route in the service index, facilities in the
@@ -153,6 +169,10 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	/** Closed trips with at least one cable car ride, in the order in which they closed. */
 	private final List<Trip> closedCablecarTrips = new ArrayList<>();
 	private int closedPtTrips;
+	/** Mode of every trip of the first iteration, by person and trip index; filled while that iteration runs. */
+	private final Map<TripKey, String> baseline = new HashMap<>();
+	private boolean baselineStarted;
+	private boolean buildingBaseline;
 	private int linesFromDriverEvents;
 	private int linesFromSchedule;
 
@@ -187,6 +207,18 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 
 	/** Clears all state; the events of the iteration follow. */
 	public void startIteration(int iteration) {
+		if (buildingBaseline) {
+			for (Trip trip : openTrips.values()) {
+				baseline.put(new TripKey(trip.person, trip.index), trip.mode());
+			}
+			buildingBaseline = false;
+			LOG.info("mode baseline of {} trips frozen", baseline.size());
+		}
+		if (!baselineStarted) {
+			baselineStarted = true;
+			buildingBaseline = true;
+			LOG.info("the first iteration of the run is {}: its trips are the baseline of the mode before", iteration);
+		}
 		drivers.clear();
 		driverLines.clear();
 		lastCabinArrival.clear();
@@ -338,12 +370,23 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 
 	/** Books a trip that ended (or that a new trip replaced while still open). */
 	private void close(Trip trip) {
+		if (buildingBaseline) {
+			baseline.put(new TripKey(trip.person, trip.index), trip.mode());
+		}
 		if (trip.hasTransitRide()) {
 			closedPtTrips++;
 		}
 		if (!trip.rides.isEmpty()) {
 			closedCablecarTrips.add(trip);
 		}
+	}
+
+	/** The mode of the same trip in the first iteration; every cable car trip in the first iteration itself. */
+	private String modeBefore(Trip trip) {
+		return buildingBaseline ? CABLECAR : baseline.getOrDefault(new TripKey(trip.person, trip.index), UNKNOWN);
+	}
+
+	private record TripKey(Id<Person> person, int index) {
 	}
 
 	private static int binOf(double time) {
@@ -401,6 +444,24 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 			this.index = index;
 		}
 
+		/** The mode of the trip, see the class comment. */
+		String mode() {
+			if (!rides.isEmpty()) {
+				return CABLECAR;
+			}
+			if (hasTransitRide()) {
+				return PT;
+			}
+			if (legs.isEmpty()) {
+				return UNKNOWN;
+			}
+			if (legs.stream().allMatch(l -> WALK.equals(l.mode) || NON_NETWORK_WALK.equals(l.mode))) {
+				return WALK;
+			}
+			Leg first = legs.getFirst();
+			return first.routingMode != null ? first.routingMode : first.mode;
+		}
+
 		boolean hasTransitRide() {
 			return legs.stream().anyMatch(l -> l.transitLine != null);
 		}
@@ -410,6 +471,9 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		 * transit leg in that direction, else the mode of the adjacent leg, else {@link #UNKNOWN}.
 		 */
 		Category category(int leg, int step) {
+			if (leg < 0) {
+				return Category.NONE;
+			}
 			for (int j = leg + step; j >= 0 && j < legs.size(); j += step) {
 				if (legs.get(j).transitLine != null) {
 					return new Category(legs.get(j).transitLine.toString(), true);
@@ -435,6 +499,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		double passengerMeters;
 		int ridesWithTransfer;
 		int cablecarTrips;
+		final TreeMap<String, Integer> modeBefore = new TreeMap<>();
 	}
 
 	private static final class FacilityAcc {
@@ -518,15 +583,18 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 				pair.rides++;
 				pair.passengerMeters += meters;
 			}
+			String modeBefore = ridden.isEmpty() ? null : modeBefore(trip);
 			for (String lineId : ridden) {
-				lines.get(lineId).cablecarTrips++;
+				LineAcc line = lines.get(lineId);
+				line.cablecarTrips++;
+				line.modeBefore.merge(modeBefore, 1, Integer::sum);
 			}
 		}
 
 		Result result(int ptTrips) {
 			List<LineRides> lineRides = new ArrayList<>();
 			lines.forEach((id, l) -> lineRides.add(new LineRides(id, l.rides, l.passengerMeters / 1000.0,
-					l.ridesWithTransfer, l.cablecarTrips, new TreeMap<>())));
+					l.ridesWithTransfer, l.cablecarTrips, l.modeBefore)));
 			List<FacilityRides> facilityRides = new ArrayList<>();
 			for (FacilityAcc f : facilities.values()) {
 				facilityRides.add(new FacilityRides(f.route.lineId(), f.route.routeId(), f.stop.stationId(),

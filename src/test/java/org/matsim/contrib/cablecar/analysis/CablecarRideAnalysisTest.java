@@ -93,7 +93,7 @@ class CablecarRideAnalysisTest {
 		assertThat(l1.ridesWithTransfer()).isEqualTo(1);                   // x1 from the feeder
 		assertThat(l1.cablecarTrips()).isEqualTo(4);
 		assertThat(l1.passengerKm()).isCloseTo(AC_KM + 2 * 1.540, within(1e-9)); // x1 A–C, x2 and x6 A–B, x5 none
-		assertThat(l1.tripsByModeBefore()).isEmpty();
+		assertThat(l1.tripsByModeBefore()).containsExactly(entry("cablecar", 4));  // first iteration of the run
 		FacilityRides a = facility(r, "cc_AC_A");
 		assertThat(a.boardings()).isEqualTo(4);
 		assertThat(a.boardingsWithTransitAccess()).isEqualTo(1);
@@ -188,6 +188,40 @@ class CablecarRideAnalysisTest {
 		assertThat(facility(r, "cc_AC_B").egressByCategory()).containsExactly(entry("feeder", 1));
 	}
 
+	@Test
+	void modeBeforeIsTheSameTripInTheFirstIteration() {
+		analysis.startIteration(5);
+		process(concat(drivers(), carTrip("c1", 20000), carTrip("c1", 20700), walkTrip("w1", 20000), busTrip("b1", 20000),
+			cablecarTrip("k1", 21000)));
+		assertThat(analysis.finish().lines().getFirst().tripsByModeBefore()).containsExactly(entry("cablecar", 1));
+
+		analysis.startIteration(6);
+		process(concat(drivers(), cablecarTrip("c1", 20000), carTrip("c1", 20700), cablecarTrip("w1", 21000),
+			cablecarTrip("b1", 21200), cablecarTrip("k1", 21400), cablecarTrip("n1", 21600)));
+		LineRides l1 = analysis.finish().lines().getFirst();
+		assertThat(l1.rides()).isEqualTo(5);
+		assertThat(l1.tripsByModeBefore()).containsExactly(entry("cablecar", 1), entry("car", 1), entry("pt", 1),
+			entry("unknown", 1), entry("walk", 1));      // k1, c1, b1, n1, w1 (walk-only although routed as pt)
+	}
+
+	@Test
+	void aTripStillOpenAtTheEndOfTheFirstIterationIsInTheBaseline() {
+		analysis.startIteration(5);
+		process(concat(drivers(), new Event[] {end(20000, "o1", "h"), depart(20000, "o1", "car", "car")}));
+		analysis.startIteration(6);
+		process(concat(drivers(), cablecarTrip("o1", 21000)));
+		assertThat(analysis.finish().lines().getFirst().tripsByModeBefore()).containsExactly(entry("car", 1));
+	}
+
+	@Test
+	void aRideWithoutALegBeforeHasTheEgressUnknown() {
+		Result r = run(concat(drivers(), new Event[] {end(21000, "g", "h"), waits(21400, "g", AC_A),
+			arrives(21600, "cc_AC_0", AC_A), enters(21611, "g", "cc_AC_0"), arrives(21868, "cc_AC_0", AC_B),
+			leaves(21870, "g", "cc_AC_0"), depart(21871, "g", "walk", "pt"), start(21990, "g", "w")}));
+
+		assertThat(facility(r, "cc_AC_B").egressByCategory()).containsExactly(entry("unknown", 1));
+	}
+
 	// --- helpers -----------------------------------------------------------------------------------------------
 
 	/** The events of the brief's table in time order. */
@@ -232,6 +266,40 @@ class CablecarRideAnalysisTest {
 		e.add(depart(22150, "x1", "walk", "pt"));
 		e.add(start(22300, "x1", "w"));
 		return e.toArray(Event[]::new);
+	}
+
+	private static Event[] concat(Object... parts) {
+		List<Event> e = new ArrayList<>();
+		for (Object part : parts) {
+			e.addAll(List.of((Event[]) part));
+		}
+		return e.toArray(Event[]::new);
+	}
+
+	private static Event[] drivers() {
+		return new Event[] {driver("pt_bus_F_0", "bus_F_0", "feeder"), driver("pt_cc_AC_0", "cc_AC_0", "cc_L1")};
+	}
+
+	private static Event[] carTrip(String p, double t) {
+		return new Event[] {end(t, p, "h"), depart(t, p, "car", "car"), enters(t, p, p + "_car"),
+			leaves(t + 300, p, p + "_car"), start(t + 300, p, "w")};
+	}
+
+	private static Event[] walkTrip(String p, double t) {
+		return new Event[] {end(t, p, "h"), depart(t, p, "walk", "pt"), start(t + 300, p, "w")};
+	}
+
+	private static Event[] busTrip(String p, double t) {
+		return new Event[] {end(t, p, "h"), depart(t, p, "walk", "pt"), depart(t + 100, p, "pt", "pt"),
+			enters(t + 100, p, "bus_F_0"), leaves(t + 300, p, "bus_F_0"), depart(t + 300, p, "walk", "pt"),
+			start(t + 500, p, "w")};
+	}
+
+	private static Event[] cablecarTrip(String p, double t) {
+		return new Event[] {end(t, p, "h"), depart(t, p, "walk", "pt"), depart(t + 100, p, "pt", "pt"),
+			waits(t + 100, p, AC_A), arrives(t + 200, "cc_AC_0", AC_A), enters(t + 211, p, "cc_AC_0"),
+			arrives(t + 468, "cc_AC_0", AC_B), leaves(t + 470, p, "cc_AC_0"), depart(t + 470, p, "walk", "pt"),
+			start(t + 600, p, "w")};
 	}
 
 	/** Starts iteration 0, sends the events and finishes. */
