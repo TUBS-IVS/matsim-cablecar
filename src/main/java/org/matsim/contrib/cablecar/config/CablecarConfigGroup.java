@@ -46,8 +46,9 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	public Map<String, String> getComments() {
 		Map<String, String> comments = super.getComments();
 		comments.put(CABLECAR_FILE, "Path to cablecar.xml, relative to the config file. Required.");
-		comments.put(WRITE_ANALYSIS_INTERVAL, "Write the analysis files in the first and last iteration and every n-th iteration. "
-				+ "0 switches them off; operation and events are not affected. Default: 1.");
+		comments.put(WRITE_ANALYSIS_INTERVAL, "Write the per-iteration analysis files and charts in the first and last iteration "
+				+ "and every n-th iteration. 0 switches them off. The over-iteration files (cablecar_stats.csv and others) "
+				+ "are written in every iteration. Operation and events are not affected. Default: 1.");
 		comments.put(WRITE_GEOMETRY, "Write the geometry once at startup. Default: true.");
 		return comments;
 	}

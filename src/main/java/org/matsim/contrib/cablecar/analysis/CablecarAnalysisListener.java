@@ -43,9 +43,10 @@ import org.matsim.core.controler.listener.StartupListener;
 
 /**
  * Writes the geometry once at startup if {@code writeGeometry} is on. Starts the events analysis in every iteration
- * and, in the iterations that write outputs, evaluates its measures and
- * writes the three analysis files (§7.5) and the cabin trajectories (§8.2). An iteration writes if {@code writeAnalysisInterval > 0} and it is the
- * first, the last or a multiple of the interval. The analysis runs in every iteration; it only observes.
+ * and, in the iterations that write outputs, evaluates its measures and writes the three analysis files (§7.5) and the
+ * cabin trajectories (§8.2). An iteration writes if {@code writeAnalysisInterval > 0} and it is the first, the last one
+ * (as {@link IterationStartsEvent#isLastIteration()} reports it, which includes an early end by a termination criterion)
+ * or a multiple of the interval. The analysis runs in every iteration; it only observes.
  */
 public final class CablecarAnalysisListener implements StartupListener, IterationStartsListener, IterationEndsListener {
 
@@ -55,6 +56,7 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 	private final OutputDirectoryHierarchy io;
 	private final Config config;
 
+	private boolean writing;
 	private PassengerFile passengers;
 
 	@Inject
@@ -78,9 +80,13 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 	@Override
 	public void notifyIterationStarts(IterationStartsEvent event) {
 		int iteration = event.getIteration();
+		int interval = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getWriteAnalysisInterval();
+		writing = OutputGates.isAnalysisIteration(iteration, config.controller().getFirstIteration(),
+				event.isLastIteration(), interval);
 		PassengerRowSink sink = PassengerRowSink.NONE;
-		if (writes(iteration)) {
-			passengers = CablecarReportWriter.openPassengers(io.getIterationFilename(iteration, CablecarReportWriter.PASSENGERS_FILE));
+		if (writing) {
+			passengers = CablecarReportWriter.openPassengers(io.getIterationFilename(iteration, CablecarReportWriter.PASSENGERS_FILE),
+					config.global().getDefaultDelimiter());
 			sink = passengers;
 		}
 		analysis.startIteration(iteration, sink);
@@ -90,22 +96,18 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 	public void notifyIterationEnds(IterationEndsEvent event) {
 		double endTime = analysis.lastEventTime();
 		Result result = analysis.finish(Double.isFinite(endTime) ? endTime : 0);
-		if (passengers == null) {
+		if (!writing) {
 			return;
 		}
 		passengers.close();
 		passengers = null;
 		int iteration = event.getIteration();
+		String delimiter = config.global().getDefaultDelimiter();
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(result.measures(), spec);
-		CablecarReportWriter.writeStations(evaluations, io.getIterationFilename(iteration, CablecarReportWriter.STATIONS_FILE));
+		CablecarReportWriter.writeStations(evaluations, io.getIterationFilename(iteration, CablecarReportWriter.STATIONS_FILE),
+				delimiter);
 		CablecarReportWriter.writeQueuePerMinute(evaluations,
-				io.getIterationFilename(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE));
+				io.getIterationFilename(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE), delimiter);
 		trajectories.write(io.getIterationFilename(iteration, CablecarTrajectoryExporter.FILE));
-	}
-
-	private boolean writes(int iteration) {
-		int interval = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getWriteAnalysisInterval();
-		return interval > 0 && (iteration == config.controller().getFirstIteration()
-				|| iteration == config.controller().getLastIteration() || iteration % interval == 0);
 	}
 }
