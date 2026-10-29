@@ -284,6 +284,19 @@ The charts are in the same directory, 1024 × 768 px, one per line, with the tit
 | `cablecar_transfers_<line>.png` | Horizontal stacked bars in %: for each station one bar for access (boarding) and one for egress (alighting), by category. At most eight categories; the rest are folded into `other`. |
 | `cablecar_los_<line>.png` | Horizontal stacked bars in %: LOS A to F per boarding facility, one bar for the day and one for the peak hour. The grade of the waiting area is part of the bar label. |
 
+## Re-analysing a finished run
+
+The analysis files can be made again from the events files of a finished run, without a new simulation. `MatsimEventsReader` does not know the two cable car events, so the reanalysis registers a mapper for `cablecarPassengerService` and `cablecarStopVisitClosed` (`CablecarEvents.registerMappers`). It then sends the events through the same analyses and the same writer (`CablecarIterationWriter`) as the live run, so the CSV files equal the live files byte for byte. The charts are drawn again and are not compared.
+
+```
+java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --run <run directory> --iterations 0,50,100 [--out <directory>]
+```
+
+- **Reads** from the run directory: `output_config.xml`, the output network, transit schedule and transit vehicles, the specification (`output_cablecar.xml`, or for a v1 run the copy `cablecar.xml`), and `ITERS/it.N/[runId.]N.events.xml[.gz|.zst]` for every iteration asked for. Events must have been written for these iterations (`controller.writeEventsInterval`).
+- **Writes** into `--out`, by default `<run>/cablecar-reanalysis`. The per-iteration files of iteration N go into `it.N/`, with the same names as in `ITERS/it.N`. The over-iteration files (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`) go into the root and hold only the iterations given.
+- **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run.
+- **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.
+
 ## Comparison with Flesser, Shalaby & Friedrich (2024)
 
 - Flesser's W = (L₀ + L)/μ is an aggregate queue measure. The report shows individual waits instead. The two are related but not the same quantity.

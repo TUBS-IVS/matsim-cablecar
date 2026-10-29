@@ -1,0 +1,194 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.events.CablecarEvents;
+import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.events.EventsUtils;
+import org.matsim.core.events.MatsimEventsReader;
+import org.matsim.core.network.io.MatsimNetworkReader;
+import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.pt.transitSchedule.api.TransitScheduleReader;
+import org.matsim.vehicles.MatsimVehicleReader;
+
+/**
+ * Re-analyses a finished run from its events files (K2), without a new simulation. It reads the output config, network,
+ * transit schedule and transit vehicles of the run, the cable car specification ({@code output_cablecar.xml}, or for a
+ * v1 run {@code cablecar.xml}) and the events file {@code ITERS/it.N/[runId.]N.events.xml[.gz|.zst]} of every iteration
+ * asked for. It sends them through the same analyses and the same {@link CablecarIterationWriter} as the live run, so the
+ * files equal the live files.
+ *
+ * <p>
+ * Every iteration asked for writes its per-iteration files into {@code it.N} of the output directory, and the
+ * over-iteration files of the iterations asked for go into its root. The history starts at the first iteration given,
+ * which is also the baseline of the mode before. The charts follow {@code controller.createGraphsInterval} of the run,
+ * with the last iteration given as the last one.
+ *
+ * <p>
+ * Command line: {@code --run <dir> --iterations 0,50,100 [--out <dir>]}; the default output directory is
+ * {@code <run>/cablecar-reanalysis}.
+ */
+public final class CablecarReanalysis {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarReanalysis.class);
+
+	public static final String DEFAULT_OUTPUT = "cablecar-reanalysis";
+
+	private CablecarReanalysis() {
+	}
+
+	public static void main(String[] args) {
+		Path run = null;
+		Path out = null;
+		List<Integer> iterations = null;
+		for (int i = 0; i < args.length; i++) {
+			String name = args[i];
+			if (!List.of("--run", "--iterations", "--out").contains(name) || i + 1 >= args.length) {
+				throw new IllegalArgumentException("usage: --run <dir> --iterations 0,50,100 [--out <dir>]; got " + name);
+			}
+			String value = args[++i];
+			switch (name) {
+				case "--run" -> run = Path.of(value);
+				case "--out" -> out = Path.of(value);
+				default -> iterations = parseIterations(value);
+			}
+		}
+		if (run == null || iterations == null) {
+			throw new IllegalArgumentException("usage: --run <dir> --iterations 0,50,100 [--out <dir>]");
+		}
+		reanalyse(run, iterations, out != null ? out : run.resolve(DEFAULT_OUTPUT));
+	}
+
+	private static List<Integer> parseIterations(String value) {
+		List<Integer> iterations = new ArrayList<>();
+		for (String part : value.split(",")) {
+			iterations.add(Integer.parseInt(part.trim()));
+		}
+		return iterations;
+	}
+
+	/** Re-analyses {@code iterations} of the run in {@code runDirectory}, in the order given, into {@code outputDirectory}. */
+	public static void reanalyse(Path runDirectory, List<Integer> iterations, Path outputDirectory) {
+		if (iterations.isEmpty()) {
+			throw new IllegalArgumentException("no iterations given");
+		}
+		Config config = ConfigUtils.loadConfig(runDirectory.resolve("output_config.xml").toString());
+		String prefix = config.controller().getRunId() == null ? "" : config.controller().getRunId() + ".";
+		Scenario scenario = ScenarioUtils.createScenario(config);
+		new MatsimNetworkReader(scenario.getNetwork()).readFile(find(runDirectory, prefix + "output_network.xml", ".zst", ".gz", "").toString());
+		new TransitScheduleReader(scenario).readFile(find(runDirectory, prefix + "output_transitSchedule.xml", ".zst", ".gz", "").toString());
+		new MatsimVehicleReader(scenario.getTransitVehicles())
+				.readFile(find(runDirectory, prefix + "output_transitVehicles.xml", ".zst", ".gz", "").toString());
+		Path specFile = findSpecification(runDirectory, prefix);
+		CablecarSpecification spec = CablecarReader.read(toUrl(specFile));
+		scenario.addScenarioElement(CablecarSpecification.ELEMENT_NAME, spec);
+		LOG.info("re-analysing iterations {} of {} with the specification {}", iterations, runDirectory, specFile);
+
+		CablecarServiceIndex index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		CablecarRideAnalysis rides = new CablecarRideAnalysis(index, scenario);
+		CablecarOperationAnalysis operation = new CablecarOperationAnalysis(index, spec, scenario.getNetwork());
+		CablecarTrajectoryExporter trajectories = new CablecarTrajectoryExporter(index, spec, config);
+		CablecarIterationWriter writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, spec,
+				config.global().getDefaultDelimiter(), new CablecarIterationWriter.Files() {
+					@Override
+					public String output(String name) {
+						return outputDirectory.resolve(prefix + name).toString();
+					}
+
+					@Override
+					public String iteration(int iteration, String name) {
+						return outputDirectory.resolve("it." + iteration).resolve(prefix + iteration + "." + name).toString();
+					}
+				});
+
+		int graphsInterval = config.controller().getCreateGraphsInterval();
+		for (int k = 0; k < iterations.size(); k++) {
+			int iteration = iterations.get(k);
+			Path eventsFile = find(runDirectory.resolve("ITERS").resolve("it." + iteration),
+					prefix + iteration + ".events.xml", ".zst", ".gz", "");
+			try {
+				Files.createDirectories(outputDirectory.resolve("it." + iteration));
+			} catch (IOException e) {
+				throw new UncheckedIOException("cannot create " + outputDirectory, e);
+			}
+			EventsManager events = EventsUtils.createEventsManager();
+			events.addHandler(analysis);
+			events.addHandler(rides);
+			events.addHandler(operation);
+			events.addHandler(trajectories);
+			events.resetHandlers(iteration);
+			writer.startIteration(iteration, true);
+			events.initProcessing();
+			MatsimEventsReader reader = new MatsimEventsReader(events);
+			CablecarEvents.registerMappers(reader);
+			reader.readFile(eventsFile.toString());
+			events.finishProcessing();
+			boolean last = k == iterations.size() - 1;
+			writer.finishIteration(iteration, OutputGates.chartsActive(iteration, last, graphsInterval));
+			LOG.info("iteration {} re-analysed from {}", iteration, eventsFile);
+		}
+	}
+
+	private static Path findSpecification(Path runDirectory, String prefix) {
+		for (String name : List.of(prefix + "output_cablecar.xml", "output_cablecar.xml", prefix + "cablecar.xml",
+				"cablecar.xml")) {
+			Path file = runDirectory.resolve(name);
+			if (Files.isRegularFile(file)) {
+				return file;
+			}
+		}
+		throw new IllegalArgumentException("no output_cablecar.xml and no cablecar.xml in " + runDirectory);
+	}
+
+	/** The file {@code base} followed by one of {@code extensions} ("" for none), or an exception. */
+	private static Path find(Path directory, String base, String... extensions) {
+		for (String extension : extensions) {
+			Path file = directory.resolve(base + extension);
+			if (Files.isRegularFile(file)) {
+				return file;
+			}
+		}
+		throw new IllegalArgumentException("no " + base + "[" + String.join("|", extensions) + "] in " + directory);
+	}
+
+	private static java.net.URL toUrl(Path file) {
+		try {
+			return file.toUri().toURL();
+		} catch (java.net.MalformedURLException e) {
+			throw new IllegalArgumentException("not a file: " + file, e);
+		}
+	}
+}
