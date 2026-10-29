@@ -55,7 +55,8 @@ public final class CablecarQSimModule extends AbstractQSimModule {
 				.to(ComplexTransitStopHandlerFactory.class);
 		// a singleton, so the logging listener and the provided factory share the counts of this QSim
 		bind(CablecarTransitStopHandlerFactory.class).in(Singleton.class);
-		bind(CablecarStopHandlerLog.class).asEagerSingleton();
+		// a plain singleton: built only if the QSim component is selected, not at every QSim creation
+		bind(CablecarStopHandlerLog.class).in(Singleton.class);
 		addQSimComponentBinding(STOP_HANDLER_LOG).to(CablecarStopHandlerLog.class);
 	}
 

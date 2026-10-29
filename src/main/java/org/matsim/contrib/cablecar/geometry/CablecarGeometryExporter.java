@@ -115,13 +115,11 @@ public final class CablecarGeometryExporter {
 			CablecarGeometry geometry, CoordinateTransformation toWgs84) {
 		List<List<Double>> coordinates = new ArrayList<>();
 		for (Coord vertex : geometry.vertices()) {
-			List<Double> position = position(toWgs84, vertex, geometry.heightsConsistent());
-			// a repeated position adds neither length nor shape
-			if (coordinates.isEmpty() || !coordinates.get(coordinates.size() - 1).equals(position)) {
-				coordinates.add(position);
-			}
+			coordinates.add(position(toWgs84, vertex, geometry.heightsConsistent()));
 		}
-		if (coordinates.size() < 2) {
+		// the written coordinates stay as they are; only the count of distinct consecutive points decides
+		long distinct = coordinates.stream().distinct().count();
+		if (distinct < 2) {
 			LOG.warn("cable car section '{}' is left out of {}: it has one point after deduplication", section.id(), FILE);
 			return Optional.empty();
 		}
