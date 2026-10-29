@@ -50,4 +50,10 @@ class FlesserLevelOfServiceTest {
 		assertThat(FlesserLevelOfService.areaPerPerson(0.20)).isEqualTo(Grade.E);
 		assertThat(FlesserLevelOfService.areaPerPerson(0.19)).isEqualTo(Grade.F);
 	}
+
+	@Test
+	void personsAtAreaLimit() {
+		assertThat(FlesserLevelOfService.personsAtAreaLimit(60)).isEqualTo(200);
+		assertThat(FlesserLevelOfService.personsAtAreaLimit(40)).isEqualTo(133);
+	}
 }
