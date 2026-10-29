@@ -38,7 +38,7 @@ arrival <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling
 | `boardingClose` | End of the boarding window, and the departure of the cabin. A boarding must end by then. |
 | `ropeCoupling` | Default `boardingClose`. The time from `boardingClose` to `ropeCoupling` is added to the travel time to the next station. |
 
-At the last station of a route boarding is off and only alighting happens. The cabin departs at `alightingClose` there. The validator checks the order of the offsets (`WINDOW_ORDER`) and that the windows are long enough: everyone must be able to get off (`ALIGHTING_BUDGET`), and a queue head must fit into an empty cabin (`BOARDING_SUPPORT`).
+At the last station of a route boarding is off and only alighting happens. The cabin departs at `alightingClose` there. The validator checks the order of the offsets (`WINDOW_ORDER`) and that the windows are long enough: everyone must be able to get off (`ALIGHTING_BUDGET`), and a queue head must fit into an empty cabin (`BOARDING_SUPPORT`). It also warns, without stopping the run, when a full cabin cannot board in the boarding window (`BOARDING_BUDGET`). A station is built so that a full cabin can board: the examples give 10 seats and at most 2.0 s per person a 24 s window.
 
 ![One real cabin visit at station M in the evening peak: alighting and boarding windows, every passenger's service time, rope coupling](img/station-visit.png)
 
@@ -88,16 +88,18 @@ If more than one applies, the reason is the first in the order `TERMINUS`, `FULL
 
 ## Parallel boarding
 
-Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin that closes first among those that can serve it. Virtual service times do not depend on the order in which the engine calls the cabins of one second. With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
+Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin where it can start first, and on a tie to the one that closes first. Virtual service times do not depend on the order in which the engine calls the cabins of one second. With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
 
-In real detachable gondola stations several cabins are often in the boarding zone at once. One boarding window per queue would underestimate capacity: with a 12 s headway it would allow at most 12 s of boarding per cabin. The model works like this:
+In real detachable gondola stations several cabins are in the boarding zone at once, and their doors work side by side. One boarding window per queue would underestimate capacity: with a 12 s headway it would allow at most 12 s of boarding per cabin. The model works like this:
 
 - A state shared by all cabins at a stop facility marks the people whose boarding has started. A person stays in MATSim's waiting list until the boarding is complete, so without the marker a second cabin could pick the same person. The marker also covers touching windows, such as a 12 s window at a 12 s headway: cabin n completes its last services at its closing call in the same second in which cabin n+1 opens.
-- Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in queue order, the head. The head goes to the boarding cabin that closes first among those that can serve it by their close, given each cabin's channel free time, a free seat and the fill limit of the sharing rule. Ties are broken by vehicle id. A cabin starts the head only if it is that cabin. Otherwise it leaves the head to the other cabin and starts nobody else in this call.
+- Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in queue order, the head. Among the boarding cabins that can serve the head by their close, given each cabin's channel free time, a free seat and the fill limit of the sharing rule, the head goes to the one where its boarding can start first. Ties go to the cabin that closes first, then to the smaller vehicle id. A cabin starts the head only if it is that cabin. Otherwise it leaves the head to the other cabin and starts nobody else in this call.
 - There is no overtaking. If the head fits in no boarding cabin, nobody behind it starts, and cabins whose window closes leave with free seats.
 - With only one cabin boarding at a time, the rules are those of [Alighting, then boarding](#alighting-then-boarding).
 
 `stillWaiting` in the `cablecarStopVisitClosed` event and the statistic `cabinsLeftWithFreeSeatsWhileWaiting` count people already in service with another cabin at parallel-boarding stops.
+
+Why the earliest start and not the earliest departure: if the head always waited for the cabin that departs first, a busy door there would block the free door of the next cabin, and only one door would work at a time. With a permanent queue, 10 seats, a 12 s headway and 1.0 to 2.0 s per person, that reaches about 46 boardings a minute even with long windows, and only a third of the cabins leave full. With the earliest start and windows of at least capacity × longest boarding (here 20 s), every cabin leaves full and the station reaches the nominal 50 a minute.
 
 ## Sharing rule
 

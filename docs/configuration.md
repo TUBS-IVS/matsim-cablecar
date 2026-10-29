@@ -83,20 +83,20 @@ This is the file of the Sioux Falls example, `scenarios/siouxfalls/cablecar.xml`
 		<!-- A route is one direction. The first cabin leaves W (its boarding close) at 06:00:00, then
 		     one every 12 s until 20:00:00. All offsets are seconds after the cabin's arrival. -->
 		<route id="WE" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
-			<!-- First station: boarding only, from 0 s to 12 s. Rope coupling at 16 s. -->
-			<stop station="W" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
+			<!-- First station: boarding only, from 0 s to 24 s. Rope coupling at 28 s. -->
+			<stop station="W" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="60"/>
-			<!-- Middle station: alighting until 12 s, boarding from 12 s to 20 s, rope coupling at 24 s. -->
-			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="20" ropeCoupling="24"
+			<!-- Middle station: alighting until 12 s, boarding from 12 s to 36 s, rope coupling at 40 s. -->
+			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
 				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
 			<!-- Last station: alighting only, so no boarding attributes. -->
 			<stop station="E" alightingClose="12" alightingProfile="alight"/>
 		</route>
 		<!-- The opposite direction uses the same sections. -->
 		<route id="EW" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
-			<stop station="E" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
+			<stop station="E" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="60"/>
-			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="20" ropeCoupling="24"
+			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
 				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
 			<stop station="W" alightingClose="12" alightingProfile="alight"/>
 		</route>
@@ -107,6 +107,7 @@ This is the file of the Sioux Falls example, `scenarios/siouxfalls/cablecar.xml`
 Reading the example:
 
 - A 10-seat cabin every 12 s gives a nominal capacity of 3,000 persons per hour and direction.
+- The boarding windows fit a full cabin: 10 seats × 2.0 s longest boarding = 20 s, and the windows last 24 s. With a cabin every 12 s, two cabins board at the same time, see [Parallel boarding](model.md#parallel-boarding).
 - `firstDeparture` and `lastDeparture` are the departures that passengers see at the first station, that is its boarding close.
 - At the first station the alighting window is empty (`alightingClose` is left out, its default is 0). At the last station boarding is off.
 - The file has no `geoAnchor` and no geometry. The coordinate system of the scenario can be transformed to WGS84, and the sections are drawn as straight lines.
@@ -279,6 +280,7 @@ The validator reports every problem with a code and a location, for example `rou
 | `TRAVEL_TIME` | `travelTimeSeconds <= 0` on a section. |
 | `ALIGHTING_BUDGET` | capacity x longest alighting duration > `alightingClose`. Everyone must be able to get off. |
 | `BOARDING_SUPPORT` | Longest boarding duration > `boardingClose - boardingOpen`. A queue head must fit into an empty cabin. |
+| `BOARDING_BUDGET` | Warning only, the run goes on: capacity x longest boarding duration > `boardingClose - boardingOpen`. A full cabin cannot board in the window. `CablecarScenarioValidator.warnings` reports it, and `CablecarSupplyBuilder.addCablecars` logs it. |
 | `UNBOUNDED_PROFILE` | A gamma or lognormal profile has no truncation. |
 | `NON_POSITIVE_DURATION` | The smallest possible duration of a profile is <= 0. |
 | `SHARING_RULE` | `partySize < 1`, `aloneUpToQueue < 0` or `fullFromQueue <= aloneUpToQueue`; a stop references a rule with a `partySize` above the line's capacity; or a stop that does not board references a rule. |

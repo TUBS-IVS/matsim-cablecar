@@ -113,6 +113,8 @@ The validator rejects a scenario before the run if:
 - `maximum boarding duration > boarding window`. A queue head must always be able to board an empty cabin.
 - a distribution is unbounded and has no explicit truncation.
 
+It warns, without stopping the run, if `capacity × maximum boarding duration > boarding window` (`BOARDING_BUDGET`): a station is built so that a full cabin can board (owner decision 2026-10-29, §14).
+
 If an alighting does not fit at runtime anyway, the run aborts with an invariant error. The passenger is never carried past the destination.
 
 ### 5.3 Boarding rules (proposed, taken over from V14)
@@ -140,7 +142,7 @@ Example (V14 case S3): durations 1.0, 1.4, 1.7, 1.5, 1.6 and 1.8 s in an 8 s win
 Several cabins of the same station and direction may board at the same time, so their boarding windows may overlap. In real detachable gondola stations several cabins are often in the boarding zone at once. A limit of one window per queue would underestimate capacity: with a 12 s headway it allows at most 12 s of boarding per cabin.
 
 - **Station-wide in-service marker.** A shared state per stop facility holds the persons whose boarding has started. Such a person stays in MATSim's waiting list until the callback completes, so without the marker a second cabin could pick the same person. The marker also covers windows that touch, for example a 12 s window at a 12 s headway. There, cabin n completes its last services at its closing call in the same second in which cabin n+1 opens, and SBB orders same-second calls of different vehicles by driver id. This is a marker on the existing waiting list, not a second queue.
-- **Assignment rule (proposed).** Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in queue order (the head). The head goes to the boarding cabin that closes first among those that can serve it by their close, given each cabin's channel free time, a free seat and the fill limit of §5.7. A cabin starts the head only if it is that cabin. Otherwise it leaves the head for the other cabin and starts nobody else in this call. The carry-over clock of §5.4 ensures that waiting for the next call costs no simulated time.
+- **Assignment rule (decided 2026-10-29).** Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in queue order (the head). Among the boarding cabins that can serve the head by their close, given each cabin's channel free time, a free seat and the fill limit of §5.7, the head goes to the one where its boarding can start first; ties go to the cabin that closes first, then to the smaller vehicle id. The first version sent the head to the cabin that closes first. Then a busy door of that cabin blocked the free door of the next one, and with a permanent queue the station reached only about 46 of a nominal 50 boardings a minute even with long windows. With the new rule and windows of at least capacity × longest boarding, every cabin leaves full. A cabin starts the head only if it is that cabin. Otherwise it leaves the head for the other cabin and starts nobody else in this call. The carry-over clock of §5.4 ensures that waiting for the next call costs no simulated time.
 - **No overtaking.** If the head fits in no boarding cabin, nobody behind starts, and cabins whose window closes leave with free seats. This is the rule of §5.3, applied across the station.
 - With only one cabin boarding at a time, the rules reduce to §5.3.
 
@@ -370,7 +372,7 @@ v1 makes **one example run** with a first cable car line **(decided)**. The buil
 | T19 | Geometry invariance | With and without geometry: identical events, routes and scores. |
 | T20 | GeoJSON | Valid WGS84; towers deduplicated; heights kept; schematic flag without geometry. |
 | T21 | Trajectories | Monotone progress, correct endpoints, correct reverse direction; a missing arrival is marked incomplete. |
-| T22 | Parallel boarding | Two cabins with overlapping windows serve one queue. Nobody is served twice, and the head goes to the cabin that closes first. Touching windows (close and open in the same second, in both call orders) never select a person twice. Throughput exceeds that of one cabin at a time. |
+| T22 | Parallel boarding | Two cabins with overlapping windows serve one queue. Nobody is served twice, and the head goes to the cabin where it can start first, on a tie to the one that closes first. Touching windows (close and open in the same second, in both call orders) never select a person twice. Throughput exceeds that of one cabin at a time. With windows that fit a full cabin, a permanent queue fills every cabin. |
 | T23 | Sharing rule, fill limit | 6 seats, p = 2, qa = 4, qf = 8, constant 1 s: 3 waiting → 2 board and the cabin closes with `SHARING_LIMIT`, the third boards the next cabin; 6 waiting → 4 board; 9 waiting → 6 board (`FULL`). With 2 through passengers and 3 waiting nobody boards. Without a rule all 3 board the first cabin. |
 | T24 | Sharing rule, growing queue | The head is declined; arrivals first seen at 5 s raise the limit; the head boards the same cabin with virtual start 5 s, not earlier. |
 | T25 | Sharing rule, parallel boarding | A cabin at its limit leaves the head to another boarding cabin that can take it; nobody is served twice, in both call orders. |
@@ -408,6 +410,10 @@ The review of the implementation plan added these decisions:
 - **Upstream fix:** no pull request for now; the issue stays open as reported (§6).
 - **Repository:** stays private for now.
 - **Plan decisions:** all builder decisions listed in the plan are accepted, except the waiting area, which the owner changed as above, and the Sioux Falls engine baseline, which was dropped.
+
+The review of the first Sioux Falls run (2026-10-29) added:
+
+- **Full cabins:** a station is built so that a full cabin can board, so the nominal capacity can be used. The head goes to the cabin where it can start first (§5.5), the examples use boarding windows of 24 s for 10 seats and at most 2 s per person, and the validator warns about shorter windows (`BOARDING_BUDGET`, §5.2).
 
 No open decisions remain for v1.
 
