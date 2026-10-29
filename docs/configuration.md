@@ -71,34 +71,34 @@ This is the file of the Sioux Falls example, `scenarios/siouxfalls/cablecar.xml`
 	<serviceTimeProfile id="alight" type="triangular" min="0.6" mode="0.9" max="1.2"/>
 
 	<!-- Stations: x and y are in the scenario's coordinate system, here EPSG:26914. -->
-	<station id="W" name="West" x="683600" y="4823900"/>
-	<station id="M" name="Middle" x="684800" y="4824150"/>
-	<station id="E" name="East" x="686250" y="4824200"/>
+	<station id="S" name="South" x="681360" y="4822060"/>
+	<station id="M" name="Middle" x="681220" y="4823660"/>
+	<station id="N" name="North" x="681150" y="4825900"/>
 
 	<line id="L1" cabinType="cabin10">
 		<!-- Sections: the travel time in whole seconds and the operational distance in meters. -->
-		<section id="WM" from="W" to="M" travelTimeSeconds="205" distanceMeters="1227"/>
-		<section id="ME" from="M" to="E" travelTimeSeconds="242" distanceMeters="1451"/>
+		<section id="SM" from="S" to="M" travelTimeSeconds="268" distanceMeters="1606"/>
+		<section id="MN" from="M" to="N" travelTimeSeconds="374" distanceMeters="2241"/>
 
-		<!-- A route is one direction. The first cabin leaves W (its boarding close) at 06:00:00, then
+		<!-- A route is one direction. The first cabin leaves S (its boarding close) at 06:00:00, then
 		     one every 12 s until 20:00:00. All offsets are seconds after the cabin's arrival. -->
-		<route id="WE" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
+		<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
 			<!-- First station: boarding only, from 0 s to 24 s. Rope coupling at 28 s. -->
-			<stop station="W" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
+			<stop station="S" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="60"/>
 			<!-- Middle station: alighting until 12 s, boarding from 12 s to 36 s, rope coupling at 40 s. -->
 			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
 				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
 			<!-- Last station: alighting only, so no boarding attributes. -->
-			<stop station="E" alightingClose="12" alightingProfile="alight"/>
+			<stop station="N" alightingClose="12" alightingProfile="alight"/>
 		</route>
 		<!-- The opposite direction uses the same sections. -->
-		<route id="EW" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
-			<stop station="E" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
+		<route id="NS" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
+			<stop station="N" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="60"/>
 			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
 				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
-			<stop station="W" alightingClose="12" alightingProfile="alight"/>
+			<stop station="S" alightingClose="12" alightingProfile="alight"/>
 		</route>
 	</line>
 </cablecar>

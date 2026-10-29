@@ -201,7 +201,7 @@ def station_visit(run: Run, out: Path, cabins=5):
     fig = neon.card(10, 6.0, "Anatomy of a station visit",
                     f"Station {focus.station}, direction {run.line.arrow(focus.route)}, {day_part(focus.minute)} peak: "
                     f"{number_word(cabins)} consecutive cabins, which take {min(boarded)} to {max(boarded)} people each "
-                    f"while at most {waiting} wait.\n{rhythm}", run.footer)
+                    f"while {'nobody waits' if waiting == 0 else f'at most {waiting} wait'}.\n{rhythm}", run.footer)
     ax = fig.add_axes([0.13, 0.15, 0.645, 0.59])
     neon.style_axes(ax, grid_axis=None)
     h = 0.52

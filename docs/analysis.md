@@ -158,25 +158,15 @@ These charts are drawn from iteration 100 of the Sioux Falls example run, see th
 
 *Waiting-time LOS shares at every boarding station and direction, with the area grade.*
 
-For each boarding station and direction, two bars show the shares of waits per Flesser grade: one for the whole day (`losA` to `losF`) and one for the peak hour (`peakLosA` to `peakLosF`), both over trips under 60 min. Next to the bars, the chart gives the number of boardings, the mean, P95 and maximum wait, and the grade of the waiting area per person (`areaLos`). In this run only the grades A and B occur at the stations; at M in direction WE the share of A is 0.79 over the day and 0.62 in the peak hour.
+For each boarding station and direction, two bars show the shares of waits per Flesser grade: one for the whole day (`losA` to `losF`) and one for the peak hour (`peakLosA` to `peakLosF`), both over trips under 60 min. Next to the bars, the chart gives the number of boardings, the mean, P95 and maximum wait, and the grade of the waiting area per person (`areaLos`). In this run every wait is in grade A: nobody waits longer than 2 s.
 
-![Waits at station M by queue-entry minute against the LOS bands](img/waits-by-minute.png)
+![Queue entries per minute against nominal and achieved service rate at station S](img/arrivals-capacity.png)
 
-*Waits at station M by the minute of queue entry, against the LOS bands.*
+*Queue entries per minute at station S, against the nominal and the achieved service rate.*
 
-Every dot is the wait of one passenger at station M, plotted at the minute in which that passenger entered the queue. The line is the mean wait of that minute (`meanWait`). The horizontal bands are the waiting-time grades of the scale above.
+Per minute at station S, the bars are the people who enter the queue (λ, `queueEntries`) and the line is the boardings started (achieved μ, `servicesStarted`). The horizontal rule is the nominal service rate μ (`nominalMu`), which is 50 persons per minute for this line. Here the line follows the bars: everybody starts boarding in the minute they arrive, because arrivals stay well below the nominal rate. Where arrivals exceed what the station boards, the line stays below the bars and a queue builds.
 
-![Queue entries per minute against nominal and achieved service rate at station M](img/arrivals-capacity.png)
-
-*Queue entries per minute at station M, against the nominal and the achieved service rate.*
-
-Per minute at station M, the bars are the people who enter the queue (λ, `queueEntries`) and the line is the boardings started (achieved μ, `servicesStarted`). The horizontal rule is the nominal service rate μ (`nominalMu`), which is 50 persons per minute for this line. The achieved rate stays near 25: the 8 s boarding window at M fits about five boardings per cabin, see [Why the queue builds at M](siouxfalls-cablecar-first-line.md#why-the-queue-builds-at-m).
-
-![Mean wait per minute of the day for every station and direction](img/wait-heatmap.png)
-
-*Mean wait per minute of the day, one row for every boarding station and direction.*
-
-Each row is a boarding station and direction, and each cell is one minute of the day. The color of a cell is the mean wait (`meanWait`) of the people who entered the queue in that minute. A minute in which nobody entered the queue has no mean wait.
+The script that draws these figures also draws the waits of every passenger by queue-entry minute (`waits-by-minute`) and a heatmap of the mean wait per minute and station (`wait-heatmap`). Both show only zeros in this run, so they are not part of the documentation; they become useful in a run with queues.
 
 ## Reference
 

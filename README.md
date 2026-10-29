@@ -35,39 +35,41 @@ as cabin trajectories for kepler.gl.
 ## The station, up close
 
 <p align="center">
-  <img src="docs/img/station-visit.png" width="100%" alt="Five consecutive cabin visits at station M in the Sioux Falls example: each cabin boards five people in its 8 s window and leaves half empty">
+  <img src="docs/img/station-visit.png" width="100%" alt="Five consecutive cabin visits at station S in the Sioux Falls example: boarding windows of 24 s open every 12 s, so two cabins board at once">
 </p>
 
 Each cabin has fixed windows relative to its arrival: alighting first, then boarding, then rope coupling. People
-board one after another, each with their own service time. When the next person's service would end after the
-boarding close, the cabin leaves and that person boards the next one. In this example the 8 s window, not the
-10-seat cabin, limits the station: every cabin takes five people while more than 160 wait. See
-[the station model](docs/model.md).
+board one at a time per door, each with their own service time. A station is built so that a full cabin can board:
+the windows last 24 s for 10 seats and at most 2 s per person, a new cabin arrives every 12 s, so two cabins board at
+once, and the next person takes the cabin whose door is free first. See [the station model](docs/model.md).
 
 ## A first line on Sioux Falls
 
-One example run on the calibrated Sioux Falls scenario: line L1 with three stations over 2.7 km, a cabin every 12 s,
-100 iterations, the full population of 84,110 persons.
+One example run on the calibrated Sioux Falls scenario: line L1, a west tangent with three stations over 3.8 km, a
+cabin every 12 s from 06:00 to 20:00, 100 iterations, the full population of 84,110 persons. Every station lies at a
+stop of a different bus line, so the line links bus lines that otherwise meet only in the centre instead of running
+along them.
 
 <p align="center">
-  <img src="docs/img/siouxfalls-line.png" width="100%" alt="Line L1 with stations W, M and E on the Sioux Falls network">
+  <img src="docs/img/siouxfalls-why-here.png" width="100%" alt="The west tangent links bus lines 2, 3 and 5, which touch only in the centre">
 </p>
 
 <p align="center">
-  <img src="docs/img/space-time.png" width="100%" alt="Space-time diagram of all cabins in the evening peak, brightness by occupancy, with the queue at station M below">
+  <img src="docs/img/siouxfalls-transfers.png" width="100%" alt="How riders reach and leave each station: most come from a bus or go on to one">
 </p>
 
 <p align="center">
-  <img src="docs/img/queue-day.png" width="100%" alt="People waiting per minute over the day at every boarding station">
+  <img src="docs/img/space-time.png" width="100%" alt="Space-time diagram of all cabins in the evening peak, brightness by occupancy">
 </p>
 
 <p align="center">
   <img src="docs/img/los-overview.png" width="100%" alt="Flesser level of service per station and direction, whole day and peak hour, and the waiting area grade">
 </p>
 
-The run has 7,055 cable car boardings a day, and nobody is left waiting at the end. The longest waits occur at M
-toward E in the evening, up to 6.8 min (grade B); every other station stays in grade A. Cabin, headway, windows and
-service times are synthetic placeholders, so this is a demonstration, not a finding about cable cars. Details:
+The line carries about 4,000 rides a day, and 83 % of them come from a bus or go on to one. Between the station
+areas the bus takes 20 to 25 minutes with one or two transfers; the cable car takes 5 to 12. Nobody waits longer than
+2 s, so every station stays in grade A. Cabin, headway, windows and service times are synthetic placeholders, so this
+is a demonstration, not a finding about cable cars. Details:
 [Sioux Falls example](docs/siouxfalls-cablecar-first-line.md).
 
 ## How the pieces fit
@@ -120,7 +122,7 @@ The [design spec](docs/superpowers/specs/2026-10-28-cablecar-v1-design.md) and t
 
 ## Status
 
-v1 is complete: MATSim 2026.0, Java 25, 178 tests. Capacity learning in SwissRailRaptor stays off until MATSim
+v1 is complete: MATSim 2026.0, Java 25, 186 tests. Capacity learning in SwissRailRaptor stays off until MATSim
 contains the fix for [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236); see
 [known limitations](docs/limitations.md).
 

@@ -66,18 +66,20 @@ pip install -r scripts/figures/requirements.txt
 python scripts/figures/make_figures.py --run output/siouxfalls-example --iteration 100
 ```
 
-The script writes the PNG files to `docs/img/`. It needs Python 3.11 or later and the packages that `scripts/figures/requirements.txt` lists, among them `matplotlib`, `numpy`, `pandas` and `zstandard`. `python scripts/figures/make_figures.py --help` lists the options.
+The script writes the PNG files to `docs/img/`. It needs Python 3.11 or later and the packages that `scripts/figures/requirements.txt` lists, among them `matplotlib`, `numpy`, `pandas` and `zstandard`. `python scripts/figures/make_figures.py --help` lists the options; `--only NAME` draws one figure.
+
+The line is not written into the script. Stations, routes, distances and operating hours come from the `cablecar.xml` of the run: `--spec PATH`, by default a copy named `cablecar.xml` in the run directory if there is one, otherwise the file in `--scenario`. Copy the spec into the run directory when you keep a run, so that its figures can be redrawn after the scenario has changed. The station and minute that the single-station figures show are the ones with the longest queue in the analysis files; the texts of the figures are computed from the run.
 
 The run must have written the events (`output_events.xml.zst`, which for the last iteration holds the same events as `ITERS/it.100/100.events.xml.zst`, the file the script reads) and the analysis files of that iteration, including the cabin trajectories. The Sioux Falls runner writes events every 50 iterations and the analysis files in iterations 0, 10, 20 and so on up to 100, so `--iteration 100` works for the command in [Getting started](getting-started.md#sioux-falls-example). Rerun the example first if you have no output.
 
 | Figure | Shown on |
 |---|---|
-| `siouxfalls-line.png` | This page and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#placement) |
-| `space-time.png` | This page |
+| `siouxfalls-line.png` | This page and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#the-line-a-west-tangent) |
+| `siouxfalls-why-here.png`, `siouxfalls-travel-times.png`, `siouxfalls-transfers.png` | The [Sioux Falls example](siouxfalls-cablecar-first-line.md#why-here); the first two need only the scenario, the third reads `output_legs` of the run |
+| `space-time.png` | This page and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#results-of-the-last-iteration-100) |
 | `station-visit.png` | [Model](model.md#timeline-of-a-cabin-visit) |
 | `sharing-rule.png` | [Model](model.md#sharing-rule) |
 | `los-scales.png` | [Analysis](analysis.md#flesser-level-of-service) |
-| `los-overview.png` | [Analysis](analysis.md#reading-the-results-sioux-falls-example) and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#results-of-the-last-iteration-100) |
-| `waits-by-minute.png`, `arrivals-capacity.png`, `wait-heatmap.png` | [Analysis](analysis.md#reading-the-results-sioux-falls-example) |
-| `queue-day.png` | [Sioux Falls example](siouxfalls-cablecar-first-line.md#results-of-the-last-iteration-100) |
+| `los-overview.png`, `arrivals-capacity.png` | [Analysis](analysis.md#reading-the-results-sioux-falls-example) and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#results-of-the-last-iteration-100) |
 | `ridership-iterations.png` | [Sioux Falls example](siouxfalls-cablecar-first-line.md#setup-and-command) |
+| `queue-day.png`, `waits-by-minute.png`, `wait-heatmap.png` | Drawn, but not shown: the example run has no queues to speak of |

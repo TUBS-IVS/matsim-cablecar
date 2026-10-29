@@ -4,40 +4,53 @@
 
 One example run of the extension on the calibrated Sioux Falls scenario (`scenarios/siouxfalls`, EPSG:26914). There
 is no comparison run and no claim about the effect of the line: the example shows that the extension runs on a
-realistic scenario.
+realistic scenario, and how a line behaves that is placed to complement the buses.
 
-## Placement
+## The line: a west tangent
 
-Line `L1`, three stations over 2.7 km, almost straight along y of about 4824 km (the route points are in
-`scenarios/siouxfalls/cablecar.xml`):
+Line `L1` runs almost straight from south to north, about 2 km west of downtown: three stations over 3.8 km (the route
+points are in `scenarios/siouxfalls/cablecar.xml`). Every station lies at a stop of a different bus line.
 
-![Line L1 with stations W, M and E on the Sioux Falls network](img/siouxfalls-line.png)
+![Line L1 with stations S, M and N on the Sioux Falls network](img/siouxfalls-line.png)
 
-*Line L1 and its three stations on the Sioux Falls network.*
+*Line L1 on the Sioux Falls network; the markers grow with the boardings of the run.*
 
-| Station | x | y | Bus stops within 300 m | Activities within 400 m |
+| Station | x | y | Bus stops (distance) | Bus line |
 |---|---|---|---|---|
-| W | 683600 | 4823900 | 29_1 (87 m), 48_4 (60 m) | about 4,250 |
-| M | 684800 | 4824150 | 29_4 (84 m), 48_1 (84 m), 50_1 (285 m), 55_3 (286 m) | about 7,670 |
-| E | 686250 | 4824200 | 50_3 (100 m), 55_1 (86 m) | about 7,030 |
+| S | 681360 | 4822060 | 41_1 (5 m), 44_5 (4 m) | 5 |
+| M | 681220 | 4823660 | 27_5 (3 m), 32_1 (3 m) | 3 |
+| N | 681150 | 4825900 | 11_5 (16 m), 9_1 (6 m) | 2 |
 
-Sections: W-M 1,227 m (205 s), M-E 1,451 m (242 s), which is about 6 m/s.
+Sections: S-M 1,606 m (268 s), M-N 2,241 m (374 s), which is about 6 m/s.
 
-Reasons:
+## Why here
 
-- **Demand.** 32,017 of the 252,330 activities (12.7 %) lie within 500 m of the line. The cells around M and E are
-  the densest of the city (more than 10,000 activities per km2), and E sits at the I-229 corridor.
-- **Straight.** Two nearly collinear sections, so the straight line between the stations is a realistic alignment.
-- **Walking distance.** Every station has a bus stop within 100 m, well inside
-  `transitRouter.maxBeelineWalkConnectionDistance` = 300 m (checked by `SiouxFallsCablecarInputTest`).
-- **A missing direct link.** Bus lines 3_r (W, M) and 4_r (E side, 50_x) both run near the corridor, but no bus line
-  goes from W to E. By bus this needs a transfer and a 285 m walk near M.
-- **No barrier.** The OSM street network has no barrier on this corridor: the car route between 29_1 and 55_1 is as
-  long as the beeline (detour factor 1.0). The brief suggested a river or interstate crossing; this line does not
-  claim one. The owner may override the placement.
+**It links bus lines that otherwise meet only in the centre.** Bus lines 2, 3 and 5 run from the centre to the
+north-west, west and south-west. Line 5 meets line 2 south of downtown, line 3 meets line 2 downtown, and lines 5 and
+3 never meet. The cable car crosses all three away from the centre, so every station is a transfer point, and no bus
+runs along the line: 1 % of it lies within 200 m of a bus route.
 
-Operation: both routes (`WE`, `EW`) run 06:00-20:00 with a 12 s headway, the grid example's 10-seat cabin, windows
-and service time profiles (synthetic placeholders), and no sharing rule: 3,000 persons per hour and direction.
+![The west tangent links bus lines 2, 3 and 5, which today touch only in the centre](img/siouxfalls-why-here.png)
+
+**It turns a detour through the centre into a direct ride.** Between the three station areas the bus goes via the
+centre, with one or two transfers and 20 to 25 minutes. The cable car takes 5 to 12 minutes. The street network has no
+direct connection either: by road, the trips between neighbouring stations are 31 to 36 % longer than the beeline.
+
+![Travel times between the station areas, by bus without the cable car and by cable car](img/siouxfalls-travel-times.png)
+
+**Its riders come from the bus.** In the last iteration of the run, 83 % of the cable car rides come from a bus or go
+on to one. At S, three quarters of the riders change to or from bus line 5; at M and N it is more than half, with
+lines 3 and 2.
+
+![How riders reach and leave each station: on foot or from and to which bus line](img/siouxfalls-transfers.png)
+
+## Operation
+
+Both routes (`SN`, `NS`) run 06:00-20:00 with a 12 s headway: 3,000 persons per hour and direction. The cabin (10
+seats) and the service time profiles are the synthetic placeholders of the grid example, and there is no sharing rule.
+The boarding windows last 24 s, so a full cabin can board (10 seats at up to 2.0 s each), and two cabins board at once.
+The buses run until 23:00; the cable car stops at 20:00 on purpose, so that the trips after 20:00 show how the network
+works without it.
 
 ## Setup and command
 
@@ -52,75 +65,54 @@ MAVEN_OPTS=-Xmx8g ./mvnw -o exec:java -Dexec.mainClass=org.matsim.contrib.cablec
 	-Dexec.args="--output output/siouxfalls-example --iterations 100"
 ```
 
-100 iterations (0 to 100), about 40 minutes (00:22-01:02) on the development machine. No exception. The log has one
-harmless Guice warning (ASM cannot read the class file version of JDK 25) and the usual flow capacity warnings.
+100 iterations (0 to 100) took about an hour (08:10-09:07) on the development machine, with no exception. The log has
+one harmless Guice warning (ASM cannot read the class file version of JDK 25) and the usual flow capacity warnings.
 
 ![Cable car boardings per station over the iterations](img/ridership-iterations.png)
 
-*Cable car boardings per station over the iterations of the run.*
+*Cable car boardings over the iterations: from 2,328 in iteration 0 to about 4,000 from iteration 40 on.*
 
 ## Results of the last iteration (100)
 
-Mode shares: car 55.4 %, pt 28.0 %, walk 16.6 % (all pt, bus and cable car together). 7,055 cable car boardings
-(`100.cablecar_passengers.csv.gz`); no person is censored (`censored` is 0 at every station), so nobody is left
-waiting at the end.
+Mode shares: car 56.5 %, pt 26.8 %, walk 16.8 % (all pt, bus and cable car together). 3,997 cable car rides
+(`100.cablecar_passengers.csv.gz`); no person is censored, so nobody is left waiting at the end.
 
-![People waiting per minute over the day at every boarding station](img/queue-day.png)
+- **Relations.** Most rides are short hops between neighbouring stations: 2,741 between S and M, 1,167 between M and N.
+  Only 89 ride the whole line.
+- **Day profile.** Two peaks: 789 boardings between 07:00 and 08:00 and 978 between 17:00 and 18:00, between 115 and
+  200 an hour in between.
+- **Load.** The line is far from its capacity. At the busiest minute, 34 people join the queue at S toward N (07:44),
+  against 50 the cabins could take. A cabin leaves with 0.1 to 0.4 people on average.
 
-*People waiting per minute over the day at every boarding station (iteration 100).*
+Station results (`100.cablecar_stations.csv`). Waits in seconds, peak hour start as time of day:
 
-Station results (`100.cablecar_stations.csv`). Times in seconds, peak hour start in minutes of the day:
-
-| Station | Route | Boardings | Alightings | Mean / median / P95 / max wait | Max queue | Peak hour start | Peak queue | LOS share A / B | LOS share in the peak hour A / B |
-|---|---|---|---|---|---|---|---|---|---|
-| W | WE | 448 | 0 | 0.3 / 0 / 1.3 / 3.5 | 3 | 1027 (17:07) | 3 | 1.00 / 0 | 1.00 / 0 |
-| M | WE | 2,814 | 271 | 130.6 / 47.7 / 364 / 405 | 167 | 1025 (17:05) | 167 | 0.79 / 0.21 | 0.62 / 0.38 |
-| M | EW | 759 | 2,745 | 1.9 / 1 / 6 / 19 | 7 | 1035 (17:15) | 7 | 1.00 / 0 | 1.00 / 0 |
-| E | EW | 3,034 | 0 | 29.9 / 0.9 / 135 / 147 | 95 | 445 (07:25) | 95 | 1.00 / 0 | 1.00 / 0 |
-| E | WE | 0 | 2,991 | | | | | | |
-| W | EW | 0 | 1,048 | | | | | | |
+| Station | Route | Boardings | Alightings | Mean / max wait | Max queue | Peak hour start | Mean occupancy at departure |
+|---|---|---|---|---|---|---|---|
+| S | SN | 1,487 | 0 | 0.0 / 1.6 | 3 | 17:14 | 0.35 |
+| M | SN | 625 | 1,426 | 0.0 / 0.3 | 1 | 07:22 | 0.16 |
+| N | NS | 570 | 0 | 0.0 / 0.6 | 1 | 17:11 | 0.14 |
+| M | NS | 1,315 | 542 | 0.0 / 1.5 | 2 | 07:22 | 0.32 |
+| N | SN | 0 | 686 | | | | |
+| S | NS | 0 | 1,343 | | | | |
 
 ![LOS shares per station and direction, whole day and peak hour, Sioux Falls example](img/los-overview.png)
 
-*Waiting-time LOS shares at every boarding station and direction, for the whole day and the peak hour (iteration 100).*
+*Waiting-time LOS at every boarding station and direction, whole day and peak hour, and the area LOS (iteration 100).*
 
-Only A and B occur at the stations (waiting-time LOS). Area LOS at the peak: W-WE A, M-WE D, E-EW D, M-EW A
-(`areaLos`; waiting areas are the placeholders of 60 m2, so the 167 and 95 waiting persons give 0.36 and 0.63 m2 per
-person). The achieved peak service rate (boardings started in one minute) is 11, 26, 41 and 15 persons against the
-nominal 50 per minute. The mean occupancy at departure over the whole operating day is 0.11, 0.71, 0.72 and 0.25
-persons of 10 seats (`seatUtilisation` 1 to 7 %), because most cabins run nearly empty outside the peaks. The queue
-at M in direction WE still holds 90 persons at the end of the peak hour and drains in 10 minutes.
+Every wait is in grade A, at every station, over the whole day and in the peak hour, and the waiting area stays in
+grade A (waiting areas are the placeholders of 60 m2). The stations keep up: people start boarding in the minute they
+arrive, as the arrivals at S in the evening show.
 
-By direction:
+![Queue entries per minute against the boardings started and the nominal service rate at station S](img/arrivals-capacity.png)
 
-- **West to east (WE):** 3,262 boardings (448 at W, 2,814 at M). The peak hour at M starts at 17:05; the queue
-  peaks at 167 persons at 17:38. Over the day the mean wait at M is 131 s and the P95 364 s (71 long trips).
-- **East to west (EW):** 3,793 boardings (3,034 at E, 759 at M). The peak hour at E starts at 07:25; up to 95
-  persons wait at 07:54, and the mean wait is 30 s (66 long trips). The queue at M is small.
+*Queue entries per minute (λ) against the boardings started (achieved μ) and the nominal μ at S, direction S → N.*
 
-## Why the queue builds at M
+![Space-time diagram of all cabins in the evening peak, brightness by occupancy](img/space-time.png)
 
-The M-WE station is the only one with waits of several minutes in this run. The boarding window limits it, not the
-cabin. At M the window is 8 s (`boardingOpen` 12 to `boardingClose` 20), and the placeholder boarding profile
-(triangular 1.0 / 1.4 / 2.0 s) has a mean of about 1.47 s. A cabin therefore boards about five people before the next
-head no longer fits. It closes with `HEAD_DID_NOT_FIT` and leaves half empty. With a cabin every 12 s that is about 25
-boardings per minute (achieved: 26), against a nominal 50. In iteration 100, 428 visits at M-WE closed with
-`HEAD_DID_NOT_FIT` and only 3 with `FULL`. W and E board in 12 s windows and reach about 41 per minute (E-EW achieved
-41). Whenever more than about 25 people per minute join the queue at M, it grows.
-
-![Five consecutive cabin visits at station M during the evening queue](img/station-visit.png)
-
-*Five consecutive cabins at M at 17:38: each boards five people in its 8 s window, and the next head waits for the
-following cabin while more than 160 people queue.*
-
-![Queue entries per minute against nominal and achieved service rate at station M](img/arrivals-capacity.png)
-
-*Queue entries per minute (λ) against the boardings started (achieved μ) and the nominal μ at M, direction W → E.*
-
-It is the result of one example run with placeholder parameters and not a finding about cable cars in general. A
-longer boarding window at M is the obvious lever to test in a next run.
+*Every cabin in the evening peak: brighter and thicker the fuller it is, with the people waiting at S below.*
 
 ## Not claimed
 
 No comparison run, no equilibrium (100 iterations, innovation switched off after iteration 90), no calibration of
-cabin, headway or profiles (synthetic placeholders), no capacity learning.
+cabin, headway or profiles (synthetic placeholders), no capacity learning. The reasons for the placement are a
+screening of travel times and transfers; the run shows what MATSim makes of the line, not a forecast.

@@ -6,7 +6,7 @@ How a gondola station works in the extension: the windows of a cabin visit, seri
 
 ## Terms
 
-- **Line, route.** A line has one route per direction, for example `WE` and `EW`.
+- **Line, route.** A line has one route per direction, for example `SN` and `NS`.
 - **Station and direction.** Each stop of a route has its own stop facility, and so its own queue. One stop facility is one station and direction.
 - **Visit.** One stop of one cabin at one station.
 - **Queue head.** The first person in queue order who is not yet in service.
@@ -40,9 +40,9 @@ arrival <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling
 
 At the last station of a route boarding is off and only alighting happens. The cabin departs at `alightingClose` there. The validator checks the order of the offsets (`WINDOW_ORDER`) and that the windows are long enough: everyone must be able to get off (`ALIGHTING_BUDGET`), and a queue head must fit into an empty cabin (`BOARDING_SUPPORT`). It also warns, without stopping the run, when a full cabin cannot board in the boarding window (`BOARDING_BUDGET`). A station is built so that a full cabin can board: the examples give 10 seats and at most 2.0 s per person a 24 s window.
 
-![One real cabin visit at station M in the evening peak: alighting and boarding windows, every passenger's service time, rope coupling](img/station-visit.png)
+![Five consecutive cabin visits at station S in the evening peak: boarding windows, every passenger's service time, rope coupling](img/station-visit.png)
 
-*Cabin visits at station M in the evening peak of the Sioux Falls example: the alighting and boarding windows, the service time of every passenger and the rope coupling.*
+*Five consecutive cabin visits at station S in the evening peak of the Sioux Falls example: the boarding windows, the service time of every passenger and the rope coupling. The windows overlap, so two cabins board at once (see [Parallel boarding](#parallel-boarding)).*
 
 ## Alighting, then boarding
 
