@@ -19,9 +19,12 @@
 package org.matsim.contrib.cablecar.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
@@ -35,6 +38,7 @@ import org.matsim.contrib.cablecar.io.CablecarWriter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
+import org.matsim.core.utils.io.IOUtils;
 import org.matsim.testcases.MatsimTestUtils;
 
 /** K2: the files made from the events files of a grid run equal the live files byte for byte. */
@@ -43,45 +47,105 @@ class CablecarReanalysisTest {
 	private static final List<String> OVER_ITERATION = List.of("cablecar_stats.csv", "cablecar_station_stats.csv",
 			"cablecar_mode_shift.csv");
 
+	/** Per iteration: three v1 files, passengers, trajectories and the six day CSVs. */
+	private static final int FILES_PER_ITERATION = 10;
+
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
 
 	@Test
 	void filesFromTheEventsFileEqualTheLiveFiles() throws IOException {
-		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "run", "fixture-6seat.xml");
-		config.controller().setLastIteration(1);
-		config.controller().setWriteEventsInterval(1);
-		Scenario scenario = CreateCablecarGridExample.createScenario(config);
-		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
-		SimulationRun.run(scenario, new CablecarModule());
-		Path run = Path.of(utils.getOutputDirectory(), "run");
-		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml
-		CablecarWriter.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
-				run.resolve("cablecar.xml").toString());
-		assertThat(Files.list(run.resolve("ITERS/it.1")).map(p -> p.getFileName().toString()))
-				.anyMatch(n -> n.startsWith("1.events.xml"));
-
+		Path run = liveRun("run", null, ";");
 		Path out = Path.of(utils.getOutputDirectory(), "re");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+	}
+
+	@Test
+	void runIdPrefixAndCommaDelimiter() throws IOException {
+		Path run = liveRun("prefixed", "r7", ",");
+		Path out = Path.of(utils.getOutputDirectory(), "re-prefixed");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "r7.")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+		assertThat(Files.readAllLines(out.resolve("r7.cablecar_stats.csv")).getFirst()).startsWith("iteration,line,");
+	}
+
+	@Test
+	void gzipEventsFile() throws IOException {
+		Path run = liveRun("gz", null, ";");
+		Path zst = run.resolve("ITERS/it.1/1.events.xml.zst");
+		try (InputStream in = IOUtils.getInputStream(zst.toUri().toURL());
+				OutputStream outStream = IOUtils.getOutputStream(run.resolve("ITERS/it.1/1.events.xml.gz").toUri().toURL(), false)) {
+			in.transferTo(outStream);
+		}
+		Files.delete(zst);
+		Path out = Path.of(utils.getOutputDirectory(), "re-gz");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+	}
+
+	@Test
+	void missingEventsFileFailsBeforeAnythingIsWritten() throws IOException {
+		Path run = liveRun("missing", null, ";");
+		Path out = Path.of(utils.getOutputDirectory(), "re-missing");
+
+		assertThatThrownBy(() -> CablecarReanalysis.reanalyse(run, List.of(0, 5), out))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("5.events.xml");
+		assertThat(out).doesNotExist();
+	}
+
+	@Test
+	void iterationsMustBeStrictlyAscending() throws IOException {
+		Path run = liveRun("order", null, ";");
+		Path out = Path.of(utils.getOutputDirectory(), "re-order");
+
+		assertThatThrownBy(() -> CablecarReanalysis.reanalyse(run, List.of(1, 0), out))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("strictly ascending");
+		assertThatThrownBy(() -> CablecarReanalysis.reanalyse(run, List.of(0, 0), out))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("strictly ascending");
+		assertThat(out).doesNotExist();
+	}
+
+	/** A grid run of two iterations with events in both; returns its directory. */
+	private Path liveRun(String name, String runId, String delimiter) throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
+		config.controller().setLastIteration(1);
+		config.controller().setWriteEventsInterval(1);
+		config.controller().setRunId(runId);
+		config.global().setDefaultDelimiter(delimiter);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), name);
+		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml
+		CablecarWriter.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
+				run.resolve("cablecar.xml").toString());
+		return run;
+	}
+
+	/** Asserts byte equality of the over-iteration files and of the non-chart files of iterations 0 and 1; returns how many. */
+	private static int compare(Path run, Path out, String prefix) throws IOException {
 		int compared = 0;
 		for (String name : OVER_ITERATION) {
-			assertSameBytes(run.resolve(name), out.resolve(name));
+			assertSameBytes(run.resolve(prefix + name), out.resolve(prefix + name));
 			compared++;
 		}
 		for (int it = 0; it <= 1; it++) {
-			Path live = run.resolve("ITERS/it." + it);
-			try (Stream<Path> files = Files.list(live)) {
-				List<Path> csvAndJson = files.filter(p -> p.getFileName().toString().contains("cablecar_"))
-						.filter(p -> !p.getFileName().toString().endsWith(".png")).toList();
-				assertThat(csvAndJson).hasSizeGreaterThanOrEqualTo(10);
-				for (Path file : csvAndJson) {
-					assertSameBytes(file, out.resolve("it." + it).resolve(file.getFileName()));
-					compared++;
-				}
+			List<Path> files;
+			try (Stream<Path> list = Files.list(run.resolve("ITERS/it." + it))) {
+				files = list.filter(p -> p.getFileName().toString().contains("cablecar_"))
+					.filter(p -> !p.getFileName().toString().endsWith(".png")).toList();
+			}
+			assertThat(files).hasSize(FILES_PER_ITERATION);
+			for (Path file : files) {
+				assertSameBytes(file, out.resolve("it." + it).resolve(file.getFileName()));
+				compared++;
 			}
 		}
-		assertThat(compared).isGreaterThanOrEqualTo(23);
+		return compared;
 	}
 
 	private static void assertSameBytes(Path live, Path reanalysed) throws IOException {

@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.events;
 
 import java.util.Map;
+import java.util.function.Function;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.GenericEvent;
@@ -49,19 +50,19 @@ public final class CablecarEvents {
 
 	private static CablecarPassengerServiceEvent passengerService(GenericEvent event) {
 		Map<String, String> a = event.getAttributes();
-		CablecarPassengerServiceEvent.Kind kind = CablecarPassengerServiceEvent.Kind
-				.valueOf(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_KIND, event));
+		CablecarPassengerServiceEvent.Kind kind = parse(a,
+				CablecarPassengerServiceEvent.ATTRIBUTE_KIND, event, CablecarPassengerServiceEvent.Kind::valueOf);
 		boolean started = kind == CablecarPassengerServiceEvent.Kind.SERVICE_STARTED;
 		return new CablecarPassengerServiceEvent(event.getTime(), kind,
 				Id.create(required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),
 				Id.create(required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
 				Id.create(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
-				ServiceProcess.valueOf(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_PROCESS, event)),
-				started ? Double.parseDouble(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_START, event))
+				parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_PROCESS, event, ServiceProcess::valueOf),
+				started ? parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_START, event, Double::parseDouble)
 						: Double.NaN,
-				started ? Double.parseDouble(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_END, event))
+				started ? parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_END, event, Double::parseDouble)
 						: Double.NaN,
-				Double.parseDouble(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_DURATION, event)));
+				parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_DURATION, event, Double::parseDouble));
 	}
 
 	private static CablecarStopVisitClosedEvent stopVisitClosed(GenericEvent event) {
@@ -69,11 +70,22 @@ public final class CablecarEvents {
 		return new CablecarStopVisitClosedEvent(event.getTime(),
 				Id.create(required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
 				Id.create(required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
-				Integer.parseInt(required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_BOARDED, event)),
-				Integer.parseInt(required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_ALIGHTED, event)),
-				Integer.parseInt(required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_OCCUPANCY, event)),
-				Integer.parseInt(required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STILL_WAITING, event)),
-				CloseReason.valueOf(required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_REASON, event)));
+				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_BOARDED, event, Integer::parseInt),
+				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_ALIGHTED, event, Integer::parseInt),
+				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_OCCUPANCY, event, Integer::parseInt),
+				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STILL_WAITING, event, Integer::parseInt),
+				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_REASON, event, CloseReason::valueOf));
+	}
+
+	private static <T> T parse(Map<String, String> attributes, String name, GenericEvent event,
+			Function<String, T> parser) {
+		String value = required(attributes, name, event);
+		try {
+			return parser.apply(value);
+		} catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("a " + event.getEventType() + " event at time " + event.getTime()
+					+ " has the attribute " + name + " = '" + value + "', which cannot be read", e);
+		}
 	}
 
 	private static String required(Map<String, String> attributes, String name, GenericEvent event) {

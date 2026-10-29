@@ -21,10 +21,13 @@ package org.matsim.contrib.cablecar.analysis;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.MalformedURLException;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -52,7 +55,8 @@ import org.matsim.vehicles.MatsimVehicleReader;
  *
  * <p>
  * Every iteration asked for writes its per-iteration files into {@code it.N} of the output directory, and the
- * over-iteration files of the iterations asked for go into its root. The history starts at the first iteration given,
+ * over-iteration files of the iterations asked for go into its root. Every iteration asked for gets its full files,
+ * whatever {@code writeAnalysisInterval} of the run was. The iterations must be strictly ascending. The history starts at the first iteration given,
  * which is also the baseline of the mode before. The charts follow {@code controller.createGraphsInterval} of the run,
  * with the last iteration given as the last one.
  *
@@ -99,12 +103,22 @@ public final class CablecarReanalysis {
 		return iterations;
 	}
 
-	/** Re-analyses {@code iterations} of the run in {@code runDirectory}, in the order given, into {@code outputDirectory}. */
+	/**
+	 * Re-analyses {@code iterations} of the run in {@code runDirectory} into {@code outputDirectory}. The iterations
+	 * must be strictly ascending, without duplicates. Every iteration given gets its full per-iteration files, whatever
+	 * {@code writeAnalysisInterval} of the run was. All events files are looked up before anything is written.
+	 */
 	public static void reanalyse(Path runDirectory, List<Integer> iterations, Path outputDirectory) {
 		if (iterations.isEmpty()) {
 			throw new IllegalArgumentException("no iterations given");
 		}
-		Config config = ConfigUtils.loadConfig(runDirectory.resolve("output_config.xml").toString());
+		for (int k = 1; k < iterations.size(); k++) {
+			if (iterations.get(k) <= iterations.get(k - 1)) {
+				throw new IllegalArgumentException("the iterations must be strictly ascending without duplicates, got "
+						+ iterations);
+			}
+		}
+		Config config = ConfigUtils.loadConfig(findConfig(runDirectory).toString());
 		String prefix = config.controller().getRunId() == null ? "" : config.controller().getRunId() + ".";
 		Scenario scenario = ScenarioUtils.createScenario(config);
 		new MatsimNetworkReader(scenario.getNetwork()).readFile(find(runDirectory, prefix + "output_network.xml", ".zst", ".gz", "").toString());
@@ -114,6 +128,11 @@ public final class CablecarReanalysis {
 		Path specFile = findSpecification(runDirectory, prefix);
 		CablecarSpecification spec = CablecarReader.read(toUrl(specFile));
 		scenario.addScenarioElement(CablecarSpecification.ELEMENT_NAME, spec);
+		List<Path> eventsFiles = new ArrayList<>();
+		for (int iteration : iterations) {
+			eventsFiles.add(find(runDirectory.resolve("ITERS").resolve("it." + iteration),
+					prefix + iteration + ".events.xml", ".zst", ".gz", ""));
+		}
 		LOG.info("re-analysing iterations {} of {} with the specification {}", iterations, runDirectory, specFile);
 
 		CablecarServiceIndex index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
@@ -137,8 +156,7 @@ public final class CablecarReanalysis {
 		int graphsInterval = config.controller().getCreateGraphsInterval();
 		for (int k = 0; k < iterations.size(); k++) {
 			int iteration = iterations.get(k);
-			Path eventsFile = find(runDirectory.resolve("ITERS").resolve("it." + iteration),
-					prefix + iteration + ".events.xml", ".zst", ".gz", "");
+			Path eventsFile = eventsFiles.get(k);
 			try {
 				Files.createDirectories(outputDirectory.resolve("it." + iteration));
 			} catch (IOException e) {
@@ -159,6 +177,24 @@ public final class CablecarReanalysis {
 			boolean last = k == iterations.size() - 1;
 			writer.finishIteration(iteration, OutputGates.chartsActive(iteration, last, graphsInterval));
 			LOG.info("iteration {} re-analysed from {}", iteration, eventsFile);
+		}
+	}
+
+	/** {@code output_config.xml}, or with a run id {@code <runId>.output_config.xml}, which must then be the only one. */
+	private static Path findConfig(Path runDirectory) {
+		Path plain = runDirectory.resolve("output_config.xml");
+		if (Files.isRegularFile(plain)) {
+			return plain;
+		}
+		try (Stream<Path> files = Files.list(runDirectory)) {
+			List<Path> prefixed = files.filter(p -> p.getFileName().toString().endsWith(".output_config.xml")).toList();
+			if (prefixed.size() != 1) {
+				throw new IllegalArgumentException("expected output_config.xml or exactly one <runId>.output_config.xml in "
+						+ runDirectory + ", found " + prefixed.size());
+			}
+			return prefixed.getFirst();
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot list " + runDirectory, e);
 		}
 	}
 
@@ -184,10 +220,10 @@ public final class CablecarReanalysis {
 		throw new IllegalArgumentException("no " + base + "[" + String.join("|", extensions) + "] in " + directory);
 	}
 
-	private static java.net.URL toUrl(Path file) {
+	private static URL toUrl(Path file) {
 		try {
 			return file.toUri().toURL();
-		} catch (java.net.MalformedURLException e) {
+		} catch (MalformedURLException e) {
 			throw new IllegalArgumentException("not a file: " + file, e);
 		}
 	}

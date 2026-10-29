@@ -294,6 +294,8 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 
 - **Reads** from the run directory: `output_config.xml`, the output network, transit schedule and transit vehicles, the specification (`output_cablecar.xml`, or for a v1 run the copy `cablecar.xml`), and `ITERS/it.N/[runId.]N.events.xml[.gz|.zst]` for every iteration asked for. Events must have been written for these iterations (`controller.writeEventsInterval`).
 - **Writes** into `--out`, by default `<run>/cablecar-reanalysis`. The per-iteration files of iteration N go into `it.N/`, with the same names as in `ITERS/it.N`. The over-iteration files (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`) go into the root and hold only the iterations given.
+- **Every iteration gets full files.** The reanalysis writes all per-iteration files for every iteration given, whatever `writeAnalysisInterval` of the run was. The iterations must be strictly ascending, without duplicates. All events files are looked up before anything is written, so a missing file stops the tool at once.
+- **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run.
 - **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run.
 - **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.
 
