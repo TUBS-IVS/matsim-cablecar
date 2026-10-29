@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SplittableRandom;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.population.Person;
@@ -81,6 +82,7 @@ final class FakeStopEngine {
 			cabin.alightingHere.remove(p);
 			cabin.onBoard.remove(p);
 			alighted++;
+			occupanciesAfterCompletions.add(cabin.onBoard.size());
 			return true;
 		}
 
@@ -93,6 +95,7 @@ final class FakeStopEngine {
 			cabin.onBoard.add(p);
 			cabin.boarded.add(p.personId().toString());
 			boardingCallbackTimes.put(p.personId().toString(), now);
+			occupanciesAfterCompletions.add(cabin.onBoard.size());
 			return true;
 		}
 
@@ -139,6 +142,7 @@ final class FakeStopEngine {
 	private final List<String> durationAssigned = new ArrayList<>();
 	private final Map<String, VisitSummary> summaries = new HashMap<>();
 	private final Map<String, Integer> closeSeconds = new HashMap<>();
+	private final List<Integer> occupanciesAfterCompletions = new ArrayList<>();
 	private SharingRule rule;
 	private int nextWaiting = 1;
 	private int alighted;
@@ -197,18 +201,47 @@ final class FakeStopEngine {
 		for (int t = fromSecond; t <= toSecond; t++) {
 			admitJoiners(t);
 			for (Cabin c : ordered) {
-				if (c.departed || t < c.windows.arrival()) {
-					continue;
-				}
-				List<PassengerRef> leaving = List.copyOf(c.alightingHere);
-				int free = Math.max(0, capacity - c.onBoard.size() + leaving.size());
-				List<PassengerRef> candidates = List.copyOf(waiting.subList(0, Math.min(free, waiting.size())));
-				if (c.service.handle(t, leaving, candidates) == 0.0) {
-					c.departed = true;
-					closeSeconds.put(c.id, t);
-				}
+				call(c, t);
 			}
 		}
+	}
+
+	/** Like {@link #run(int, int, CallOrder)}, but the cabins are called in a new random order in every second. */
+	void run(int fromSecond, int toSecond, SplittableRandom order) {
+		List<Cabin> ordered = new ArrayList<>(cabins.values());
+		for (int t = fromSecond; t <= toSecond; t++) {
+			admitJoiners(t);
+			for (int i = ordered.size() - 1; i > 0; i--) {
+				int j = order.nextInt(i + 1);
+				ordered.set(i, ordered.set(j, ordered.get(i)));
+			}
+			for (Cabin c : ordered) {
+				call(c, t);
+			}
+		}
+	}
+
+	/** One call of the cabin's stop service at {@code second}, whether or not the cabin has arrived or departed. */
+	double handle(String vehicleId, int second) {
+		Cabin c = cabins.get(vehicleId);
+		admitJoiners(second);
+		return c.service.handle(second, List.copyOf(c.alightingHere), candidates(c));
+	}
+
+	private void call(Cabin c, int t) {
+		if (c.departed || t < c.windows.arrival()) {
+			return;
+		}
+		if (c.service.handle(t, List.copyOf(c.alightingHere), candidates(c)) == 0.0) {
+			c.departed = true;
+			closeSeconds.put(c.id, t);
+		}
+	}
+
+	/** The engine's candidate list: as many of the waiting as the cabin has seats once everyone leaving is out. */
+	private List<PassengerRef> candidates(Cabin c) {
+		int free = Math.max(0, capacity - c.onBoard.size() + c.alightingHere.size());
+		return List.copyOf(waiting.subList(0, Math.min(free, waiting.size())));
 	}
 
 	private void admitJoiners(int t) {
@@ -283,6 +316,16 @@ final class FakeStopEngine {
 
 	int onBoard(String vehicleId) {
 		return cabins.get(vehicleId).onBoard.size();
+	}
+
+	/** The persons in the cabin now, in the order they got on board. */
+	List<String> onBoardIds(String vehicleId) {
+		return cabins.get(vehicleId).onBoard.stream().map(p -> p.personId().toString()).toList();
+	}
+
+	/** The cabin's occupancy after every completed alighting or boarding, over all cabins in completion order. */
+	List<Integer> occupanciesAfterCompletions() {
+		return List.copyOf(occupanciesAfterCompletions);
 	}
 
 	int alighted() {

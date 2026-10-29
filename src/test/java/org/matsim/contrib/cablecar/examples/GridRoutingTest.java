@@ -37,6 +37,8 @@ import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
+import org.matsim.contrib.cablecar.events.CloseReason;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles.MinuteRow;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
@@ -112,9 +114,15 @@ class GridRoutingTest {
 
 		String stations = iterationFile("cablecar_stations.csv");
 		// 60 arrivals a minute for 5 minutes meet a line that serves about 50 a minute (every cabin fills up in the
-		// 24 s windows of the grid), so each queue peaks just below 50
-		assertThat(stationsRow(stations, "A", "AC").maxWaiting()).isGreaterThanOrEqualTo(40);
-		assertThat(stationsRow(stations, "C", "CA").maxWaiting()).isGreaterThanOrEqualTo(40);
+		// 24 s windows of the grid), so each queue peaks just below 50.
+		// K6 (b): the bounds pin the cabin choice by earliest start (§5.5). Run once with the old rule, the first
+		// closing cabin, the queues peak at 70 (A, AC) and 64 (C, CA), and only 8 visits at A close FULL; with the
+		// rule of §5.5 they peak at 46 and 47, and 29 visits at A close FULL.
+		assertThat(stationsRow(stations, "A", "AC").maxWaiting()).isBetween(40, 55);
+		assertThat(stationsRow(stations, "C", "CA").maxWaiting()).isBetween(40, 55);
+		assertThat(events.ofType(CablecarStopVisitClosedEvent.class))
+			.filteredOn(e -> e.getStopId().toString().equals("cc_AC_A") && e.getReason() == CloseReason.FULL)
+			.hasSizeGreaterThanOrEqualTo(20);
 		assertThat(stationsRow(stations, "A", "AC").boardings()).isEqualTo(300);
 		assertThat(stationsRow(stations, "C", "CA").boardings()).isEqualTo(300);
 		assertThat(stationsRow(stations, "A", "AC").censored() + stationsRow(stations, "C", "CA").censored()).isZero();

@@ -157,6 +157,44 @@ class CablecarStopServiceTest {
 		assertThat(e.boardedBy("c1")).containsExactly("p1", "q");
 	}
 
+	/** A middle station whose boarding opens after the alighting close: the first boarding waits for the open. */
+	@Test
+	void earliestStartWaitsForBoardingOpen() {
+		FakeStopEngine e = FakeStopEngine.at("B", 6, constant(1.0))
+				.cabin("c1", new VisitWindows(0, 3, 5, 15, true), 0, 0)
+				.waiting(2, 0.0);
+		e.run(0, 20, BY_VEHICLE_ID);
+		// the channel is free from 0 and both were seen at 0; only the boarding open holds the start back
+		assertThat(e.record("p1").virtualStart()).isEqualTo(5.0);
+		assertThat(e.record("p2").virtualStart()).isEqualTo(6.0);
+		assertThat(e.boardingCallbackTimes()).containsEntry("p1", 6.0).containsEntry("p2", 7.0);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2");
+	}
+
+	@Test
+	void aFirstCallAfterTheArrivalIsRefused() {
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0))
+				.cabin("c1", firstStation(0, 10), 0, 0)
+				.waiting(1, 0.0);
+		assertThatThrownBy(() -> e.handle("c1", 1))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("first call for c1 at A at 1.0 instead of the arrival 0.0");
+		assertThat(e.records()).isEmpty();
+	}
+
+	@Test
+	void aCallAfterTheVisitClosedIsRefused() {
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0))
+				.cabin("c1", firstStation(0, 10), 0, 0)
+				.waiting(1, 0.0);
+		e.run(0, 10, BY_VEHICLE_ID);
+		assertThat(e.closeSecond("c1")).isEqualTo(10);
+		assertThatThrownBy(() -> e.handle("c1", 11))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("visit of c1 at A is already closed");
+		assertThat(e.boardedBy("c1")).containsExactly("p1");
+	}
+
 	@Test
 	void alightingThatDoesNotFitAborts() {
 		FakeStopEngine e = FakeStopEngine.at("B", 6, FixedDurationSource.of(Map.of(), 3.0))
