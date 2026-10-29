@@ -1,0 +1,285 @@
+# Configuration
+
+[← Documentation index](README.md)
+
+The `cablecar` config group has three parameters. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
+
+## Config group `cablecar`
+
+| Parameter | Type and default | Meaning |
+|---|---|---|
+| `cablecarFile` | string, required | Path to `cablecar.xml`, relative to the config file. |
+| `writeAnalysisInterval` | int >= 0, 1 | Write the analysis files in the first and last iteration and every n-th iteration. 0 switches them off; operation and events are not affected. |
+| `writeGeometry` | boolean, true | Write the geometry once at startup. |
+
+In a config file the group looks like this:
+
+```xml
+<module name="cablecar">
+	<param name="cablecarFile" value="cablecar.xml" />
+	<param name="writeAnalysisInterval" value="10" />
+	<param name="writeGeometry" value="true" />
+</module>
+```
+
+The config check rejects a missing `cablecarFile` and a negative `writeAnalysisInterval`. The cabin trajectories are written in the same iterations as the analysis files.
+
+## Required settings
+
+The existing groups stay in charge, and the cable car module never changes them silently. `CablecarSupplyBuilder.addCablecars(scenario)` validates them together with `cablecar.xml` and throws a `CablecarValidationException` that lists every problem as `CODE at location: message`. Nothing is added to the scenario then. Call it before you create the `Controler`. The config must have:
+
+| Setting | Code |
+|---|---|
+| `SBBPt` registered and `cablecar` in `SBBPt.deterministicServiceModes` | `NOT_DETERMINISTIC` |
+| `cablecar` not in `transit.transitModes` | `PASSENGER_MODE` |
+| `cablecar` not in `qsim.mainModes` | `MAIN_MODE` |
+| `qsim.timeStepSize` = 1 | `TIME_STEP` |
+| `controller.mobsim` = `qsim` (no DSim, no Hermes) | `MOBSIM` |
+| `qsim.numberOfThreads` = 1 | `THREADS` |
+| `qsim.flowCapFactor` and `qsim.storageCapFactor` = 1 | `SAMPLE_SIZE` |
+| `transit.useTransit` and `transit.usingTransitInMobsim` true | `TRANSIT_OFF` |
+| a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that `TransformationFactory` can transform to WGS84 (a fictional CRS such as `Atlantis` cannot), while `writeGeometry` is on or `writeAnalysisInterval > 0` | `GEO_TRANSFORM` |
+
+The table names the QSim capacity settings as the validator does. In a config file they are the parameters `flowCapacityFactor` and `storageCapacityFactor` of the module `qsim`.
+
+A message has one line per problem, for example:
+
+```text
+TIME_STEP at config qsim: qsim.timeStepSize must be 1, but is 0.1
+```
+
+One more requirement is not a config setting: the SBB transit engine must be among the QSim components, see [Getting started](getting-started.md#activation). Without it the stop handler factory fails with a message. `CablecarModule` repeats the config checks when it is installed. The `GEO_TRANSFORM` check belongs to `addCablecars`, because it needs `cablecar.xml`.
+
+Why these settings are required: [Known limitations](limitations.md#hard-qsim-requirements).
+
+## The `cablecar.xml` format
+
+`cablecar.xml` describes the cable cars: cabin types, service time profiles, sharing rules, stations, and lines with their sections and routes, optionally with geometry. The reader checks the structure (elements, attributes, references, order). The validator checks the meaning. All offsets are seconds relative to the cabin's arrival at the station. All times and durations of the schedule (offsets, headways, travel times, departures) are whole seconds. The durations of service time profiles are the exception: they are real numbers, such as 1.4 s.
+
+### Annotated example
+
+This is the file of the Sioux Falls example, `scenarios/siouxfalls/cablecar.xml`, with comments added. It describes one line with three stations and one route per direction. Cabin, headway, windows and profiles are synthetic placeholders.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<cablecar>
+	<!-- A cabin type: an id and the number of seats. -->
+	<cabinType id="cabin10" capacity="10"/>
+
+	<!-- Service time profiles: the time in seconds that one person needs to board or to alight. -->
+	<serviceTimeProfile id="board" type="triangular" min="1.0" mode="1.4" max="2.0"/>
+	<serviceTimeProfile id="alight" type="triangular" min="0.6" mode="0.9" max="1.2"/>
+
+	<!-- Stations: x and y are in the scenario's coordinate system, here EPSG:26914. -->
+	<station id="W" name="West" x="683600" y="4823900"/>
+	<station id="M" name="Middle" x="684800" y="4824150"/>
+	<station id="E" name="East" x="686250" y="4824200"/>
+
+	<line id="L1" cabinType="cabin10">
+		<!-- Sections: the travel time in whole seconds and the operational distance in meters. -->
+		<section id="WM" from="W" to="M" travelTimeSeconds="205" distanceMeters="1227"/>
+		<section id="ME" from="M" to="E" travelTimeSeconds="242" distanceMeters="1451"/>
+
+		<!-- A route is one direction. The first cabin leaves W (its boarding close) at 06:00:00, then
+		     one every 12 s until 20:00:00. All offsets are seconds after the cabin's arrival. -->
+		<route id="WE" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
+			<!-- First station: boarding only, from 0 s to 12 s. Rope coupling at 16 s. -->
+			<stop station="W" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
+				  waitingAreaSquareMeters="60"/>
+			<!-- Middle station: alighting until 12 s, boarding from 12 s to 20 s, rope coupling at 24 s. -->
+			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="20" ropeCoupling="24"
+				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
+			<!-- Last station: alighting only, so no boarding attributes. -->
+			<stop station="E" alightingClose="12" alightingProfile="alight"/>
+		</route>
+		<!-- The opposite direction uses the same sections. -->
+		<route id="EW" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
+			<stop station="E" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
+				  waitingAreaSquareMeters="60"/>
+			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="20" ropeCoupling="24"
+				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
+			<stop station="W" alightingClose="12" alightingProfile="alight"/>
+		</route>
+	</line>
+</cablecar>
+```
+
+Reading the example:
+
+- A 10-seat cabin every 12 s gives a nominal capacity of 3,000 persons per hour and direction.
+- `firstDeparture` and `lastDeparture` are the departures that passengers see at the first station, that is its boarding close.
+- At the first station the alighting window is empty (`alightingClose` is left out, its default is 0). At the last station boarding is off.
+- The file has no `geoAnchor` and no geometry. The coordinate system of the scenario can be transformed to WGS84, and the sections are drawn as straight lines.
+- The waiting area is given at the stops that board. It is the area of that station and direction, and areas of different directions are never added up.
+
+### Geometry, towers and the geo anchor
+
+The grid example, `src/test/resources/cablecar/grid-cablecar.xml`, has a `geoAnchor`, station heights and a section with geometry. These are the parts:
+
+```xml
+<geoAnchor lon="10.5268" lat="52.2689"/>
+...
+<station id="A" name="Valley" x="1050" y="2000" z="80.0"/>
+<station id="B" name="Middle" x="2500" y="2500" z="95.0"/>
+<station id="C" name="Hill" x="3900" y="3000"/>
+...
+<section id="AB" from="A" to="B" travelTimeSeconds="240" distanceMeters="1540">
+	<geometry>
+		<vertex station="A"/>
+		<vertex x="1800" y="2260" z="112.0"><support height="30.0"/></vertex>
+		<vertex station="B"/>
+	</geometry>
+</section>
+<section id="BC" from="B" to="C" travelTimeSeconds="240"/>
+```
+
+- `geoAnchor` is the longitude and latitude of the coordinate origin. It makes a fictional coordinate system such as the grid's `Atlantis` displayable. See [Visualization](visualization.md#geometry) for the transform.
+- `z` is an absolute height. Stations A and B have one, station C has none.
+- The section `AB` has a geometry: station A, a point with height 112 and a tower of height 30 on it, station B. The geometry starts at the `from` station and ends at the `to` station.
+- The section `BC` has no geometry. It is a straight, schematic line between its stations, and no towers are invented.
+- Heights are never invented: an alignment has heights only if every vertex of the section, the stations included, has one. Here `AB` has, `BC` has not.
+- The geometry is for display only. `travelTimeSeconds` is always given, and `distanceMeters` is given or defaults to the straight line between the stations. Neither is taken from the geometry.
+
+### Structure and order
+
+```text
+cablecar
+├── geoAnchor
+├── cabinType
+├── serviceTimeProfile
+│   └── point
+├── sharingRule
+├── station
+└── line
+    ├── section
+    │   └── geometry
+    │       └── vertex
+    │           └── support
+    └── route
+        └── stop
+```
+
+The top-level elements come in the order of the tree: `geoAnchor` first, `line` last. Elements of one kind may repeat, except `geoAnchor`. The file needs at least one `cabinType`, `serviceTimeProfile`, `station` and `line`. Inside a `line`, sections and routes may come in any order; a route may precede the sections it uses.
+
+The reader throws a `CablecarFormatException` with a message that names the element, for example `unknown station 'X' in route 'AC' of line 'L1'`. It rejects:
+
+- an unknown element or attribute, an element in the wrong parent, and elements out of order;
+- a missing required attribute, and a number or integer that does not parse;
+- duplicate ids: of cabin types, profiles, sharing rules, stations and lines in the file, and of sections and routes within a line;
+- a reference to something that does not exist: the cabin type of a line, the stations of a section, vertex or stop, the profiles and the sharing rule of a stop;
+- two consecutive stops of a route that no section of the line joins (in either direction), and a route that visits a station twice;
+- a geometry that has fewer than two vertices or does not run from the `from` station to the `to` station, a station vertex with coordinates, a point vertex without `x` and `y`, and a `support` on a station vertex or a second one on a point vertex;
+- profile parameters that do not belong to the type, and profiles that break the rules under [Service time profiles](#service-time-profiles).
+
+Route ids should be unique in the whole file. The generated ids start with `cc_` and contain the route id, so two routes with the same id collide, and `addCablecars` throws an `IllegalStateException` that lists the ids.
+
+### Element reference
+
+| Element | Attributes | Notes |
+|---|---|---|
+| `geoAnchor` | `lon`, `lat` | Both required. At most one. The longitude and latitude, in degrees, of the coordinate origin. With an anchor, `x` and `y` are meters from the origin. |
+| `cabinType` | `id`, `capacity` | Both required. `capacity` is the number of seats, an integer. |
+| `serviceTimeProfile` | `id`, `type`, the parameters of the type, optional `truncMin` and `truncMax` | See [Service time profiles](#service-time-profiles). |
+| `point` | `value`, `cumulativeProbability` | Both required. A point of the CDF of an empirical profile, and only allowed there. |
+| `sharingRule` | `id`, `partySize`, `aloneUpToQueue`, `fullFromQueue` | All required, all integers. See [Sharing rule element](#sharing-rule-element). |
+| `station` | `id`, `x`, `y`, optional `name`, `z` | `x` and `y` are in the scenario's coordinate system. `name` defaults to the id. `z` is an absolute height. |
+| `line` | `id`, `cabinType` | Both required. `cabinType` is the id of a `cabinType`. |
+| `section` | `id`, `from`, `to`, `travelTimeSeconds`, optional `distanceMeters` | `from` and `to` are station ids. `travelTimeSeconds` is the travel time in whole seconds. `distanceMeters` is the operational distance; without it the distance is the straight line between the two stations. A route may run a section in either direction. |
+| `geometry` | none | At most one per section. Holds the `vertex` elements, at least two. |
+| `vertex` | `station`, or `x` and `y` with an optional `z` | A station vertex names a station and takes no coordinates. A point vertex needs `x` and `y`; `z` is its absolute height. |
+| `support` | `height` | Required. A tower on a point vertex, with its height above ground. At most one per vertex. |
+| `route` | `id`, `firstDeparture`, `lastDeparture`, `headwaySeconds` | All required. The departure times are `hh:mm:ss`; times after 24:00:00 are allowed. `headwaySeconds` is the time between two departures in whole seconds. |
+| `stop` | `station` and optional attributes | See [Stop attributes](#stop-attributes). Each `stop` is a station visit of the route, in travel order. |
+
+The ids of cabin types, profiles, sharing rules, stations and lines are unique in the file. The ids of sections and routes are unique within their line.
+
+### Stop attributes
+
+| Attribute | Required | Meaning |
+|---|---|---|
+| `station` | always | The station. A route visits each station once. |
+| `alightingClose` | no, default 0 | End of the alighting window, in seconds after the cabin's arrival. |
+| `boardingOpen` | at a stop that boards | Start of the boarding window. |
+| `boardingClose` | at a stop that boards | End of the boarding window. The cabin may depart then. |
+| `ropeCoupling` | no, default `boardingClose` | The time from `boardingClose` to `ropeCoupling` is added to the travel time to the next station. |
+| `alightingProfile` | at every stop after the first | The service time profile of alighting. |
+| `boardingProfile` | at a stop that boards | The service time profile of boarding. |
+| `sharingRule` | no | A sharing rule. Only at a stop that boards. |
+| `waitingAreaSquareMeters` | no | The waiting area of this station and direction in m². Only at a stop that boards, and greater than 0. |
+
+A stop boards if it gives a boarding attribute (`boardingOpen`, `boardingClose`, `ropeCoupling` or `boardingProfile`) and is not the last stop of its route. The last stop only alights. At a stop that boards, the offsets must obey `0 <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling`. [Model](model.md#timeline-of-a-cabin-visit) explains what the windows do.
+
+### Service time profiles
+
+A `serviceTimeProfile` gives the distribution of the time, in seconds, that one person needs to board or to alight. A route stop refers to one profile for alighting (`alightingProfile`) and one for boarding (`boardingProfile`). The `type` is one of five:
+
+| `type` | Parameters | Notes |
+|---|---|---|
+| `constant` | `value` | Takes no truncation. |
+| `triangular` | `min`, `mode`, `max` | Bounded by `min` and `max`. |
+| `gamma` | `shape`, `scale` | Unbounded without a truncation. |
+| `lognormal` | `mu`, `sigma` | Unbounded without a truncation. |
+| `empirical` | child elements `<point value="..." cumulativeProbability="..."/>` | The points are a table of the CDF. It is interpolated linearly between the points. |
+
+All parameters of a type are required, and a profile may not carry a parameter of another type. The distributions are the Apache Commons Statistics distributions `TriangularDistribution`, `GammaDistribution` and `LogNormalDistribution`, built with these parameters.
+
+A truncation restricts any profile except `constant` to an interval. Give both `truncMin` and `truncMax`, with `truncMin < truncMax`. A truncated profile is a conditional distribution, not a clipped one, see [Keyed draws](#keyed-draws). An empirical profile needs at least two points. The first has probability 0, the last probability 1, and values and probabilities increase from point to point.
+
+```xml
+<serviceTimeProfile id="g" type="gamma" shape="2.0" scale="0.5" truncMin="0.3" truncMax="4.0"/>
+<serviceTimeProfile id="e" type="empirical" truncMin="0.6" truncMax="2.5">
+	<point value="0.5" cumulativeProbability="0"/>
+	<point value="1.0" cumulativeProbability="0.4"/>
+	<point value="3.0" cumulativeProbability="1"/>
+</serviceTimeProfile>
+```
+
+The validator needs every profile to be bounded and positive. A gamma or lognormal profile must have a truncation (`UNBOUNDED_PROFILE`). The smallest possible duration of every profile must be above 0 (`NON_POSITIVE_DURATION`); for a gamma or lognormal profile that means `truncMin` > 0. The validator also compares the largest possible durations with the windows (`ALIGHTING_BUDGET`, `BOARDING_SUPPORT`), see [Validation codes](#validation-codes).
+
+### Keyed draws
+
+Boarding and alighting durations come from the profiles of `cablecar.xml`. A truncated profile is a conditional distribution, not a clipped one: `quantile(u) = F^-1(F(lo) + u (F(hi) - F(lo)))`, where `F` is the cumulative distribution function of the profile, `lo` and `hi` are the lower and upper end of its support after truncation, and `u` is a uniform number.
+
+Each draw is keyed, so it does not depend on the order of events and a passenger who is retried for the next cabin keeps the same draw. Key function: let `h` be the FNV-1a 64-bit hash of the UTF-8 string `personId|legIndex|stationId|process` (`process` is `BOARDING` or `ALIGHTING`). The uniform number is `RandomSource.SPLIT_MIX_64.create(h ^ globalSeed).nextDouble()`.
+
+- `globalSeed` is `global.randomSeed` of the config. The same seed gives the same draws regardless of the order of events. Another seed gives an independent replication.
+- `legIndex` is the index of the person's current plan element, the leg being travelled.
+- A draw is kept until its service is complete. Open draws are new in every iteration.
+
+### Sharing rule element
+
+A `sharingRule` limits how full a cabin gets while the queue is short, because people often keep a cabin to their own party. [Model](model.md#sharing-rule) explains the rule and gives a worked example. The element has an `id` and three integers:
+
+| Attribute | Meaning |
+|---|---|
+| `partySize` | The fill limit while the queue is short, p. At least 1, and at most the capacity of every line that uses the rule. |
+| `aloneUpToQueue` | Up to this queue pressure the limit is `partySize`, qa. At least 0. |
+| `fullFromQueue` | From this queue pressure on the limit is the capacity, qf. Greater than `aloneUpToQueue`. |
+
+A route stop that boards switches the rule on through its `sharingRule` attribute, and a stop names at most one rule. A stop without the attribute fills up to the capacity: the rule is off by default. A stop that does not board must not name a rule. This is from `src/test/resources/cablecar/fixture-sharing.xml`, a file with 6-seat cabins:
+
+```xml
+<sharingRule id="pairs" partySize="2" aloneUpToQueue="4" fullFromQueue="8"/>
+...
+<stop station="A" boardingOpen="0" boardingClose="8" ropeCoupling="8" boardingProfile="one" sharingRule="pairs"/>
+```
+
+The grid file defines a rule `leisure` (`partySize` 2, `aloneUpToQueue` 5, `fullFromQueue` 20) for illustration only; no stop uses it. All values are placeholders until observations are available.
+
+### Validation codes
+
+The validator reports every problem with a code and a location, for example `route AC, stop B`, `profile board`, `sharingRule pairs` or `line L1, section WM`. The codes for the config groups are in [Required settings](#required-settings). These are the codes for `cablecar.xml`:
+
+| Code | Rule |
+|---|---|
+| `MISSING_REFERENCE` | A stop that boards has no `boardingProfile`, a stop after the first has no `alightingProfile`, or a profile, rule, cabin type or section is unknown. |
+| `WINDOW_ORDER` | `0 <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling` is violated, the last stop has boarding attributes, a route has fewer than two stops, or `firstDeparture` is before the first `boardingClose`. |
+| `WHOLE_SECONDS` | An offset, `ropeCoupling`, `headwaySeconds`, `travelTimeSeconds`, `firstDeparture` or `lastDeparture` is not a whole second, or `lastDeparture < firstDeparture`. |
+| `HEADWAY` | `headwaySeconds <= 0`. |
+| `TRAVEL_TIME` | `travelTimeSeconds <= 0` on a section. |
+| `ALIGHTING_BUDGET` | capacity x longest alighting duration > `alightingClose`. Everyone must be able to get off. |
+| `BOARDING_SUPPORT` | Longest boarding duration > `boardingClose - boardingOpen`. A queue head must fit into an empty cabin. |
+| `UNBOUNDED_PROFILE` | A gamma or lognormal profile has no truncation. |
+| `NON_POSITIVE_DURATION` | The smallest possible duration of a profile is <= 0. |
+| `SHARING_RULE` | `partySize < 1`, `aloneUpToQueue < 0` or `fullFromQueue <= aloneUpToQueue`; a stop references a rule with a `partySize` above the line's capacity; or a stop that does not board references a rule. |
+| `WAITING_AREA` | `waitingAreaSquareMeters <= 0`, or a stop that does not board gives an area. |

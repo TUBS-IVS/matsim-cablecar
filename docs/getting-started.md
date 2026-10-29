@@ -1,0 +1,123 @@
+# Getting started
+
+[← Documentation index](README.md)
+
+Build the project, add the cable car to a MATSim runner and run the two examples: a small grid scenario and the calibrated Sioux Falls scenario. The target is MATSim 2026.0 on Java 25.
+
+## Requirements
+
+- JDK 25. In PowerShell, run `. .\scripts\env.ps1` first. It selects the newest Temurin 25 under `C:\Program Files\Eclipse Adoptium` for the current shell only. The script is [`scripts/env.ps1`](../scripts/env.ps1).
+- Maven comes with the wrapper (`mvnw`, Maven 3.9.8).
+
+## Build
+
+```powershell
+. .\scripts\env.ps1
+.\mvnw verify
+```
+
+`verify` builds the project and runs the tests of the default build. The default build skips `CapacityLearningTest`, see [Known limitations](limitations.md#capacity-learning).
+
+## Activation
+
+Register the SBB config group before the scenario is created, add the cable car supply, then install `SBBTransitModule` and `CablecarModule` explicitly. `SBBTransitModule` only installs the SBB engine; the QSim components select it. Without that line the core transit engine would drive the cabins on the network, and the cable car stop handler factory refuses to start.
+
+```java
+Config config = ConfigUtils.loadConfig(path, new CablecarConfigGroup(), new SBBTransitConfigGroup());
+Scenario scenario = ScenarioUtils.loadScenario(config);
+CablecarSupplyBuilder.addCablecars(scenario);
+Controler controler = new Controler(scenario);
+controler.addOverridingModule(new SBBTransitModule());
+controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
+controler.addOverridingModule(new CablecarModule());
+controler.run();
+```
+
+`CablecarModule` checks the configuration again, binds the specification and the keyed service time draws, and replaces the transit stop handler factory: cable car vehicles get the cable car stop handler, every other vehicle the default handler (`ComplexTransitStopHandlerFactory`); a custom stop handler factory you set for other vehicles is replaced. It installs neither SBB nor SwissRailRaptor. Loading the config group alone changes nothing. The module also installs the events analysis and the trajectory exporter, see [Analysis](analysis.md) and [Visualization](visualization.md).
+
+The cable car and SBB classes of the snippet are:
+
+- `org.matsim.contrib.cablecar.config.CablecarConfigGroup`
+- `org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder`
+- `org.matsim.contrib.cablecar.CablecarModule`
+- `ch.sbb.matsim.config.SBBTransitConfigGroup`
+- `ch.sbb.matsim.mobsim.qsim.SBBTransitModule`
+- `ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule`
+
+The example runners follow this pattern: [`RunCablecarSiouxFalls`](../src/test/java/org/matsim/contrib/cablecar/examples/RunCablecarSiouxFalls.java) shows it with a loaded config, and the grid runner [`RunCablecarExample`](../src/test/java/org/matsim/contrib/cablecar/examples/RunCablecarExample.java) with a generated one.
+
+### What `addCablecars` adds
+
+`CablecarSupplyBuilder.addCablecars(scenario)` reads the file named by `cablecar.cablecarFile`, validates the configuration and the file together, and builds standard MATSim public transport supply from them. If anything is invalid, it throws a `CablecarValidationException` before it changes the scenario. Call it before you create the `Controler`. It adds:
+
+| Object | Generated id | Remark |
+|---|---|---|
+| Node | `cc_<station>` | One per station that a route uses. |
+| Links | `cc_<route>_<i>` | Network mode `cablecar`. Link 0 is a loop of 1 m at the first station; link i joins stop i-1 and stop i. |
+| Stop facility | `cc_<route>_<station>` | One per station and direction. The analysis files list it as `stopFacility`. |
+| Transit line | `cc_<line>` | One per line of `cablecar.xml`. |
+| Transit route | `cc_<route>` | One per route, that is one per direction. |
+| Departure and vehicle | `cc_<route>_<k>` | One vehicle per departure, k counting from 0. The vehicle type `cc_<cabin type>` has the seats of the cabin and no standing room. |
+
+All generated ids start with `cc_`. If one of them exists already, or is generated twice, `addCablecars` throws an `IllegalStateException` that lists the ids, again before it changes the scenario. The specification is kept as a scenario element, from which `CablecarModule` reads it.
+
+## Settings the validator insists on
+
+`addCablecars` and `CablecarModule` check the other config groups. They fail with a list of problems, and they never change a setting silently. In short:
+
+- `SBBPt` is registered and lists `cablecar` in `deterministicServiceModes`. `cablecar` is neither a transit passenger mode (`transit.transitModes`) nor a QSim main mode (`qsim.mainModes`).
+- QSim runs with a 1 s time step, one thread and a 100 % sample (flow and storage capacity factor 1). The mobsim is `qsim`.
+- Transit runs in the mobsim (`transit.useTransit` and `transit.usingTransitInMobsim`).
+- The outputs have a way to WGS84: a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that MATSim can transform. Otherwise switch the outputs off.
+
+The table with the validation code of each rule is in [Configuration](configuration.md#required-settings). Passengers are routed by SwissRailRaptor; both examples set `transit.routingAlgorithmType` to `SwissRailRaptor`, see [Model](model.md#departure-time-and-swissrailraptor).
+
+## Run the examples
+
+Both example runners live in the test sources, `src/test/java/org/matsim/contrib/cablecar/examples/`. The POM sets the classpath scope of the exec plugin to `test`, so `exec:java` finds them. Run the commands from the repository root. Both runners delete their output directory if it exists.
+
+In a POSIX shell, use `./mvnw` instead of `.\mvnw`.
+
+### Grid example
+
+`RunCablecarExample` runs MATSim's `pt-tutorial` grid (3 × 3 km, 19 nodes and 54 links in the fictional coordinate system `Atlantis`, one train line) with a cable car A-B-C in both directions, a feeder bus to A and a slower direct bus A-C. The cable car comes from `grid-cablecar.xml`: 10-seat cabins, a 12 s headway and 240 s per section. These values are synthetic placeholders.
+
+```powershell
+. .\scripts\env.ps1
+.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarExample" "-Dexec.args=--profile fixed --output output/grid-fixed"
+```
+
+`--profile` selects the demand and the routing:
+
+| Profile | Demand | Iterations | Routing |
+|---|---|---|---|
+| `fixed` | 20 travelers with handcrafted routes on cable car route `AC`, from A to C, one every 4 s from 07:00:00 | 1 | None; the routes are given. |
+| `routed` | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | 1 | SwissRailRaptor. |
+| `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | 11 (iterations 0 to 10), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
+
+The `learning` profile switches capacity learning on. See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
+
+### Sioux Falls example
+
+`RunCablecarSiouxFalls` runs the calibrated Sioux Falls scenario of `scenarios/siouxfalls` (EPSG:26914, the full population of 84,110 persons) with one cable car line, `L1` with three stations, from `scenarios/siouxfalls/cablecar.xml`. It reads `scenarios/siouxfalls/config.xml` relative to the working directory. Events and plans are written every 50 iterations, the analysis files every 10 iterations and in the first and last iteration. There is no capacity learning. The inputs are copies of the calibrated scenario of the TUBS-IVS repository matsim-siouxfalls-ptopt, see [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
+
+```powershell
+$env:MAVEN_OPTS = '-Xmx8g'
+.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls" "-Dexec.args=--output output/siouxfalls-example --iterations 100"
+```
+
+The documented run used `MAVEN_OPTS=-Xmx8g` and took about 40 minutes for iterations 0 to 100 on the development machine. The [Sioux Falls example](siouxfalls-cablecar-first-line.md#setup-and-command) page has the command in POSIX form, which also uses Maven's offline mode (`-o`), and the results of the run.
+
+## Where the outputs land
+
+Everything goes to the directory given by `--output`, the controller output directory:
+
+| File | Location | Written |
+|---|---|---|
+| `cablecar_geometry.geojson` | Output directory | Once at startup, if `cablecar.writeGeometry` is on (the default). |
+| `N.cablecar_stations.csv`, `N.cablecar_queue_per_minute.csv`, `N.cablecar_passengers.csv.gz`, `N.cablecar_trajectories.json` | `ITERS/it.N/` | In the first and the last iteration and every `cablecar.writeAnalysisInterval`-th iteration. Not at all if the interval is 0. |
+| `N.events.xml.zst` and `output_events.xml.zst` | `ITERS/it.N/` and the output directory | As `controller.writeEventsInterval` says. The analysis files do not depend on it. |
+
+The grid runner also copies `grid-cablecar.xml` into the output directory and points the config to the copy.
+
+The columns of the three analysis files are in [Analysis](analysis.md). The geometry file and the trajectories are in [Visualization](visualization.md). The `cablecar.xml` format is in [Configuration](configuration.md).

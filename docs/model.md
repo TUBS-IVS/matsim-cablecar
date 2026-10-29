@@ -1,0 +1,151 @@
+# Model
+
+[← Documentation index](README.md)
+
+How a gondola station works in the extension: the windows of a cabin visit, serial service, why a cabin leaves, boarding at several cabins at once, the sharing rule, how SwissRailRaptor sees the departure, and the events the stop handler writes. All values in the examples are placeholders, see [Known limitations](limitations.md#placeholders-in-the-examples).
+
+## Terms
+
+- **Line, route.** A line has one route per direction, for example `WE` and `EW`.
+- **Station and direction.** Each stop of a route has its own stop facility, and so its own queue. One stop facility is one station and direction.
+- **Visit.** One stop of one cabin at one station.
+- **Queue head.** The first person in queue order who is not yet in service.
+- **Through passenger.** A passenger who stays on board at a station.
+- **Virtual time.** The exact start or end of a service, a real number. The engine calls the stop handler at whole seconds only, see [Services shorter than a second](#services-shorter-than-a-second).
+
+## Deterministic operation
+
+The cable car runs on the SBB deterministic transit engine. Only the mode `cablecar` is deterministic, and all other public transport keeps running as before. The engine drives one vehicle run per departure, so the supply has one vehicle per departure. It computes the arrival at the next stop from the schedule as the later of the scheduled arrival and the current time.
+
+Operation is deterministic in these ways:
+
+- A cabin departs at its departure offset: the boarding close, or the alighting close at a stop without boarding. Boarding does not hold it longer, because a service starts only if it ends by the close.
+- The random service times are keyed draws. They depend on the seed and on the person, leg, station and process, not on the order of events, see [Keyed draws](configuration.md#keyed-draws).
+- Geometry never changes operation: the same specification with and without `<geometry>` gives identical events, routes and scores (T19).
+
+## Timeline of a cabin visit
+
+For each station and direction, `cablecar.xml` gives offsets in seconds relative to the cabin's arrival at the station:
+
+```text
+arrival <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling
+```
+
+| Offset | Meaning |
+|---|---|
+| `alightingClose` | End of the alighting window. Passengers whose exit is this station leave until then. Default 0: no alighting window, as at the first station of a route. |
+| `boardingOpen` | Start of the boarding window. Nobody starts boarding before it, even if the alighting is done. |
+| `boardingClose` | End of the boarding window, and the departure of the cabin. A boarding must end by then. |
+| `ropeCoupling` | Default `boardingClose`. The time from `boardingClose` to `ropeCoupling` is added to the travel time to the next station. |
+
+At the last station of a route boarding is off and only alighting happens. The cabin departs at `alightingClose` there. The validator checks the order of the offsets (`WINDOW_ORDER`) and that the windows are long enough: everyone must be able to get off (`ALIGHTING_BUDGET`), and a queue head must fit into an empty cabin (`BOARDING_SUPPORT`).
+
+![One real cabin visit at station M in the evening peak: alighting and boarding windows, every passenger's service time, rope coupling](img/station-visit.png)
+
+*Cabin visits at station M in the evening peak of the Sioux Falls example: the alighting and boarding windows, the service time of every passenger and the rope coupling.*
+
+## Alighting, then boarding
+
+A cabin has one service channel: it serves one person at a time. A visit has three phases:
+
+1. **Alighting**, from the arrival to `alightingClose`. Passengers whose exit is this station leave one after another. A seat becomes free when its alighting is complete. Through passengers stay on board.
+2. **Boarding**, from `boardingOpen` to `boardingClose`. The queue head is served, then the next person, one after another.
+3. **Closed**, from `boardingClose` on. Nobody boards, and the cabin departs.
+
+All alightings are served before any boarding starts. The rules for boarding are:
+
+- **First in, first out.** People board in the order of the stop's waiting list. There is no overtaking: if the head does not fit into the rest of the window, the cabin leaves with free seats and the head waits for the next cabin.
+- **Full fit.** A service starts only if it ends by the window close. A completion exactly at the close is allowed. A positive service starting exactly at the close is not.
+- **Draw once.** The service time of a person is drawn once per person, trip leg, station and process (boarding or alighting). It is kept across retries, so a head that did not fit keeps its draw for the next cabin.
+- **No look-ahead.** Only people already observed at the station can start. The handler never assumes future arrivals.
+
+If an alighting does not fit into its window at runtime anyway, the run aborts with an invariant error. A passenger is never carried past the destination.
+
+### Services shorter than a second
+
+The QSim step is 1 s, but service times such as 1.4 s are not rounded to 2 s, because that would cut capacity by up to about 30 %. The stop service keeps its own continuous clock. The engine calls the handler at whole seconds, and while a window is open the handler asks to be called again after 1 s.
+
+- A boarding starts at the latest of the time the channel becomes free, the opening of the boarding window and the time the person was first seen at the stop. It also starts no earlier than the previous boarding start at that stop, so that virtual starts follow the queue order across cabins.
+- At a call at second t, every service that ends at or before t is completed in MATSim with the timestamp t. Standard events therefore carry the second of the call, which is at most 1 s after the virtual end.
+- A person joins a stop at a whole second, so the first-seen time is at most 1 s late, and a service never starts before the person was actually there.
+- The exact virtual start and end go into the custom service event, and the analysis uses them.
+
+Throughput then follows the drawn durations exactly, while event times lag by less than 1 s. Example: durations 1.0, 1.4, 1.7, 1.5, 1.6 and 1.8 s in an 8 s window give virtual ends 1.0, 2.4, 4.1, 5.6 and 7.2 s. The sixth person would end at 9.0 s, does not fit, and keeps the 1.8 s draw for the next cabin.
+
+## Close reasons
+
+Once per visit, when the cabin may depart, the stop handler sends the event `cablecarStopVisitClosed`. Its `reason` says why the cabin leaves:
+
+| Reason | Meaning |
+|---|---|
+| `FULL` | The cabin left with every seat taken. |
+| `HEAD_DID_NOT_FIT` | The queue head did not fit into the rest of the boarding window, so nobody behind it started. The head keeps its draw for the next cabin. |
+| `SHARING_LIMIT` | The queue head declined the cabin under the sharing rule, so the cabin left with free seats. The head keeps its draw for the next cabin. |
+| `QUEUE_EMPTY` | Nobody eligible was waiting when the window closed. |
+| `TERMINUS` | Boarding is off at this stop; only alighting happened. |
+
+If more than one applies, the reason is the first in the order `TERMINUS`, `FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`. The event also has `stillWaiting`, the people waiting at the stop facility when the cabin may depart. At a stop with parallel boarding this includes people who are already in service with another cabin. The analysis counts the visits that closed with free seats while people waited and the visits closed by the sharing limit, see [Analysis](analysis.md#cablecar_stationscsv).
+
+## Parallel boarding
+
+Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin that closes first among those that can serve it. Virtual service times do not depend on the order in which the engine calls the cabins of one second. With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
+
+In real detachable gondola stations several cabins are often in the boarding zone at once. One boarding window per queue would underestimate capacity: with a 12 s headway it would allow at most 12 s of boarding per cabin. The model works like this:
+
+- A state shared by all cabins at a stop facility marks the people whose boarding has started. A person stays in MATSim's waiting list until the boarding is complete, so without the marker a second cabin could pick the same person. The marker also covers touching windows, such as a 12 s window at a 12 s headway: cabin n completes its last services at its closing call in the same second in which cabin n+1 opens.
+- Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in queue order, the head. The head goes to the boarding cabin that closes first among those that can serve it by their close, given each cabin's channel free time, a free seat and the fill limit of the sharing rule. Ties are broken by vehicle id. A cabin starts the head only if it is that cabin. Otherwise it leaves the head to the other cabin and starts nobody else in this call.
+- There is no overtaking. If the head fits in no boarding cabin, nobody behind it starts, and cabins whose window closes leave with free seats.
+- With only one cabin boarding at a time, the rules are those of [Alighting, then boarding](#alighting-then-boarding).
+
+`stillWaiting` in the `cablecarStopVisitClosed` event and the statistic `cabinsLeftWithFreeSeatsWhileWaiting` count people already in service with another cabin at parallel-boarding stops.
+
+## Sharing rule
+
+While the queue is short, people often keep a cabin to their own party; as the queue grows they accept strangers. MATSim agents travel alone, so the model represents parties statistically, by a fill limit per cabin visit. A `sharingRule` element defines it with three integers, and a route stop that boards may reference one rule through its `sharingRule` attribute (see [Configuration](configuration.md#sharing-rule-element)):
+
+- `partySize` p: the fill limit while the queue is short;
+- `aloneUpToQueue` qa: up to this queue pressure the limit is p;
+- `fullFromQueue` qf: from this queue pressure on the limit is the capacity; in between it rises as `p + floor((capacity - p) (q - qa) / (qf - qa))`.
+
+![Fill limit L(q) of the sharing rule over the queue pressure q](img/sharing-rule.png)
+
+*The fill limit L(q) of the sharing rule over the queue pressure q: p up to qa, rising to the capacity at qf. The example has 6 seats, p = 2, qa = 4 and qf = 8.*
+
+The queue pressure q of a cabin is the number of people who started boarding it in this visit plus the people waiting at the stop who were first seen by the decision time and are not in service. Counting the people who already boarded keeps the limit from falling while the cabin fills: q is the demand present for this cabin. Through passengers do not count.
+
+The head boards only while the cabin's occupancy (through passengers and a boarding in progress included) is below the limit; otherwise it declines the cabin, nobody behind it boards that cabin, and it goes to another boarding cabin if one can take it. Arrivals that raise the limit let boarding resume, but never earlier than they were first seen. A cabin that leaves with free seats for this reason closes with `SHARING_LIMIT`, and the head keeps its draw for the next cabin.
+
+The rule is off by default: without a rule the limit is the capacity and nothing is computed. Only stops with a rule read the full waiting list of their facility. All values are placeholders until observations are available.
+
+### Example
+
+With 6 seats and p = 2, qa = 4, qf = 8 the fill limit is:
+
+| Queue pressure q | 0 to 4 | 5 | 6 | 7 | 8 or more |
+|---|---|---|---|---|---|
+| Fill limit L(q) | 2 | 3 | 4 | 5 | 6 |
+
+A cabin takes 2 of 3 waiting, 4 of 6, and fills up with 9. In the first case the third person rides in the next cabin. With two through passengers on board and three waiting, nobody boards: the queue pressure is 3, because through passengers do not count, so the limit is 2, and the occupancy of 2, where they do count, is not below it. Without a rule all three would board the first cabin.
+
+## Departure time and SwissRailRaptor
+
+The planned departure of a cabin at a stop that boards is its boarding close (a stop without boarding: its alighting close). In the MATSim schedule, the arrival offset of a route stop is the cabin's arrival, the departure offset is this departure, and the time from boarding close to rope coupling is added to the travel time to the next station. The scheduled departure is therefore the last boarding opportunity, which is what SwissRailRaptor needs to know: a traveler who reaches the queue after the boarding close is routed to the next cabin. `firstDeparture` in `cablecar.xml` is the departure that passengers see at the first station, its boarding close.
+
+SwissRailRaptor's planned boarding time is therefore a timetable bound, not a guarantee: a traveler who reaches the queue shortly before the close can take the next cabin when the boarding cannot finish in time, by up to one service time plus 1 s. See also [Known limitations](limitations.md#the-raptor-timetable-bound).
+
+Passengers are routed by SwissRailRaptor on the standard controller path: `transit.useTransit=true`, `transit.routingAlgorithmType=SwissRailRaptor`, passenger mode `pt`, service mode `cablecar`. There is no extra Raptor module and no router of its own. Transfers between a feeder stop and a cable car stop come from Raptor's beeline transfer search, so the stop facilities must lie within its radius (the `transitRouter` settings). In the Sioux Falls example every station has a bus stop within 100 m, inside `transitRouter.maxBeelineWalkConnectionDistance` = 300 m. Capacity learning is off by default, see [Known limitations](limitations.md#capacity-learning).
+
+## Custom events
+
+The handler writes two event types into the normal events file:
+
+| Event type | Attributes | When |
+|---|---|---|
+| `cablecarPassengerService` | `kind` (`SERVICE_STARTED` or `DURATION_ASSIGNED`), `person`, `vehicle`, `stop`, `process` (`BOARDING` or `ALIGHTING`), `duration`; `virtualStart` and `virtualEnd` for `SERVICE_STARTED` | A service starts, with its exact virtual times; or a queue head did not board the cabin and keeps its draw for a later one. |
+| `cablecarStopVisitClosed` | `vehicle`, `stop`, `boarded`, `alighted`, `occupancy`, `stillWaiting`, `reason` (`FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`, `TERMINUS`) | Once per cabin visit, when the cabin may depart. |
+
+- `stop` is the id of the stop facility, `cc_<route>_<station>`. `duration` is the drawn service duration in seconds.
+- `DURATION_ASSIGNED` is sent only for a head that did not board the cabin, because it did not fit or declined the cabin under the sharing rule. It makes the head's draw visible.
+- `occupancy` is the number of passengers on board when the cabin may depart. `reason` is explained under [Close reasons](#close-reasons).
+
+Event times are the whole second of the engine call; standard boarding and alighting events are not duplicated. Station states and open draws are new in every iteration. The events go through the normal events manager into the normal events file, and the analysis reads them from the live event stream.

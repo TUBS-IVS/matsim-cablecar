@@ -1,0 +1,75 @@
+# Known limitations
+
+[← Documentation index](README.md)
+
+What v1 cannot do on MATSim 2026.0, which setups it rejects, and which values are placeholders. The setup requirements are checked before the run and reported with a validation code.
+
+## Capacity learning
+
+`swissRailRaptor.useCapacityConstraints` is off by default. On MATSim 2026.0 the occupancy query cache of SwissRailRaptor skips the `latestWaitStart` normalization ([matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236)), so departures that left nobody behind look unavailable and the router finds no cable car route for late departures. The test `CapacityLearningTest` (T13, tag `capacity-learning`) checks this; the default build skips it and on 2026.0 it fails.
+
+To run it by hand: `.\mvnw test -Pcapacity-learning`; with a weekly build that contains the fix add `-Dmatsim.version=2027.0-2026wNN`.
+
+The weekly CI job `capacity-learning` (Mondays 04:00 UTC and on every push) is switched off until the repository variable `MATSIM_FIXED_VERSION` is set. The owner switches it on once a weekly build contains the fix: `gh variable set MATSIM_FIXED_VERSION --body 2027.0-2026wNN`. T13 must then pass.
+
+What goes wrong, according to the design spec (section 6):
+
+- A departure that left nobody behind counts as available only until its last boarder started waiting, not until it departs.
+- A departure without boarders inherits the value of the previous departure.
+- After the last observed boarder of the day, no departure is available at all.
+
+At a 12 s headway most cabins leave without boarders off-peak, so the effect dominates the learning results rather than biasing them. No clean local workaround exists. The defect was confirmed on 2026-10-28 on MATSim 2026.0 and on the weekly build 2027.0-2026w44: arrivals at 06:59, 07:03 and 07:23 were routed to 07:20, 07:20 and no route, instead of 07:00, 07:10 and 07:30. It is reported upstream as matsim-org/matsim-libs#5236 with the test and a proposed fix. The owner decided on 2026-10-28 not to open a pull request for now.
+
+v1 therefore builds on 2026.0 with capacity learning off. The Sioux Falls example runs without it. The `learning` profile of the grid example switches it on, see [Getting started](getting-started.md#grid-example).
+
+## The Raptor timetable bound
+
+The planned departure of a cabin at a stop that boards is its boarding close (a stop without boarding: its alighting close). SwissRailRaptor's planned boarding time is therefore a timetable bound, not a guarantee: a traveler who reaches the queue shortly before the close can take the next cabin when the boarding cannot finish in time, by up to one service time plus 1 s. [Model](model.md#departure-time-and-swissrailraptor) explains the departure time.
+
+A related caveat for the statistics: at stops with parallel boarding, `stillWaiting` in the `cablecarStopVisitClosed` event and the statistic `cabinsLeftWithFreeSeatsWhileWaiting` also count people who are already in service with another cabin, see [Model](model.md#parallel-boarding).
+
+## Why the extension needs its own stop handler
+
+A gondola cabin leaves after a fixed time, whether everyone got on or not. The stock SBB engine with the default stop handler does not behave like that. The core binds `ComplexTransitStopHandlerFactory` when transit runs in the mobsim. Its handler takes the vehicle type's access time per boarding passenger and keeps a cabin at the stop past its scheduled departure, so cabins that meet waiting passengers leave late.
+
+The test `GridBaselineTest.defaultStopHandlerDelaysCabinsThatMeetWaitingPassengers` pins this behavior for the grid example. With the cable car stop handler, every cabin departs exactly on schedule for the same population, see `GridOperationTest.everyCablecarDepartureIsOnScheduleWithTheModule`.
+
+The cable car stop handler also adds what a gondola station needs: fixed boarding windows, finite cabin capacity and per-passenger boarding and alighting times. It has to check the actual occupancy itself, because the SBB engine preselects the boarding candidates from the stop's waiting list in FIFO order up to the free capacity, and it counts the seats of passengers who are about to alight as already free. For vehicles that are not cable cars, the factory hands over to the default handler.
+
+## Hard QSim requirements
+
+These are checked before the run, see [Configuration](configuration.md#required-settings) for the codes and the config names.
+
+| Requirement | Code | Why |
+|---|---|---|
+| QSim time step of 1 s | `TIME_STEP` | The QSim clock adds the step size at every step. With a 0.1 s step the clock drifts, for example to 99.9999999999986 s after 1000 steps, and events scheduled at whole seconds are then handled one step late. With 1 s the clock stays exact. Service times below one second are handled inside the stop handler, see [Model](model.md#services-shorter-than-a-second). |
+| One QSim thread | `THREADS` | The station states and the registry of service time draws are shared by all cabins and are not thread-safe. |
+| 100 % population: flow and storage capacity factors 1 | `SAMPLE_SIZE` | Cabins with 6 to 10 seats cannot be scaled down. Samples below 100 % are later work. |
+| `qsim` as the mobsim | `MOBSIM` | DSim and Hermes are not supported. A cable car stop handler cannot be turned into a DSim message. |
+| Transit in the mobsim | `TRANSIT_OFF` | The cabins are transit vehicles of the mobsim. |
+| `cablecar` is deterministic, and neither a transit passenger mode nor a QSim main mode | `NOT_DETERMINISTIC`, `PASSENGER_MODE`, `MAIN_MODE` | The SBB engine needs deterministic modes to be neither passenger modes nor QSim main modes. |
+| The SBB transit engine is among the QSim components | none | `SBBTransitModule` only installs the engine, and the QSim components select it, see [Getting started](getting-started.md#activation). Without it the core transit engine would drive the cabins on the network, and the stop handler factory fails with a message. |
+
+## Placeholders in the examples
+
+All numbers in the examples are synthetic placeholders, because no empirical boarding data is available yet.
+
+- **Cabin, headway, windows and profiles.** The grid example uses 10-seat cabins, a 12 s headway, 240 s per section and an 8–12 s boarding window. The Sioux Falls example uses the grid example's 10-seat cabin, windows and service time profiles with a 12 s headway.
+- **Waiting areas.** The waiting areas of the Sioux Falls example are placeholders of 60 m².
+- **Sharing rule.** Its values are placeholders until observations are available. The Sioux Falls example uses no rule.
+
+The Sioux Falls example is one run that shows the extension on a realistic scenario. It makes no claim about the effect of a cable car: there is no comparison run, no equilibrium (100 iterations, innovation switched off after iteration 90), no calibration of cabin, headway or profiles, and no capacity learning. See "Not claimed" on the [Sioux Falls example](siouxfalls-cablecar-first-line.md#not-claimed) page.
+
+## Not part of v1
+
+The design spec (section 2.2 and appendix C) leaves these out on purpose:
+
+- population samples below 100 % and the eqasim integration;
+- DSim and a multi-threaded QSim; such setups fail before the run;
+- attaching service windows to existing public transport lines;
+- physical rope circulation, line-wide stops, speed changes, evacuation, wind and energy;
+- explicit parties of travelers who ride together; the sharing rule represents them statistically;
+- the analytical reproduction of the Flesser model, which waits for the answers of the paper's author;
+- aerial tramways, which are out of scope in the paper as well.
+
+Later work is sketched in appendix C of the [design spec](superpowers/specs/2026-10-28-cablecar-v1-design.md).
