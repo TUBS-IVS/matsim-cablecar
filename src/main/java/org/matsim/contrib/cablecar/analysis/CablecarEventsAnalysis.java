@@ -100,7 +100,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	 *            queue entry
 	 * @param tripDuration start of the next activity minus the end of the previous one, stage activities ignored;
 	 *            {@code NaN} if the trip was still open at the end
-	 * @param los Flesser grade of the wait, only for boarded passengers of trips under 60 min
+	 * @param los Flesser grade of the wait: for boarded passengers of trips under 60 min, and for censored people
+	 *            (their wait so far)
 	 */
 	public record PassengerRow(String person, String station, String route, String stopFacility, String vehicle,
 			double queueEntry, double serviceStart, double serviceEnd, double boarded, double cabinDeparture,
@@ -108,6 +109,11 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 		public enum State {
 			BOARDED, WAITING_AT_END, IN_SERVICE_AT_END
+		}
+
+		/** True if the person was still waiting or in service at the end, so that the wait is only a minimum (K8). */
+		public boolean censored() {
+			return state != State.BOARDED;
 		}
 	}
 
@@ -323,8 +329,10 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	/**
 	 * Reports what is still open and returns the measures. Boarded passengers of open trips become {@code BOARDED}
 	 * rows without a trip duration, people still waiting {@code WAITING_AT_END} rows with their minimum wait
-	 * {@code endTime − entry}, people in service {@code IN_SERVICE_AT_END} rows. The queue curve ends at
-	 * {@code endTime}, the time of the last event processed.
+	 * {@code endTime − entry}, people in service {@code IN_SERVICE_AT_END} rows. These censored people count in the LOS
+	 * shares with their wait (a lower bound for those still waiting), whatever the length of their trip, and the
+	 * facility's {@code censoredMinimumWaits} reach the maximum wait of the evaluation (K8). The queue curve ends at
+	 * {@code endTime}, which is the end of the mobsim in a live run (see {@link MobsimEndTime}).
 	 */
 	public Result finish(double endTime) {
 		for (List<Episode> trip : openTrips.values()) {
@@ -337,7 +345,11 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			boolean inService = e.vehicle != null;
 			double wait = inService ? e.serviceStart - e.entry : endTime - e.entry;
 			e.facility.censoredMinimumWaits.add(wait);
-			sink.accept(row(e, wait, Double.NaN, null,
+			// K8: a censored wait counts in the LOS shares as a lower bound; the 60-minute trip rule needs a closed
+			// trip, so it is skipped
+			Grade grade = FlesserLevelOfService.waitingTime(wait);
+			e.facility.minute(minuteOf(e.entry)).entriesByGrade[grade.ordinal()]++;
+			sink.accept(row(e, wait, Double.NaN, grade.name(),
 					inService ? PassengerRow.State.IN_SERVICE_AT_END : PassengerRow.State.WAITING_AT_END));
 		}
 		queued.clear();

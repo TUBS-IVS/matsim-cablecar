@@ -27,6 +27,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarTrajectoryExporter;
+import org.matsim.contrib.cablecar.analysis.MobsimEndTime;
 import org.matsim.contrib.cablecar.qsim.CablecarQSimModule;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
@@ -61,6 +62,8 @@ public final class CablecarModule extends AbstractModule {
 		addEventHandlerBinding().to(CablecarOperationAnalysis.class);
 		bind(CablecarTrajectoryExporter.class).in(Singleton.class);
 		addEventHandlerBinding().to(CablecarTrajectoryExporter.class);
+		bind(MobsimEndTime.class).in(Singleton.class);
+		addMobsimListenerBinding().to(MobsimEndTime.class);
 		addControllerListenerBinding().to(CablecarAnalysisListener.class);
 	}
 

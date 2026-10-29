@@ -22,6 +22,7 @@ package org.matsim.contrib.cablecar.analysis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.minuteRow;
+import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readPassengerColumn;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readPassengers;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
@@ -109,6 +110,13 @@ class GridAnalysisTest {
 		assertThat(rows).hasSize(20);
 		assertThat(rows).filteredOn(r -> r.state() == PassengerRow.State.WAITING_AT_END).hasSize(8)
 			.allSatisfy(r -> assertThat(r.serviceStart()).isNaN());
+		// K8: the censored column closes the file, true exactly for the people cut off at the end; they enter the LOS
+		assertThat(readPassengerColumn(iterationFile("censor", 0, "cablecar_passengers.csv.gz"), "censored"))
+			.containsOnly("true", "false").filteredOn("true"::equals).hasSize(8);
+		assertThat(rows).filteredOn(PassengerRow::censored).allSatisfy(r -> {
+			assertThat(r.los()).isNotNull();
+			assertThat(r.waitTime()).isEqualTo(Time.parseTime("00:00:40") - r.queueEntry());
+		});
 	}
 
 	@Test

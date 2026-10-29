@@ -175,7 +175,10 @@ public final class CablecarReanalysis {
 			reader.readFile(eventsFile.toString());
 			events.finishProcessing();
 			boolean last = k == iterations.size() - 1;
-			writer.finishIteration(iteration, OutputGates.chartsActive(iteration, last, graphsInterval));
+			// no mobsim here: the end is qsim.endTime of the run's output config; if it is undefined, the last event
+			// (finishIteration logs that fallback)
+			double endTime = config.qsim().getEndTime().isDefined() ? config.qsim().getEndTime().seconds() : Double.NaN;
+			writer.finishIteration(iteration, OutputGates.chartsActive(iteration, last, graphsInterval), endTime);
 			LOG.info("iteration {} re-analysed from {}", iteration, eventsFile);
 		}
 	}

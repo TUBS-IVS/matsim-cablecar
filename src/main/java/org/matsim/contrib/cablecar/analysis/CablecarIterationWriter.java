@@ -114,10 +114,18 @@ public final class CablecarIterationWriter {
 		analysis.startIteration(iteration, sink);
 	}
 
-	/** Finishes the analyses and writes the files of the iteration. */
-	public void finishIteration(int iteration, boolean charts) {
-		double endTime = analysis.lastEventTime();
-		Result result = analysis.finish(Double.isFinite(endTime) ? endTime : 0);
+	/**
+	 * Finishes the analyses and writes the files of the iteration. The iteration ends at {@code endTime}: the end of
+	 * the mobsim (K8). If that is not finite, the time of the last event stands in, and this is logged.
+	 */
+	public void finishIteration(int iteration, boolean charts, double endTime) {
+		if (!Double.isFinite(endTime)) {
+			double last = analysis.lastEventTime();
+			endTime = Double.isFinite(last) ? last : 0;
+			LOG.warn("Cable car analysis, iteration {}: no end of the mobsim known, the iteration ends at the last event,"
+					+ " {} s.", iteration, endTime);
+		}
+		Result result = analysis.finish(endTime);
 		if (analysis.lateEvents() > 0 || analysis.unmatchedEvents() > 0) {
 			LOG.warn("Cable car analysis, iteration {}: {} late events (minute already closed, skipped entirely)"
 					+ " and {} unmatched events (dropped).", iteration, analysis.lateEvents(), analysis.unmatchedEvents());

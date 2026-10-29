@@ -67,6 +67,11 @@ public final class AnalysisFiles {
 				dbl(r, "tripDuration"), string(r, "los"), State.valueOf(r.get("state"))));
 	}
 
+	/** The values of one column of the passengers file, by its header name. */
+	public static List<String> readPassengerColumn(String file, String column) {
+		return read(file, r -> r.get(column));
+	}
+
 	public static List<StationRow> readStations(String file) {
 		return read(file, r -> new StationRow(r.get("station"), r.get("route"), r.get("stopFacility"),
 				integer(r, "boardings"), integer(r, "alightings"), dbl(r, "waitMean"), dbl(r, "waitMedian"),

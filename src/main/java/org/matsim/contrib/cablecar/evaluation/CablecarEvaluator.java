@@ -102,7 +102,7 @@ public final class CablecarEvaluator {
 
 		return new StationEvaluation(m,
 				mean(sortedWaits), percentile(sortedWaits, 50), percentile(sortedWaits, 95),
-				sortedWaits.isEmpty() ? Double.NaN : sortedWaits.get(sortedWaits.size() - 1),
+				maxWait(sortedWaits, m.censoredMinimumWaits()),
 				gradeShares(minutes), peakStart, gradeShares(peak),
 				minutes.stream().mapToInt(MinuteStats::waitsAtLeast20Min).sum(),
 				FlesserLevelOfService.requiredAreaSquareMeters(m.maxWaiting()),
@@ -129,6 +129,17 @@ public final class CablecarEvaluator {
 		}
 		int rank = (int) (((long) percent * sorted.size() + 99) / 100);
 		return sorted.get(Math.max(0, rank - 1));
+	}
+
+	/** Longest wait, censored minimum waits included (K8); {@code NaN} if there are none at all. */
+	static double maxWait(List<Double> sortedWaits, List<Double> censoredMinimumWaits) {
+		double max = sortedWaits.isEmpty() ? Double.NaN : sortedWaits.get(sortedWaits.size() - 1);
+		for (double c : censoredMinimumWaits) {
+			if (Double.isNaN(max) || c > max) {
+				max = c;
+			}
+		}
+		return max;
 	}
 
 	static double mean(List<Double> values) {

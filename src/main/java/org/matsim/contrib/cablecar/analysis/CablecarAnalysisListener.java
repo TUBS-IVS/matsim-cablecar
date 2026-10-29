@@ -59,11 +59,13 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 	private final OutputDirectoryHierarchy io;
 	private final Config config;
 	private final CablecarIterationWriter writer;
+	private final MobsimEndTime mobsimEndTime;
 
 	@Inject
 	CablecarAnalysisListener(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
 			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
-			OutputDirectoryHierarchy io, Config config) {
+			OutputDirectoryHierarchy io, Config config, MobsimEndTime mobsimEndTime) {
+		this.mobsimEndTime = mobsimEndTime;
 		this.spec = spec;
 		this.io = io;
 		this.config = config;
@@ -101,6 +103,6 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 	public void notifyIterationEnds(IterationEndsEvent event) {
 		int iteration = event.getIteration();
 		writer.finishIteration(iteration, OutputGates.chartsActive(iteration, event.isLastIteration(),
-				config.controller().getCreateGraphsInterval()));
+				config.controller().getCreateGraphsInterval()), mobsimEndTime.endTime());
 	}
 }
