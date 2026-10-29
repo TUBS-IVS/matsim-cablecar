@@ -1,0 +1,242 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
+import java.util.List;
+
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Coord;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
+import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.testing.RecordedEvents;
+import org.matsim.contrib.cablecar.testing.SimulationRun;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.controler.AbstractModule;
+import org.matsim.core.controler.TerminationCriterion;
+import org.matsim.core.utils.io.IOUtils;
+import org.matsim.core.utils.misc.Time;
+import org.matsim.testcases.MatsimTestUtils;
+
+/** Full grid runs: the over-iteration and per-iteration KPI files and charts appear as the gates of design §7 say. */
+class GridKpiTest {
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	@Test
+	void overIterationAndDayOutputs() throws IOException {
+		Config config = config("kpi", "fixture-6seat.xml");
+		config.controller().setLastIteration(1);
+		RecordedEvents events = run("kpi", config, 13);
+		List<CSVRecord> stats = parse(outputFile("kpi", "cablecar_stats.csv"), ";");
+		assertThat(stats).extracting(r -> r.get("iteration"), r -> r.get("rides")).containsExactly(tuple("0", "13"), tuple("1", "13"));
+		assertThat(stats.getFirst().get("ptTripShare")).isEqualTo("1");
+		assertThat(stats.getFirst().get("transferShare")).isEqualTo("0");
+		assertThat(parse(outputFile("kpi", "cablecar_mode_shift.csv"), ";"))
+			.extracting(r -> r.get("modeBefore"), r -> r.get("cablecarTrips")).containsOnly(tuple("cablecar", "13"));
+		for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "mode_shift", "load")) {
+			assertThat(new File(outputFile("kpi", "cablecar_stats_" + kpi + "_L1.png"))).exists();
+		}
+		for (int it = 0; it <= 1; it++) {
+			for (String f : List.of("boardings", "waits", "section_loads", "transfers", "od", "operation")) {
+				assertThat(new File(iterationFile("kpi", it, "cablecar_" + f + ".csv"))).exists();
+			}
+			for (String c : List.of("boardings", "queue", "waits", "section_loads", "transfers", "los")) {
+				assertThat(new File(iterationFile("kpi", it, "cablecar_" + c + "_L1.png"))).exists();
+			}
+		}
+		int boardings = stationsRow(iterationFile("kpi", 1, "cablecar_stations.csv"), "A", "AB").boardings();
+		assertThat(sum(iterationFile("kpi", 1, "cablecar_transfers.csv"), "access")).isEqualTo(boardings);
+		assertThat(sumColumn(iterationFile("kpi", 1, "cablecar_od.csv"), "rides")).isEqualTo(boardings);
+		assertThat(events.ofType(TransitDriverStartsEvent.class))
+			.anySatisfy(e -> assertThat(e.getVehicleId().toString()).startsWith("cc_"));
+	}
+
+	/** grid-cablecar.xml with GridRoutingTest.t14's transferring travelers: 7 "xfer_" travelers come by bus F. */
+	@Test
+	void feederTransfersShowTheBusLine() {
+		Config config = config("t14", "grid-cablecar.xml");
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addRoutedTravelers(scenario, "xfer_", 7, new Coord(1010, 1010), new Coord(3900, 3000),
+			Time.parseTime("07:28:00"), 3);
+		SimulationRun.run(scenario, new CablecarModule());
+
+		List<CSVRecord> access = parse(iterationFile("t14", 0, "cablecar_transfers.csv"), ";").stream()
+			.filter(r -> r.get("stopFacility").equals("cc_AC_A") && r.get("side").equals("access")).toList();
+		assertThat(access).extracting(r -> r.get("category"), r -> r.get("rides")).containsExactly(tuple("feeder", "7"));
+	}
+
+	@Test
+	void graphsOffWritesCsvsButNoCharts() {
+		Config config = config("nographs", "fixture-6seat.xml");
+		config.controller().setCreateGraphsInterval(0);
+		run("nographs", config, 13);
+
+		assertThat(new File(outputFile("nographs", "cablecar_stats.csv"))).exists();
+		for (String f : List.of("boardings", "waits", "section_loads", "transfers", "od", "operation")) {
+			assertThat(new File(iterationFile("nographs", 0, "cablecar_" + f + ".csv"))).exists();
+		}
+		assertThat(cablecarFiles(outputFile("nographs", ""))).noneMatch(n -> n.endsWith(".png"));
+		assertThat(cablecarFiles(iterationFile("nographs", 0, ""))).noneMatch(n -> n.endsWith(".png"));
+	}
+
+	@Test
+	void analysisOffStillWritesTheHistory() {
+		Config config = config("noanalysis", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteAnalysisInterval(0);
+		run("noanalysis", config, 13);
+
+		assertThat(parse(outputFile("noanalysis", "cablecar_stats.csv"), ";"))
+			.extracting(r -> r.get("iteration"), r -> r.get("rides")).containsExactly(tuple("0", "13"));
+		assertThat(cablecarFiles(iterationFile("noanalysis", 0, ""))).isEmpty();
+	}
+
+	/** Spec §12: the new files and the v1 files follow a non-default delimiter. */
+	@Test
+	void commaDelimiterReachesEveryFile() {
+		Config config = config("comma", "fixture-6seat.xml");
+		config.global().setDefaultDelimiter(",");
+		run("comma", config, 13);
+
+		assertThat(parse(outputFile("comma", "cablecar_stats.csv"), ","))
+			.extracting(r -> r.get("iteration"), r -> r.get("line"), r -> r.get("rides"))
+			.containsExactly(tuple("0", "L1", "13"));
+		assertThat(sumColumn(iterationFile("comma", 0, "cablecar_od.csv"), "rides", ",")).isEqualTo(13);
+		assertThat(firstLine(iterationFile("comma", 0, "cablecar_stations.csv"))).startsWith("station,route,stopFacility,");
+	}
+
+	/**
+	 * Spec §7 and §12: a termination criterion ends the run after iteration 2 of 4. Iteration 2 writes its files only
+	 * because it is the last one (interval 3), and the history holds iterations 0 to 2.
+	 */
+	@Test
+	void earlyEndThroughTheTerminationCriterion() {
+		Config config = config("early", "fixture-6seat.xml");
+		config.controller().setLastIteration(4);
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteAnalysisInterval(3);
+		run("early", config, 13, new AbstractModule() {
+			@Override
+			public void install() {
+				bind(TerminationCriterion.class).toInstance(new TerminationCriterion() {
+					@Override
+					public boolean mayTerminateAfterIteration(int iteration) {
+						return iteration >= 2;
+					}
+
+					@Override
+					public boolean doTerminate(int iteration) {
+						return iteration >= 2;
+					}
+				});
+			}
+		});
+
+		assertThat(new File(utils.getOutputDirectory() + "early/ITERS/it.3")).doesNotExist();
+		assertThat(parse(outputFile("early", "cablecar_stats.csv"), ";")).extracting(r -> r.get("iteration"))
+			.containsExactly("0", "1", "2");
+		for (String f : List.of("stations", "boardings", "waits", "section_loads", "transfers", "od", "operation")) {
+			assertThat(new File(iterationFile("early", 0, "cablecar_" + f + ".csv"))).exists();
+			assertThat(new File(iterationFile("early", 1, "cablecar_" + f + ".csv"))).doesNotExist();
+			assertThat(new File(iterationFile("early", 2, "cablecar_" + f + ".csv"))).exists();
+		}
+		assertThat(new File(iterationFile("early", 2, "cablecar_waits_L1.png"))).exists();
+		assertThat(new File(outputFile("early", "cablecar_stats_waits_L1.png"))).exists();
+	}
+
+	// --- setup -------------------------------------------------------------------------------------------------
+
+	private Config config(String run, String cablecarResource) {
+		return CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + run, cablecarResource);
+	}
+
+	/** {@code count} travelers from A to B whose home activities all end at 00:00:00. */
+	private static RecordedEvents run(String run, Config config, int count, AbstractModule... extra) {
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", count, 0.0, 0.0, "fixed_");
+		AbstractModule[] modules = new AbstractModule[extra.length + 1];
+		modules[0] = new CablecarModule();
+		System.arraycopy(extra, 0, modules, 1, extra.length);
+		return SimulationRun.run(scenario, modules);
+	}
+
+	private String iterationFile(String run, int iteration, String name) {
+		return utils.getOutputDirectory() + run + "/ITERS/it." + iteration + "/" + iteration + "." + name;
+	}
+
+	private String outputFile(String run, String name) {
+		return utils.getOutputDirectory() + run + "/" + name;
+	}
+
+	/** The names of the cable car files in the directory of {@code prefix}, a path built for an empty name. */
+	private static List<String> cablecarFiles(String prefix) {
+		String[] names = new File(prefix).getParentFile().list();
+		assertThat(names).as("directory of " + prefix).isNotNull();
+		return Arrays.stream(names).filter(n -> n.contains("cablecar_")).toList();
+	}
+
+	private static List<CSVRecord> parse(String file, String delimiter) {
+		CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setHeader().setSkipHeaderRecord(true).get();
+		try (BufferedReader reader = IOUtils.getBufferedReader(file);
+				CSVParser parser = CSVParser.parse(reader, format)) {
+			return parser.getRecords();
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private static String firstLine(String file) {
+		try (BufferedReader reader = IOUtils.getBufferedReader(file)) {
+			return reader.readLine();
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** The sum of {@code rides} over the rows of a {@code cablecar_transfers.csv} with that {@code side}. */
+	private static int sum(String file, String side) {
+		return parse(file, ";").stream().filter(r -> r.get("side").equals(side))
+			.mapToInt(r -> Integer.parseInt(r.get("rides"))).sum();
+	}
+
+	private static int sumColumn(String file, String column) {
+		return sumColumn(file, column, ";");
+	}
+
+	private static int sumColumn(String file, String column, String delimiter) {
+		return parse(file, delimiter).stream().mapToInt(r -> Integer.parseInt(r.get(column))).sum();
+	}
+}
