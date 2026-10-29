@@ -4,3 +4,4 @@ output/
 *.iml
 .vscode/
 test/output/
+__pycache__/
