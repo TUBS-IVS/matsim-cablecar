@@ -1,7 +1,8 @@
 """Dark neon style shared by all matsim-cablecar figures.
 
 Every figure is a rounded black card on a transparent page, so it reads as a card in GitHub's light and dark themes.
-Colours: two direction hues (cyan west to east, magenta east to west) and an ordinal level-of-service ramp A to F.
+Colours: two direction hues (cyan for the first route of the line, magenta for the second) and an ordinal
+level-of-service ramp A to F.
 The LOS ramp was checked with the dataviz palette validator against the card colour: adjacent pairs have a CVD
 distance of at least 8.8 and a normal-vision distance of at least 15.1. Its lightness lies above the usual dark-mode
 band on purpose (neon); every LOS mark therefore carries its letter as well.
@@ -31,13 +32,22 @@ TEXT2 = "#AAB3C5"
 MUTED = "#6C7589"
 
 # Identity
-CYAN = "#00E5FF"  # route WE
-MAGENTA = "#FF2BD6"  # route EW
+CYAN = "#00E5FF"  # first route of the line
+MAGENTA = "#FF2BD6"  # second route of the line
 AMBER = "#FFB020"  # alighting
 VIOLET = "#9B7BFF"
 WHITE = "#FFFFFF"
 
-ROUTE_COLOURS = {"WE": CYAN, "EW": MAGENTA}
+ROUTE_PALETTE = (CYAN, MAGENTA)
+COLOUR_NAMES = {CYAN: "cyan", MAGENTA: "magenta"}
+
+
+def route_colours(routes) -> dict:
+    """The colour of every route id, in file order: the first route cyan, the second magenta."""
+    if len(routes) > len(ROUTE_PALETTE):
+        raise ValueError(f"{len(ROUTE_PALETTE)} route colours for {len(routes)} routes")
+    return dict(zip(routes, ROUTE_PALETTE))
+
 
 LOS_COLOURS = {
     "A": "#37FFD3",

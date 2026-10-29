@@ -97,22 +97,43 @@ def trajectories(run: Path, iteration: int) -> list[dict]:
         return json.load(f)["features"]
 
 
+def parse_time(text: str) -> float:
+    """Seconds of hh:mm:ss, hh:mm or a plain number of seconds, as MATSim's Time.parseTime reads them."""
+    parts = text.strip().split(":")
+    if len(parts) == 1:
+        return float(parts[0])
+    hours, minutes, seconds = (float(p) for p in (parts + ["0"])[:3])
+    return hours * 3600 + minutes * 60 + seconds
+
+
 def cablecar_spec(path: Path) -> dict:
-    """Stations, sections and routes of a cablecar.xml (only what the figures need)."""
+    """Stations, sections, routes and cabin types of a cablecar.xml (only what the figures need).
+
+    `lines` lists the lines in file order, each with its cabin type and the ids of its sections and routes (routes in
+    file order). `sections` and `routes` hold those of all lines by id; a route has its `line`, `headway`, `first` and
+    `last` departure in seconds and its `stops` (the attributes of every <stop>, in stop order).
+    """
     root = ET.parse(path).getroot()
     stations = {s.get("id"): dict(name=s.get("name"), x=float(s.get("x")), y=float(s.get("y")))
                 for s in root.iter("station")}
-    sections, routes = {}, {}
+    sections, routes, lines = {}, {}, []
     for line in root.iter("line"):
+        line_sections, line_routes = [], []
         for sec in line.iter("section"):
             sections[sec.get("id")] = dict(frm=sec.get("from"), to=sec.get("to"),
                                            distance=float(sec.get("distanceMeters")),
                                            time=float(sec.get("travelTimeSeconds")))
+            line_sections.append(sec.get("id"))
         for route in line.iter("route"):
-            routes[route.get("id")] = dict(headway=float(route.get("headwaySeconds")),
+            routes[route.get("id")] = dict(line=line.get("id"), headway=float(route.get("headwaySeconds")),
+                                           first=parse_time(route.get("firstDeparture")),
+                                           last=parse_time(route.get("lastDeparture")),
                                            stops=[dict(s.attrib) for s in route.iter("stop")])
+            line_routes.append(route.get("id"))
+        lines.append(dict(id=line.get("id"), cabinType=line.get("cabinType"), sections=line_sections,
+                          routes=line_routes))
     capacity = {c.get("id"): int(c.get("capacity")) for c in root.iter("cabinType")}
-    return dict(stations=stations, sections=sections, routes=routes, capacity=capacity)
+    return dict(stations=stations, sections=sections, routes=routes, lines=lines, capacity=capacity)
 
 
 def network(path: Path):
