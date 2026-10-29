@@ -83,7 +83,7 @@ class CablecarXmlTest {
 		Line line = spec.lines().get(0);
 		assertThat(line.sections()).extracting(Section::id).containsExactly("AB", "BC");
 		assertThat(line.sections().get(1).geometry()).isEmpty();
-		assertThat(line.routes().get(0).stops().get(1).boardingClose()).hasValue(20.0);
+		assertThat(line.routes().get(0).stops().get(1).boardingClose()).hasValue(36.0);
 		assertThat(spec.profile("board").supportMax()).isEqualTo(2.0);
 		assertThat(line.routes().get(0).stops().get(0).waitingAreaSquareMeters()).hasValue(60.0); // route AC at A
 		assertThat(line.routes().get(1).stops().get(0).waitingAreaSquareMeters()).hasValue(40.0); // route CA at C
@@ -104,9 +104,9 @@ class CablecarXmlTest {
 
 	@Test
 	void ropeCouplingDefaultsToBoardingClose() throws IOException {
-		URL url = variant("rope.xml", " ropeCoupling=\"16\"", "");
+		URL url = variant("rope.xml", " ropeCoupling=\"28\"", "");
 		Route ac = CablecarReader.read(url).lines().get(0).routes().get(0);
-		assertThat(ac.stops().get(0).ropeCoupling()).hasValue(12.0);
+		assertThat(ac.stops().get(0).ropeCoupling()).hasValue(24.0);
 	}
 
 	@Test
@@ -198,8 +198,8 @@ class CablecarXmlTest {
 
 	@Test
 	void unknownProfileFails() throws IOException {
-		URL url = variant("profile.xml", "ropeCoupling=\"16\" boardingProfile=\"board\"",
-				"ropeCoupling=\"16\" boardingProfile=\"nope\"");
+		URL url = variant("profile.xml", "ropeCoupling=\"28\" boardingProfile=\"board\"",
+				"ropeCoupling=\"28\" boardingProfile=\"nope\"");
 		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("unknown profile 'nope'").hasMessageContaining("route 'AC'");
 	}

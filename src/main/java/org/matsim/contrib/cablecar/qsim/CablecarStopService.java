@@ -40,8 +40,8 @@ import org.matsim.vehicles.Vehicle;
  * Stop service of one cabin visit (§5.2–§5.5). The cabin has one service channel. The handler is called at whole
  * seconds; services run on a continuous virtual clock ({@code channelFreeAt}) and are completed through the port
  * at the first call at or after their virtual end. While its boarding window is open, the cabin is registered at
- * the station, and the station assigns each queue head to one of the boarding cabins (§5.5). An optional sharing
- * rule limits how far the cabin fills while the queue is short (§5.7).
+ * the station, and the station assigns each queue head to the boarding cabin where it can start first (§5.5). An
+ * optional sharing rule limits how far the cabin fills while the queue is short (§5.7).
  */
 public final class CablecarStopService implements BoardingCabin {
 
@@ -149,7 +149,7 @@ public final class CablecarStopService implements BoardingCabin {
 			}
 			Optional<BoardingCabin> chosen = station.chooseCabin(head, d);
 			if (chosen.isEmpty() || chosen.get() != this) {
-				// nobody behind the head starts; the head waits for the cabin that closes first (§5.5)
+				// nobody behind the head starts; the head waits for the cabin chosen for it (§5.5)
 				break;
 			}
 			double s = earliestStart(head);

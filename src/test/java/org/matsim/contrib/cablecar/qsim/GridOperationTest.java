@@ -145,8 +145,9 @@ class GridOperationTest {
 		Id<Vehicle> first = enters.getFirst().getVehicleId();
 		double arrivalAtA = facilityEvents(events, VehicleArrivesAtFacilityEvent.class, first, "cc_AC_A").getFirst().getTime();
 		double departureFromA = facilityEvents(events, VehicleDepartsAtFacilityEvent.class, first, "cc_AC_A").getFirst().getTime();
-		// the first cabin to board them does so in its first visit at A, which starts within one headway
-		assertThat(arrivalAtA).isGreaterThanOrEqualTo(T0).isLessThan(T0 + 12);
+		// the first cabin to board them is already open when they appear: its boarding window is 24 s, so its visit at A
+		// began less than 24 s before T0
+		assertThat(arrivalAtA).isGreaterThan(T0 - 24).isLessThanOrEqualTo(T0);
 		assertThat(enters).filteredOn(e -> e.getVehicleId().equals(first)).isNotEmpty()
 			.allSatisfy(e -> assertThat(e.getTime()).isBetween(arrivalAtA, departureFromA));
 

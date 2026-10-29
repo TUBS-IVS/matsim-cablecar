@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.supply;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.net.MalformedURLException;
 import java.nio.file.Path;
@@ -206,6 +207,50 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
+	void validGridHasNoWarnings() throws Exception {
+		init();
+		assertThat(CablecarScenarioValidator.warnings(spec)).isEmpty();
+	}
+
+	@Test
+	void aBoardingWindowTooShortForAFullCabinIsOnlyAWarning() throws Exception {
+		init();
+		// capacity 10 x longest boarding 2.0 s = 20 s does not fit into a window of 12 s
+		spec = mapStop(spec, "AC", "A", s -> withWindow(s, s.alightingClose(), 0, 12, 16));
+
+		assertThat(CablecarScenarioValidator.warnings(spec)).singleElement().satisfies(w -> {
+			assertThat(w.code()).isEqualTo(Code.BOARDING_BUDGET);
+			assertThat(w.location()).isEqualTo("route AC, stop A");
+			assertThat(w.message()).isEqualTo("capacity 10 x longest boarding 2.0 s = 20.0 s exceeds the boarding window of "
+					+ "12.0 s, so a full cabin cannot board");
+		});
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+	}
+
+	@Test
+	void aBoardingWindowOfExactlyAFullCabinHasNoWarning() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "A", s -> withWindow(s, s.alightingClose(), 0, 20, 24));
+		assertThat(CablecarScenarioValidator.warnings(spec)).isEmpty();
+	}
+
+	@Test
+	void theShortWindowsOfTheS3FixtureAreWarnedAbout() {
+		CablecarSpecification s3 = CablecarReader.read(getClass().getResource("/cablecar/fixture-s3.xml"));
+		assertThat(CablecarScenarioValidator.warnings(s3)).extracting(ValidationProblem::code, ValidationProblem::location)
+				.containsExactly(tuple(Code.BOARDING_BUDGET, "route AB, stop A"));
+	}
+
+	@Test
+	void anUnboundedBoardingProfileHasNoBudgetWarning() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Gamma("board", 2.0, 0.5, Optional.empty())), spec.sharingRules(),
+				spec.lines());
+		spec = mapStop(spec, "AC", "A", s -> withWindow(s, s.alightingClose(), 0, 12, 16));
+		assertThat(CablecarScenarioValidator.warnings(spec)).isEmpty();
+	}
+
+	@Test
 	void missingReferenceFails() throws Exception {
 		init();
 		spec = mapStop(spec, "AC", "B", CablecarScenarioValidatorTest::withoutBoardingProfile);
@@ -230,7 +275,8 @@ class CablecarScenarioValidatorTest {
 	@Test
 	void boardingSupportFails() throws Exception {
 		init();
-		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 1.0, 1.4, 9.0, Optional.empty())),
+		// the boarding windows of the grid are 24 s
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 1.0, 1.4, 25.0, Optional.empty())),
 				spec.sharingRules(), spec.lines());
 		assertOnly(Code.BOARDING_SUPPORT, "route AC, stop B");
 	}

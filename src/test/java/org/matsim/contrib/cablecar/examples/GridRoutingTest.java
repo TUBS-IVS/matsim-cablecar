@@ -111,8 +111,10 @@ class GridRoutingTest {
 		});
 
 		String stations = iterationFile("cablecar_stations.csv");
-		assertThat(stationsRow(stations, "A", "AC").maxWaiting()).isGreaterThanOrEqualTo(50);
-		assertThat(stationsRow(stations, "C", "CA").maxWaiting()).isGreaterThanOrEqualTo(50);
+		// 60 arrivals a minute for 5 minutes meet a line that serves about 50 a minute (every cabin fills up in the
+		// 24 s windows of the grid), so each queue peaks just below 50
+		assertThat(stationsRow(stations, "A", "AC").maxWaiting()).isGreaterThanOrEqualTo(40);
+		assertThat(stationsRow(stations, "C", "CA").maxWaiting()).isGreaterThanOrEqualTo(40);
 		assertThat(stationsRow(stations, "A", "AC").boardings()).isEqualTo(300);
 		assertThat(stationsRow(stations, "C", "CA").boardings()).isEqualTo(300);
 		assertThat(stationsRow(stations, "A", "AC").censored() + stationsRow(stations, "C", "CA").censored()).isZero();

@@ -147,6 +147,48 @@ public final class CablecarScenarioValidator {
 		return problems;
 	}
 
+	/**
+	 * Advice that never stops a run: a station is normally built so that a full cabin can board, so the boarding
+	 * window of a stop should last at least the capacity times the longest boarding duration. Reports
+	 * {@link Code#BOARDING_BUDGET} for every stop that boards (not the last stop of a route) and has a shorter window.
+	 * {@link #validate} does not count these as problems.
+	 */
+	public static List<ValidationProblem> warnings(CablecarSpecification spec) {
+		List<ValidationProblem> warnings = new ArrayList<>();
+		for (Line line : spec.lines()) {
+			Optional<CabinType> cabin = spec.cabinTypes().stream().filter(c -> c.id().equals(line.cabinTypeId())).findFirst();
+			if (cabin.isEmpty()) {
+				continue; // validate reports the unknown cabin type
+			}
+			for (Route route : line.routes()) {
+				List<RouteStop> stops = route.stops();
+				for (RouteStop stop : stops.subList(0, Math.max(0, stops.size() - 1))) {
+					checkBoardingBudget(spec, cabin.get().capacity(), stop, "route " + route.id() + ", stop " + stop.stationId(),
+							warnings);
+				}
+			}
+		}
+		return warnings;
+	}
+
+	private static void checkBoardingBudget(CablecarSpecification spec, int capacity, RouteStop stop, String where,
+			List<ValidationProblem> warnings) {
+		if (stop.boardingOpen().isEmpty() || stop.boardingClose().isEmpty() || stop.boardingProfile().isEmpty()) {
+			return;
+		}
+		Optional<ProfileSpec> profile = spec.profiles().stream().filter(p -> p.id().equals(stop.boardingProfile().get())).findFirst();
+		if (profile.isEmpty() || !Double.isFinite(profile.get().supportMax())) {
+			return; // validate reports an unknown or unbounded profile
+		}
+		double needed = capacity * profile.get().supportMax();
+		double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
+		if (needed > window) {
+			warnings.add(new ValidationProblem(Code.BOARDING_BUDGET, where, "capacity " + capacity + " x longest boarding "
+					+ profile.get().supportMax() + " s = " + needed + " s exceeds the boarding window of " + window
+					+ " s, so a full cabin cannot board"));
+		}
+	}
+
 	private static void checkProfile(ProfileSpec profile, List<ValidationProblem> problems) {
 		String where = "profile " + profile.id();
 		if (!profile.bounded()) {

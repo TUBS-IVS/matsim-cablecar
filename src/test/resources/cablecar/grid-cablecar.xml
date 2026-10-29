@@ -19,16 +19,16 @@
 		</section>
 		<section id="BC" from="B" to="C" travelTimeSeconds="240"/>
 		<route id="AC" firstDeparture="06:00:00" lastDeparture="10:00:00" headwaySeconds="12">
-			<stop station="A" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
+			<stop station="A" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="60"/>
-			<stop station="B" alightingClose="12" boardingOpen="12" boardingClose="20" ropeCoupling="24"
+			<stop station="B" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
 				  alightingProfile="alight" boardingProfile="board"/>
 			<stop station="C" alightingClose="12" alightingProfile="alight"/>
 		</route>
 		<route id="CA" firstDeparture="06:00:00" lastDeparture="10:00:00" headwaySeconds="12">
-			<stop station="C" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
+			<stop station="C" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="40"/>
-			<stop station="B" alightingClose="12" boardingOpen="12" boardingClose="20" ropeCoupling="24"
+			<stop station="B" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
 				  alightingProfile="alight" boardingProfile="board"/>
 			<stop station="A" alightingClose="12" alightingProfile="alight"/>
 		</route>

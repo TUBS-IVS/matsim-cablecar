@@ -20,7 +20,7 @@
 package org.matsim.contrib.cablecar.supply;
 
 /**
- * One problem found by the {@link CablecarScenarioValidator}.
+ * One problem or one warning found by the {@link CablecarScenarioValidator}.
  *
  * @param code the rule that is violated
  * @param location where, for example {@code route AC, stop B} or {@code config qsim}
@@ -28,11 +28,11 @@ package org.matsim.contrib.cablecar.supply;
  */
 public record ValidationProblem(Code code, String location, String message) {
 
-	/** One code per rule. */
+	/** One code per rule. {@link #BOARDING_BUDGET} is only reported as a warning, all other codes as problems. */
 	public enum Code {
 		MISSING_REFERENCE, WINDOW_ORDER, WHOLE_SECONDS, HEADWAY, TRAVEL_TIME, ALIGHTING_BUDGET, BOARDING_SUPPORT,
-		UNBOUNDED_PROFILE, NON_POSITIVE_DURATION, SHARING_RULE, WAITING_AREA, NOT_DETERMINISTIC, PASSENGER_MODE,
-		MAIN_MODE, TIME_STEP, MOBSIM, THREADS, SAMPLE_SIZE, TRANSIT_OFF, GEO_TRANSFORM
+		BOARDING_BUDGET, UNBOUNDED_PROFILE, NON_POSITIVE_DURATION, SHARING_RULE, WAITING_AREA, NOT_DETERMINISTIC,
+		PASSENGER_MODE, MAIN_MODE, TIME_STEP, MOBSIM, THREADS, SAMPLE_SIZE, TRANSIT_OFF, GEO_TRANSFORM
 	}
 
 	@Override

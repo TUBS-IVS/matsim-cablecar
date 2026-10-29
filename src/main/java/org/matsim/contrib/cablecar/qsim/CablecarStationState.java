@@ -134,13 +134,20 @@ public final class CablecarStationState {
 
 	/**
 	 * The cabin that boards the head (§5.5): among the registered cabins with a free seat in which the head's
-	 * service fits by the close, the one that closes first, ties broken by vehicle id. Empty if the head fits nowhere.
+	 * service fits by the close, the one where the head can start first ({@link BoardingCabin#earliestStart}). Ties
+	 * go to the cabin that closes first, then to the smaller vehicle id. Empty if the head fits nowhere.
+	 *
+	 * <p>A station is built so that a full cabin can board, so the doors of overlapping cabins work side by side. The
+	 * head must therefore not wait for the cabin that closes first while that cabin's door is busy and the door of
+	 * the next cabin is free.
 	 */
 	Optional<BoardingCabin> chooseCabin(PassengerRef head, double duration) {
 		return boardingCabins.stream()
 				.filter(BoardingCabin::hasFreeSeat)
 				.filter(c -> c.earliestStart(head) + duration <= c.boardingClose())
-				.min(Comparator.comparingDouble(BoardingCabin::boardingClose).thenComparing(BoardingCabin::vehicleId));
+				.min(Comparator.comparingDouble((BoardingCabin c) -> c.earliestStart(head))
+						.thenComparingDouble(BoardingCabin::boardingClose)
+						.thenComparing(BoardingCabin::vehicleId));
 	}
 
 	/** The latest virtual boarding start at this stop; negative infinity before the first boarding. */

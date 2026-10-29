@@ -12,16 +12,16 @@
 		<section id="WM" from="W" to="M" travelTimeSeconds="205" distanceMeters="1227"/>
 		<section id="ME" from="M" to="E" travelTimeSeconds="242" distanceMeters="1451"/>
 		<route id="WE" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
-			<stop station="W" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
+			<stop station="W" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="60"/>
-			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="20" ropeCoupling="24"
+			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
 				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
 			<stop station="E" alightingClose="12" alightingProfile="alight"/>
 		</route>
 		<route id="EW" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
-			<stop station="E" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
+			<stop station="E" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="60"/>
-			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="20" ropeCoupling="24"
+			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
 				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
 			<stop station="W" alightingClose="12" alightingProfile="alight"/>
 		</route>

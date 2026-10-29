@@ -46,19 +46,19 @@ class CablecarServiceIndexTest {
 		CablecarServiceIndex index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
 
 		CablecarService s = index.forVehicle(Id.createVehicleId("cc_AC_0")).orElseThrow();
-		assertThat(s.departureTime()).isEqualTo(Time.parseTime("05:59:48"));
+		assertThat(s.departureTime()).isEqualTo(Time.parseTime("05:59:36"));
 		StopTemplate b = s.route().stops().get(1);
-		assertThat(b.arrivalOffset()).isEqualTo(256.0);
-		assertThat(b.alightingCloseOffset()).isEqualTo(268.0);
-		assertThat(b.boardingOpenOffset()).hasValue(268.0);
-		assertThat(b.boardingCloseOffset()).hasValue(276.0);
+		assertThat(b.arrivalOffset()).isEqualTo(268.0);
+		assertThat(b.alightingCloseOffset()).isEqualTo(280.0);
+		assertThat(b.boardingOpenOffset()).hasValue(280.0);
+		assertThat(b.boardingCloseOffset()).hasValue(304.0);
 		assertThat(b.sharingRule()).isEmpty();
 		assertThat(s.route().stops().get(0).waitingAreaSquareMeters()).hasValue(60.0);
 		assertThat(s.route().capacity()).isEqualTo(10);
 		assertThat(index.forVehicle(Id.createVehicleId("bus_F_0"))).isEmpty();
 		assertThat(index.isCablecarVehicle(Id.createVehicleId("cc_CA_5"))).isTrue();
 		assertThat(index.isCablecarVehicle(Id.createVehicleId("bus_F_0"))).isFalse();
-		assertThat(index.maxBoardingWindow()).isEqualTo(12.0);
+		assertThat(index.maxBoardingWindow()).isEqualTo(24.0);
 		assertThat(index.routes()).hasSize(2);
 		assertThat(index.stopFor(Id.create("cc_AC_B", TransitStopFacility.class))).isPresent();
 		assertThat(index.stopFor(Id.create("F0", TransitStopFacility.class))).isEmpty();

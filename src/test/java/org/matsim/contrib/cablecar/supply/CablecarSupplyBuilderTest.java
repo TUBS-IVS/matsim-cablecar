@@ -23,10 +23,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.LoggerConfig;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Coord;
@@ -41,6 +49,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
+import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.misc.Time;
@@ -80,9 +89,9 @@ class CablecarSupplyBuilderTest {
 	@Test
 	void departureOffsetIsBoardingClose() {
 		TransitRoute r = route(grid(), "cc_L1", "cc_AC");
-		assertOffsets(r.getStops().get(0), 0, 12);
-		assertOffsets(r.getStops().get(1), 256, 276);
-		assertOffsets(r.getStops().get(2), 520, 532);
+		assertOffsets(r.getStops().get(0), 0, 24);
+		assertOffsets(r.getStops().get(1), 268, 304);
+		assertOffsets(r.getStops().get(2), 548, 560);
 	}
 
 	@Test
@@ -90,7 +99,7 @@ class CablecarSupplyBuilderTest {
 		Scenario s = grid();
 		TransitRoute r = route(s, "cc_L1", "cc_AC");
 		assertThat(r.getDepartures()).hasSize(1201);
-		assertThat(departure(r, "cc_AC_0").getDepartureTime()).isEqualTo(Time.parseTime("05:59:48"));
+		assertThat(departure(r, "cc_AC_0").getDepartureTime()).isEqualTo(Time.parseTime("05:59:36"));
 		assertThat(departure(r, "cc_AC_0").getVehicleId()).hasToString("cc_AC_0");
 		assertThat(s.getTransitVehicles().getVehicles()).containsKey(departure(r, "cc_AC_1200").getVehicleId());
 	}
@@ -178,6 +187,39 @@ class CablecarSupplyBuilderTest {
 
 	private static Scenario emptyScenario() {
 		return ScenarioUtils.createScenario(ConfigUtils.createConfig());
+	}
+
+	/** A window too short for a full cabin is advice: addCablecars logs it as a warning and builds the supply. */
+	@Test
+	void addCablecarsLogsTheBoardingBudgetWarningsAndGoesOn() {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-s3.xml");
+		List<String> warnings = new ArrayList<>();
+		String loggerName = CablecarSupplyBuilder.class.getName();
+		LoggerContext context = (LoggerContext) LogManager.getContext(false);
+		LoggerConfig loggerConfig = context.getConfiguration().getLoggerConfig(loggerName);
+		AbstractAppender appender = new AbstractAppender("cablecarSupplyBuilderWarnings", null, null, true, Property.EMPTY_ARRAY) {
+			@Override
+			public void append(LogEvent event) {
+				if (event.getLoggerName().equals(loggerName) && event.getLevel() == Level.WARN) {
+					warnings.add(event.getMessage().getFormattedMessage());
+				}
+			}
+		};
+		appender.start();
+		loggerConfig.addAppender(appender, Level.WARN, null);
+		context.updateLoggers();
+		Scenario s;
+		try {
+			s = CreateCablecarGridExample.createScenario(config);
+		} finally {
+			loggerConfig.removeAppender(appender.getName());
+			context.updateLoggers();
+			appender.stop();
+		}
+
+		assertThat(warnings).singleElement().asString().contains("BOARDING_BUDGET at route AB, stop A")
+				.contains("exceeds the boarding window of 8.0 s, so a full cabin cannot board");
+		assertThat(s.getScenarioElement(CablecarSpecification.ELEMENT_NAME)).isInstanceOf(CablecarSpecification.class);
 	}
 
 	@Test
