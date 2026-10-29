@@ -144,7 +144,7 @@ public final class CablecarStationState {
 	Optional<BoardingCabin> chooseCabin(PassengerRef head, double duration) {
 		return boardingCabins.stream()
 				.filter(BoardingCabin::hasFreeSeat)
-				.filter(c -> c.earliestStart(head) + duration <= c.boardingClose())
+				.filter(c -> c.earliestStart(head) + duration <= c.boardingClose() + CablecarStopService.END_TOLERANCE)
 				.min(Comparator.comparingDouble((BoardingCabin c) -> c.earliestStart(head))
 						.thenComparingDouble(BoardingCabin::boardingClose)
 						.thenComparing(BoardingCabin::vehicleId));

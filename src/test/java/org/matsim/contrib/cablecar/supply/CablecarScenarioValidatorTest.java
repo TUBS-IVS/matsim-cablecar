@@ -40,6 +40,7 @@ import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.io.CablecarWriter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
@@ -248,6 +249,29 @@ class CablecarScenarioValidatorTest {
 				spec.lines());
 		spec = mapStop(spec, "AC", "A", s -> withWindow(s, s.alightingClose(), 0, 12, 16));
 		assertThat(CablecarScenarioValidator.warnings(spec)).isEmpty();
+	}
+
+	@Test
+	void budgetsAcceptWindowsThatFitWithinTheTolerance() throws Exception {
+		init();
+		// capacity 10 x constant 0.9 s is 9.000000000000002 s in floating point; the 9 s windows still fit (K1)
+		spec = with(spec, replaceProfile(spec, "alight", new Constant("alight", 0.9)), spec.sharingRules(), spec.lines());
+		spec = with(spec, replaceProfile(spec, "board", new Constant("board", 0.9)), spec.sharingRules(), spec.lines());
+		spec = mapStop(spec, "AC", "B", s -> withWindow(s, 9, 9, 18, 22));
+
+		assertThat(CablecarScenarioValidator.validate(config, spec)).extracting(ValidationProblem::code)
+				.doesNotContain(Code.ALIGHTING_BUDGET, Code.BOARDING_BUDGET);
+		assertThat(CablecarScenarioValidator.warnings(spec)).extracting(ValidationProblem::code)
+				.doesNotContain(Code.BOARDING_BUDGET, Code.BOARDING_SUPPORT);
+
+		// 10 x 0.17 s is 1.7000000000000002 s in floating point, one ulp above the window of 1.7 s
+		spec = with(spec, replaceProfile(spec, "alight", new Constant("alight", 0.17)), spec.sharingRules(), spec.lines());
+		spec = with(spec, replaceProfile(spec, "board", new Constant("board", 0.17)), spec.sharingRules(), spec.lines());
+		spec = mapStop(spec, "AC", "B", s -> withWindow(s, 1.7, 1.7, 3.4, 4));
+		assertThat(CablecarScenarioValidator.validate(config, spec)).extracting(ValidationProblem::code)
+				.doesNotContain(Code.ALIGHTING_BUDGET, Code.BOARDING_BUDGET);
+		assertThat(CablecarScenarioValidator.warnings(spec)).extracting(ValidationProblem::code)
+				.doesNotContain(Code.BOARDING_BUDGET, Code.BOARDING_SUPPORT);
 	}
 
 	@Test

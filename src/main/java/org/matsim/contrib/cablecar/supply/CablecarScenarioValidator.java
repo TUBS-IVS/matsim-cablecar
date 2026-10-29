@@ -26,6 +26,7 @@ import java.util.OptionalDouble;
 
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
+import org.matsim.contrib.cablecar.qsim.CablecarStopService;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
@@ -182,7 +183,7 @@ public final class CablecarScenarioValidator {
 		}
 		double needed = capacity * profile.get().supportMax();
 		double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
-		if (needed > window) {
+		if (needed > window + CablecarStopService.END_TOLERANCE) {
 			warnings.add(new ValidationProblem(Code.BOARDING_BUDGET, where, "capacity " + capacity + " x longest boarding "
 					+ profile.get().supportMax() + " s = " + needed + " s exceeds the boarding window of " + window
 					+ " s, so a full cabin cannot board"));
@@ -315,14 +316,14 @@ public final class CablecarScenarioValidator {
 		}
 		if (index > 0 && alighting.isPresent() && capacity.isPresent() && Double.isFinite(alighting.get().supportMax())) {
 			double needed = capacity.get() * alighting.get().supportMax();
-			if (needed > stop.alightingClose()) {
+			if (needed > stop.alightingClose() + CablecarStopService.END_TOLERANCE) {
 				problems.add(new ValidationProblem(Code.ALIGHTING_BUDGET, where, "capacity " + capacity.get() + " x longest alighting "
 						+ alighting.get().supportMax() + " s = " + needed + " s exceeds alightingClose " + stop.alightingClose()));
 			}
 		}
 		if (boards && boarding.isPresent() && Double.isFinite(boarding.get().supportMax()) && stop.boardingOpen().isPresent() && stop.boardingClose().isPresent()) {
 			double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
-			if (boarding.get().supportMax() > window) {
+			if (boarding.get().supportMax() > window + CablecarStopService.END_TOLERANCE) {
 				problems.add(new ValidationProblem(Code.BOARDING_SUPPORT, where, "longest boarding " + boarding.get().supportMax()
 						+ " s exceeds the boarding window of " + window + " s"));
 			}
