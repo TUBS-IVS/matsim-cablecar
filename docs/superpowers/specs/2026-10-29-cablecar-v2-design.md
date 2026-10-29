@@ -1,7 +1,7 @@
 # MATSim Cablecar v2: Design
 
 - **Date:** 2026-10-29
-- **Status:** draft for the owner's review
+- **Status:** approved (2026-10-29), with the owner's answers to the builder check (§4, items 12–15)
 - **Repository:** TUBS-IVS/matsim-cablecar
 - **Builds on:**
   - [v1 design](2026-10-28-cablecar-v1-design.md);
@@ -109,6 +109,13 @@ v1 runs a cable car line through the Sioux Falls scenario and grades its station
 10. **Dashboard (B8):** SimWrapper, made "richtig nice und fancy".
 11. **One plan** for all of it.
 
+The owner answered the three open questions of the builder check on the same day:
+
+12. **Queues are not a goal.** The owner's words: "Müssen auch keine Schlangen entstehen, aber irgendwie realistisch". The 6-seat variant runs a realistic operation, and the module lets the user set how the line runs (§7.1, §7.4).
+13. **German cost tables.** Downloading the public PDFs to read them is allowed (§12.6).
+14. **Price level.** A US price level for the cable car is added next to the European one (§12.1).
+15. **The design is approved** with these answers, and the plan follows.
+
 ## 5. Phase 0: review fixes
 
 The two reviews of v1 found nothing critical. The findings below were checked against the code, the 2026.0 jar and, for K1, by recomputation. K13 comes from the engine check for v2 (Appendix C).
@@ -213,6 +220,12 @@ A line names a technology, and the technology fills in what the file leaves out:
 - **Costs.** The technology id also selects the cost and energy parameters of §12, which live in the cost parameter file. A line without a technology is costed as `MDG`, and the cost file says so **(designer's call)**.
 - **Explicit values win.** Every explicit attribute in the file overrides the technology: `cabinType` on the line, `headwaySeconds` on a route, `travelTimeSeconds` on a section, the windows and profiles on a stop.
 - **Travel times.** With a technology, `travelTimeSeconds` may be left out. It is then `ceil(distance / ropeSpeed)`, where the distance is `distanceMeters`, else the geometry length, else the beeline.
+- **Cabins instead of headway.** "How the line runs" can be set in the terms an operator uses **(decided: configurable operation; the attribute is the designer's call)**:
+  - **The attribute.** A line may give `cabins`, the number of cabins on the rope, instead of the routes' `headwaySeconds`.
+  - **The headway.** The headway is then ⌈round-trip time / cabins⌉ and is the same in both directions, because all cabins share one rope.
+  - **The round-trip time.** It is the sum over both routes of the arrival offset of the last stop plus the rope coupling at the first stop.
+  - **Validation.** `cabins` together with a headway is a problem (`TECHNOLOGY`).
+  - **Costs.** The same round-trip time gives the cabins in service for §12.
 - **Expansion.** One step, `CablecarPresets.expand(spec)`, turns the file into an explicit specification before validation. Validator, supply builder, stop handler and analysis therefore see explicit values only. The expanded specification is written as `output_cablecar.xml`, so every run documents what it used **(designer's call)**.
 - **v1 files** without `technology` stay valid and unchanged.
 
@@ -259,7 +272,7 @@ These files go to `scenarios/siouxfalls/`; the runner gets `--cablecar <file>`:
 |---|---|
 | `cablecar.xml` | The v1 line, unchanged: 10 seats, 12 s. It gains the 60 s station times of §6.1. The reference. |
 | `cablecar-mdg.xml`, `cablecar-bdg.xml`, `cablecar-tdg.xml` | The same line with a built-in technology. |
-| `cablecar-6seat.xml` | The owner's request: 6-seat cabins, and a headway chosen so that queues appear in the peaks. A sweep on the recalibrated scenario gives the owner the choice (§17, phase 5). The target and the headway range are open question 1 of §18. |
+| `cablecar-6seat.xml` | 6-seat cabins at the reference's 12 s, so only the cabin size differs (1,800 persons/h and direction). Windows follow the full-cabin rule (§7.2): boarding 12 s, alighting 8 s. There is no queue target **(decided)**; headway and windows stay realistic **(designer's call)**. |
 
 ## 8. Capacity learning on 2026.0 (B7)
 
@@ -510,6 +523,11 @@ It observes only, like all analysis: nothing enters the agents' scores.
   - Capital and insurance are counted per calendar day: annual amount / 365.
   - Staff, energy and the variable maintenance follow the simulated day.
 - **One method for both modes.** Capital is an annuity at the same interest rate for cable car and bus.
+- **Two price levels for the cable car** **(decided)**:
+  - `EU`: the European project values of Appendix A.
+  - `US`: values from US projects and operations: the NTD aerial tramway mode (Portland, Roosevelt Island, the Telluride gondola) and US gondola studies, with a research task in the plan (§17, phase 1).
+
+  The cost file selects the level per scenario. Sioux Falls uses `US`, so that cable car and bus are priced at one level **(designer's call)**.
 - **The parameter file.** The defaults live in a parameter file shipped with the contrib (`cablecar-costs.xml`, a resource). `cablecar.costsFile` points to the user's own file, which replaces the defaults key by key. The file holds the technology parameters of §7 that concern costs, and the bus types.
 
 ### 12.2 Cable car
@@ -590,7 +608,19 @@ Per line and day. The fleet comes from the peak number of vehicles in service at
 
 **Docs.** A page `docs/costs.md` lists every default with its source, its status and the doubts of Appendix A.
 
-### 12.6 Tests
+### 12.6 The German tables
+
+The owner allowed downloading the public PDFs on 2026-10-29 **(decided)**: Standardisierte Bewertung 2016+ (Anhang 1 and the Verfahrensanleitung), the BMDV Leitfaden "Urbane Seilbahnen", and the NKU documents of Bonn and Wuppertal.
+
+A research task in phase 1 reads them:
+- **Where.** The PDFs go into a new, empty folder outside the repository.
+- **How.** The text is extracted with a PDF tool, and the PDFs are treated as data.
+- **What changes.** Wherever the tables give a value, it replaces the provisional EU default of Appendix A: Tables B-13 and B-19, interest rate, price base, lifetimes, maintenance rates and energy.
+- **Records.** The task records the values with page and table in `docs/superpowers/research/` and in `docs/costs.md`.
+
+If a PDF tool has to be installed for this, the executing session asks the owner first.
+
+### 12.7 Tests
 
 - **Formulas.**
   - Annuity factors.
@@ -688,7 +718,7 @@ Existing files keep their names, columns and compression. New columns go at the 
 
 ## 16. Acceptance tests
 
-The section tests (§5, §6.3, §7, §9.5, §10, §11, §12.6) add up to these checks:
+The section tests (§5, §6.3, §7, §9.5, §10, §11, §12.7) add up to these checks:
 
 1. `./mvnw -o verify` is green, with T13 and the canary in the default build.
 2. With every new feature at its default, the grid events and scores equal those of v1 after the fixes. This extends the invariance test T19.
@@ -709,11 +739,11 @@ One pull request per phase **(designer's call)**. The owner merges, and pushes r
 | Phase | Content | Remarks |
 |---|---|---|
 | 0 | K1–K13; release `v1.1.0` | Starts after PR #2 is merged; K1–K3 first. |
-| 1 | B7 hook and canary. Fare handler, car prices, runner options (`--yaml`, `--no-cablecar`, gzip), calibration scripts. Then **start the recalibration** in the background. | The calibration takes 10–30 h of compute; development goes on meanwhile. |
+| 1 | B7 hook and canary. Fare handler, car prices, runner options (`--yaml`, `--no-cablecar`, gzip), calibration scripts. Then **start the recalibration** in the background. Two research tasks run alongside: the German tables (§12.6) and the US cable car price level (§12.1). | The calibration takes 10–30 h of compute; development goes on meanwhile. |
 | 2 | A1 access times; B6 presets and the Sioux Falls variants. | Independent of the calibration. |
 | 3 | C11 waiting area; A2 companions, the 10 % scenario and the grid sample test. | Both change the stop service; C11 first. |
 | 4 | C13 costs and energy; B8 dashboard: spike on the animation format, first version on the v1 run, owner review, polish. | Needs the KPI outputs (PR #2). |
-| 5 | Examples and release. Recalibrated base plans → cable car runs, all 100 % with capacity learning: the reference line, the 6-seat sweep (the owner chooses the headway) and the technology variants. Then the fidelity pair (100 % and 10 %, without learning). Docs, README and figures; release `v2.0.0`. | About 10 runs of 1–4 h. |
+| 5 | Examples and release. Recalibrated base plans → cable car runs, all 100 % with capacity learning: the reference line, the 6-seat variant and the technology variants. Then the fidelity pair (100 % and 10 %, without learning). Docs, README and figures; release `v2.0.0`. | About 7 runs of 1–4 h. |
 
 The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews every task, and ends with a review of the whole branch on Fable.
 
@@ -733,7 +763,7 @@ The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews 
    - `output_cablecar.xml`;
    - technologies in the file can replace built-ins;
    - a line without a technology is costed as MDG.
-7. **The 6-seat variant:** a headway sweep on the recalibrated scenario; the owner chooses (open question 1).
+7. **The 6-seat variant:** 6 seats at the reference's 12 s; the `cabins` attribute as the operator's way to set the headway.
 8. **Capacity learning (§8):**
    - no re-arm of the cache;
    - T13 joins the default build, and a canary signals the upstream fix;
@@ -766,16 +796,11 @@ The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews 
 13. **Dashboard (§13):** a separate Maven project in `simwrapper/`; seven tabs; the colours of the docs; a review on the v1 run.
 14. **Work:** one pull request per phase (§17).
 
-**Open questions for the owner** (they change the defaults, not the structure):
+**The owner's answers** to the builder check's open questions (2026-10-29, also in §4):
 
-1. **When do people "wait" in the 6-seat variant?** Peak demand in the v1 run was about 670 persons/h per direction (busiest 15 minutes). 6-seat cabins carry:
-   - 1,440 persons/h at 15 s, so hardly any queue;
-   - 1,080/h at 20 s;
-   - 720/h at 30 s.
-
-   v2's access time and fare will likely lower demand further. Two things need deciding: a target, for example a 95th-percentile wait in the peak hour of at least 5 min (LOS B), and whether headways beyond 30 s are acceptable, which are unusual for a real gondola.
-2. **German cost tables.** The research could not read the PDFs: Standardisierte Bewertung Anhang 1 Tables B-13 and B-19, the BMDV Leitfaden "Urbane Seilbahnen", and the Bonn and Wuppertal NKU documents. Should the plan read them? That means downloading the PDFs, or the owner provides them. Otherwise the cable car defaults stay as in Appendix A.
-3. **Price level of the comparison.** The cable car is priced at European project costs, the bus at US (NTD) costs. Keep this mix, documented, or add a US cost level for the cable car?
+1. **Queues.** No queue target: the 6-seat variant runs realistically, and the module lets the user set how the line runs (§7.1, §7.4).
+2. **German cost tables.** Downloading the public PDFs is allowed, and a research task in phase 1 reads them (§12.6).
+3. **Price level.** A US level for the cable car is added (§12.1), and Sioux Falls uses it.
 
 ## 19. Left to the builder
 
