@@ -18,6 +18,40 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 
 `verify` builds the project and runs the tests of the default build. The default build skips `CapacityLearningTest`, see [Known limitations](limitations.md#capacity-learning).
 
+## Use as a dependency
+
+Releases are published to GitHub Packages. Add the repository and the dependency to your `pom.xml`:
+
+```xml
+<repositories>
+	<repository>
+		<id>github</id>
+		<url>https://maven.pkg.github.com/TUBS-IVS/matsim-cablecar</url>
+	</repository>
+</repositories>
+
+<dependency>
+	<groupId>org.matsim.contrib</groupId>
+	<artifactId>cablecar</artifactId>
+	<version>1.1.0</version>
+</dependency>
+```
+
+GitHub Packages needs a login even for reading. Put a `<server>` with the id `github`, your GitHub user name and a personal access token with the `read:packages` scope into `~/.m2/settings.xml`.
+
+A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag and deploys. Started by hand with `dryRun`, it only builds the runner jar.
+
+## Runner jar
+
+The profile `runner` builds a single jar with all dependencies, which runs the Sioux Falls example without Maven:
+
+```powershell
+.\mvnw -Prunner -DskipTests package
+java -jar target/cablecar-1.1.0-SNAPSHOT-runner.jar --help
+```
+
+The jar does not contain the scenario files. Run it from the repository root, or pass `--config <file>`.
+
 ## Activation
 
 Register the SBB config group before the scenario is created, add the cable car supply, then install the cable car with one call:
@@ -53,7 +87,7 @@ The cable car and SBB classes of the snippets are:
 - `ch.sbb.matsim.mobsim.qsim.SBBTransitModule`
 - `ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule`
 
-The example runners follow this pattern: [`RunCablecarSiouxFalls`](../src/test/java/org/matsim/contrib/cablecar/examples/RunCablecarSiouxFalls.java) shows it with a loaded config, and the grid runner [`RunCablecarExample`](../src/test/java/org/matsim/contrib/cablecar/examples/RunCablecarExample.java) with a generated one.
+The example runners follow this pattern: [`RunCablecarSiouxFalls`](../src/main/java/org/matsim/contrib/cablecar/examples/RunCablecarSiouxFalls.java) shows it with a loaded config, and the grid runner [`RunCablecarExample`](../src/test/java/org/matsim/contrib/cablecar/examples/RunCablecarExample.java) with a generated one.
 
 ### What `addCablecars` adds
 
