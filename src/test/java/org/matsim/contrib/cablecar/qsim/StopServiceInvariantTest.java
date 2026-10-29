@@ -161,7 +161,8 @@ class StopServiceInvariantTest {
 	 * order, X boards p1, p2 and Y boards p3 (1.0) and p4 (1.6); called in reverse order, X boards p1, p2 and p4 (1.2)
 	 * and Y boards p3. In its closing call at 2, X completes p2 but its candidate list, cut to its free seats at the
 	 * start of the call, still holds p2 and p3 and not p4; whether p4 goes to X then depends on whether Y was called
-	 * before X in that second.
+	 * before X in that second. {@code ParallelBoardingTest.aClosingCabinCanMissTheHeadDependingOnTheCallOrder} pins
+	 * this case.
 	 */
 	@Test
 	void randomStationsKeepTheInvariants() {

@@ -88,7 +88,17 @@ If more than one applies, the reason is the first in the order `TERMINUS`, `FULL
 
 ## Parallel boarding
 
-Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin where it can start first, and on a tie to the one that closes first. Virtual service times do not depend on the order in which the engine calls the cabins of one second. With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
+Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin where it can start first, and on a tie to the one that closes first. Virtual service times mostly do not depend on the order in which the engine calls the cabins of one second.
+
+There is one known exception. A cabin picks its queue head from the engine's candidate list, and the engine cuts that list to the cabin's free seats at the start of the call. A person whose boarding completes in that call still counts as one of the candidates. So in its closing call a cabin can miss a waiting person whom the station would give to it. Whether it misses the person depends on whether another cabin was called first in that second.
+
+An example has capacity 3, people p1 to p4 waiting at 0, and 0.6 s per boarding. Cabin X boards from 0 to 2 and cabin Y from 1 to 6:
+- Called in vehicle-id order, X boards p1 and p2, and Y boards p3 at 1.0 and p4 at 1.6.
+- Called in reverse order, X also boards p4 at 1.2, which is what the rule above asks for, and Y boards only p3.
+
+The randomized invariant test finds this in about 5 % of random stations. In v2 phase 3 (Task 28) the queue head comes from the full waiting list, which removes this exception.
+
+With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
 
 In real detachable gondola stations several cabins are in the boarding zone at once, and their doors work side by side. One boarding window per queue would underestimate capacity: with a 12 s headway it would allow at most 12 s of boarding per cabin. The model works like this:
 
