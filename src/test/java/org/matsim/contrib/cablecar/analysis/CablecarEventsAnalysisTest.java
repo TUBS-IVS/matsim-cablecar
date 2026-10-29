@@ -217,6 +217,56 @@ class CablecarEventsAnalysisTest {
 		assertThat(result.measures().get(1).meanOccupancyAtDeparture()).isNaN();
 	}
 
+	@Test
+	void anEventForAnAlreadyClosedMinuteIsCountedAsLate() {
+		CablecarEventsAnalysis analysis = started();
+		EventsManager manager = eventsFor(analysis);
+		process(manager, waits(30, "p1"), waits(10000, "p2"));
+		assertThat(analysis.lateEvents()).isZero();
+		process(manager, waits(35, "p3")); // minute 0 closed long ago
+		assertThat(analysis.lateEvents()).isEqualTo(1);
+		Result result = analysis.finish(10000);
+		// minute 0 is unchanged: only p1's queue entry
+		assertThat(result.measures().get(0).minutes().get(0).queueEntries()).isEqualTo(1);
+	}
+
+	@Test
+	void anEventExactlyAtTheMinuteEdgeIsNotLate() {
+		CablecarEventsAnalysis analysis = started();
+		EventsManager manager = eventsFor(analysis);
+		double last = 10000;
+		// the first open minute is the one that holds (last - horizon); its start is not late, one second before is
+		double firstOpen = 60.0 * Math.floor((last - index.maxBoardingWindow() - 1) / 60.0);
+		process(manager, waits(last, "p1"), waits(firstOpen, "p2"));
+		assertThat(analysis.lateEvents()).isZero();
+		process(manager, waits(firstOpen - 1, "p3"));
+		assertThat(analysis.lateEvents()).isEqualTo(1);
+	}
+
+	@Test
+	void aBoardingWithoutQueueEntryIsCountedAsUnmatched() {
+		CablecarEventsAnalysis analysis = started();
+		EventsManager manager = eventsFor(analysis);
+		process(manager, boarding(10, "ghost", 10, 11), enters(11, "ghost"));
+		assertThat(analysis.unmatchedEvents()).isEqualTo(2);
+		assertThat(analysis.lateEvents()).isZero();
+		Result result = analysis.finish(11);
+		assertThat(result.measures().get(0).boardings()).isZero();
+		assertThat(rows).isEmpty();
+		// a person entering a non-cabin vehicle is not a cabin boarding
+		analysis.startIteration(1, rows::add);
+		assertThat(analysis.unmatchedEvents()).isZero();
+		process(manager, new PersonEntersVehicleEvent(5, Id.createPersonId("x"), Id.createVehicleId("bus1")));
+		assertThat(analysis.unmatchedEvents()).isZero();
+	}
+
+	private CablecarEventsAnalysis started() {
+		rows.clear();
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		analysis.startIteration(0, rows::add);
+		return analysis;
+	}
+
 	// --- helpers -----------------------------------------------------------------------------------------------
 
 	private Result run(double endTime, Event... events) {

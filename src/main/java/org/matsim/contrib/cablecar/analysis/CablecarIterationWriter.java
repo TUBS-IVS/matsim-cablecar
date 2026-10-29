@@ -21,6 +21,9 @@ package org.matsim.contrib.cablecar.analysis;
 
 import java.util.List;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRowSink;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Result;
 import org.matsim.contrib.cablecar.evaluation.CablecarCharts;
@@ -50,6 +53,8 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification;
  * {@link #startIteration} and {@link #finishIteration}.
  */
 public final class CablecarIterationWriter {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarIterationWriter.class);
 
 	/** Where the files go. */
 	public interface Files {
@@ -113,6 +118,10 @@ public final class CablecarIterationWriter {
 	public void finishIteration(int iteration, boolean charts) {
 		double endTime = analysis.lastEventTime();
 		Result result = analysis.finish(Double.isFinite(endTime) ? endTime : 0);
+		if (analysis.lateEvents() > 0 || analysis.unmatchedEvents() > 0) {
+			LOG.warn("Cable car analysis, iteration {}: {} late events (minute already closed) and {} unmatched events"
+					+ " were dropped.", iteration, analysis.lateEvents(), analysis.unmatchedEvents());
+		}
 		CablecarRideAnalysis.Result rideResult = rides.finish();
 		CablecarOperationAnalysis.Result operationResult = operation.finish();
 		if (writing) {

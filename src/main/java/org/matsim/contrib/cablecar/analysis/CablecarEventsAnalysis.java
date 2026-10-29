@@ -123,9 +123,13 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 
 	private PassengerRowSink sink = PassengerRowSink.NONE;
 	private double lastEventTime = Double.NEGATIVE_INFINITY;
+	private int lateEvents;
+	private int unmatchedEvents;
+	private final CablecarServiceIndex index;
 
 	@Inject
 	public CablecarEventsAnalysis(CablecarServiceIndex index) {
+		this.index = index;
 		this.horizon = index.maxBoardingWindow() + 1;
 		for (RouteTemplate route : index.routes()) {
 			for (StopTemplate stop : route.stops()) {
@@ -144,6 +148,8 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 		awaitingDeparture.clear();
 		tripStarts.clear();
 		lastEventTime = Double.NEGATIVE_INFINITY;
+		lateEvents = 0;
+		unmatchedEvents = 0;
 		facilityOrder.forEach(FacilityState::clear);
 	}
 
@@ -152,13 +158,36 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 		return lastEventTime;
 	}
 
+	/**
+	 * Events since {@link #startIteration} whose time lies in a minute that is already closed, that is a minute that
+	 * ends before the last event time minus the longest boarding window and one second. They are dropped.
+	 */
+	public int lateEvents() {
+		return lateEvents;
+	}
+
+	/**
+	 * Events since {@link #startIteration} that belong to a cable car but to no open episode, and are dropped: a
+	 * boarding ({@code SERVICE_STARTED} or the entering of a cabin) without a matching queue entry, a second queue entry
+	 * of a person who is already queued.
+	 */
+	public int unmatchedEvents() {
+		return unmatchedEvents;
+	}
+
 	// --- events --------------------------------------------------------------------------------------------------
 
 	@Override
 	public void handleEvent(AgentWaitingForPtEvent event) {
-		advanceClock(event.getTime());
+		if (advanceClock(event.getTime())) {
+			return;
+		}
 		FacilityState f = facilities.get(event.getWaitingAtStopId());
-		if (f == null || queued.containsKey(event.getPersonId())) {
+		if (f == null) {
+			return;
+		}
+		if (queued.containsKey(event.getPersonId())) {
+			unmatchedEvents++;
 			return;
 		}
 		double entry = event.getTime();
@@ -170,7 +199,9 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 
 	@Override
 	public void handleEvent(CablecarPassengerServiceEvent event) {
-		advanceClock(event.getTime());
+		if (advanceClock(event.getTime())) {
+			return;
+		}
 		if (event.getKind() != CablecarPassengerServiceEvent.Kind.SERVICE_STARTED) {
 			return;
 		}
@@ -184,6 +215,7 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 		}
 		Episode e = queued.get(event.getPersonId());
 		if (e == null || e.facility != f || e.vehicle != null) {
+			unmatchedEvents++;
 			return;
 		}
 		e.vehicle = event.getVehicleId();
@@ -196,9 +228,14 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 
 	@Override
 	public void handleEvent(PersonEntersVehicleEvent event) {
-		advanceClock(event.getTime());
+		if (advanceClock(event.getTime())) {
+			return;
+		}
 		Episode e = queued.get(event.getPersonId());
 		if (e == null || !event.getVehicleId().equals(e.vehicle)) {
+			if (index.isCablecarVehicle(event.getVehicleId())) {
+				unmatchedEvents++;
+			}
 			return;
 		}
 		queued.remove(event.getPersonId());
@@ -210,7 +247,9 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 
 	@Override
 	public void handleEvent(VehicleDepartsAtFacilityEvent event) {
-		advanceClock(event.getTime());
+		if (advanceClock(event.getTime())) {
+			return;
+		}
 		List<Episode> onBoard = awaitingDeparture.remove(new Visit(event.getVehicleId(), event.getFacilityId()));
 		if (onBoard != null) {
 			onBoard.forEach(e -> e.departure = event.getTime());
@@ -219,7 +258,9 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 
 	@Override
 	public void handleEvent(CablecarStopVisitClosedEvent event) {
-		advanceClock(event.getTime());
+		if (advanceClock(event.getTime())) {
+			return;
+		}
 		FacilityState f = facilities.get(event.getStopId());
 		if (f == null) {
 			return;
@@ -238,7 +279,9 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 
 	@Override
 	public void handleEvent(ActivityEndEvent event) {
-		advanceClock(event.getTime());
+		if (advanceClock(event.getTime())) {
+			return;
+		}
 		if (!TripStructureUtils.isStageActivityType(event.getActType())) {
 			tripStarts.put(event.getPersonId(), event.getTime());
 		}
@@ -246,7 +289,9 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 
 	@Override
 	public void handleEvent(ActivityStartEvent event) {
-		advanceClock(event.getTime());
+		if (advanceClock(event.getTime())) {
+			return;
+		}
 		if (TripStructureUtils.isStageActivityType(event.getActType())) {
 			return;
 		}
@@ -296,7 +341,12 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 
 	// --- internals ---------------------------------------------------------------------------------------------
 
-	private void advanceClock(double time) {
+	/** Advances the clock; returns true, and counts the event, if {@code time} lies in a minute that is already closed. */
+	private boolean advanceClock(double time) {
+		if (minuteOf(time) < Math.floor((lastEventTime - horizon) / 60.0)) {
+			lateEvents++;
+			return true;
+		}
 		if (time > lastEventTime) {
 			lastEventTime = time;
 			double threshold = time - horizon;
@@ -304,6 +354,7 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 				f.integrateBefore(threshold);
 			}
 		}
+		return false;
 	}
 
 	/** A boarded episode whose trip ended; {@code tripDuration} is NaN if the trip is still open or its start unknown. */
