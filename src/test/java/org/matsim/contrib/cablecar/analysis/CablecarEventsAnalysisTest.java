@@ -39,6 +39,10 @@ import org.matsim.api.core.v01.events.ActivityEndEvent;
 import org.matsim.api.core.v01.events.ActivityStartEvent;
 import org.matsim.api.core.v01.events.Event;
 import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Result;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures;
@@ -253,11 +257,37 @@ class CablecarEventsAnalysisTest {
 		Result result = analysis.finish(11);
 		assertThat(result.measures().get(0).boardings()).isZero();
 		assertThat(rows).isEmpty();
-		// a person entering a non-cabin vehicle is not a cabin boarding
 		analysis.startIteration(1, rows::add);
 		assertThat(analysis.unmatchedEvents()).isZero();
-		process(manager, new PersonEntersVehicleEvent(5, Id.createPersonId("x"), Id.createVehicleId("bus1")));
+	}
+
+	@Test
+	void aPersonEnteringANonCabinVehicleIsNotUnmatched() {
+		CablecarEventsAnalysis analysis = started();
+		process(eventsFor(analysis), new PersonEntersVehicleEvent(5, Id.createPersonId("x"), Id.createVehicleId("bus1")));
 		assertThat(analysis.unmatchedEvents()).isZero();
+	}
+
+	@Test
+	void aCabinDriverEnteringHisVehicleIsNotUnmatched() {
+		CablecarEventsAnalysis analysis = started();
+		process(eventsFor(analysis),
+			new TransitDriverStartsEvent(0, Id.createPersonId("drv"), Id.createVehicleId(CABIN),
+				Id.create("line", TransitLine.class), Id.create("route", TransitRoute.class), Id.create("dep", Departure.class)),
+			new PersonEntersVehicleEvent(0, Id.createPersonId("drv"), Id.createVehicleId(CABIN)));
+		assertThat(analysis.unmatchedEvents()).isZero();
+	}
+
+	@Test
+	void virtualTimesBeforeTheCallSecondAreNotLate() {
+		// the service starts virtually at 100 but is reported at 160, two minutes later; the event itself is on time
+		CablecarEventsAnalysis analysis = started();
+		process(eventsFor(analysis), waits(0, "p1"), waits(150, "p2"), boarding(160, "p1", 100, 101));
+		assertThat(analysis.lateEvents()).isZero();
+		Result result = analysis.finish(200);
+		assertThat(result.measures().get(0).minutes().get(1).servicesStarted()).isEqualTo(1);
+		assertThat(rows).extracting(PassengerRow::person, PassengerRow::state)
+			.containsExactlyInAnyOrder(tuple("p1", IN_SERVICE_AT_END), tuple("p2", WAITING_AT_END));
 	}
 
 	private CablecarEventsAnalysis started() {

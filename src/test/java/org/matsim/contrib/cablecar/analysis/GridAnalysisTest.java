@@ -43,6 +43,11 @@ import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles.StationRow;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
+import org.matsim.core.events.EventsUtils;
+import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -163,6 +168,29 @@ class GridAnalysisTest {
 		assertThat(a.meanOccupancyAtDeparture()).isPositive();
 		assertThat(a.cabinsLeftWithFreeSeatsWhileWaiting()).isGreaterThanOrEqualTo(1);
 		assertThat(a.boardings()).isEqualTo(3);
+	}
+
+	/** The cabin drivers enter their vehicles and a normal run has no duplicate queue entries: nothing is unmatched. */
+	@Test
+	void aNormalRunHasNoLateAndNoUnmatchedEvents() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(config("clean", "fixture-6seat.xml"));
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
+		CablecarServiceIndex index = CablecarServiceIndex.build(
+			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME), scenario.getTransitSchedule());
+		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
+
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		analysis.startIteration(0, row -> {
+		});
+		EventsManager manager = EventsUtils.createEventsManager();
+		manager.addHandler(analysis);
+		manager.initProcessing();
+		events.iteration(0).forEach(manager::processEvent);
+		manager.finishProcessing();
+
+		assertThat(events.ofType(TransitDriverStartsEvent.class)).isNotEmpty();
+		assertThat(analysis.unmatchedEvents()).isZero();
+		assertThat(analysis.lateEvents()).isZero();
 	}
 
 	// --- setup -------------------------------------------------------------------------------------------------

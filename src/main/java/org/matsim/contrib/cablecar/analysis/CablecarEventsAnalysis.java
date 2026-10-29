@@ -22,10 +22,12 @@ package org.matsim.contrib.cablecar.analysis;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.TreeMap;
 
 import com.google.inject.Inject;
@@ -33,9 +35,11 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.ActivityEndEvent;
 import org.matsim.api.core.v01.events.ActivityStartEvent;
 import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.api.core.v01.events.handler.ActivityEndEventHandler;
 import org.matsim.api.core.v01.events.handler.ActivityStartEventHandler;
 import org.matsim.api.core.v01.events.handler.PersonEntersVehicleEventHandler;
+import org.matsim.api.core.v01.events.handler.TransitDriverStartsEventHandler;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService;
 import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService.Grade;
@@ -72,7 +76,7 @@ import org.matsim.vehicles.Vehicle;
  * queue curve are therefore buffered per facility in time order and integrated only once they are older than the last
  * event time minus the longest boarding window and one second; {@link #finish} integrates the rest.
  */
-public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandler, CablecarPassengerServiceEventHandler,
+public final class CablecarEventsAnalysis implements TransitDriverStartsEventHandler, AgentWaitingForPtEventHandler, CablecarPassengerServiceEventHandler,
 		CablecarStopVisitClosedEventHandler, PersonEntersVehicleEventHandler, VehicleDepartsAtFacilityEventHandler,
 		ActivityEndEventHandler, ActivityStartEventHandler {
 
@@ -120,6 +124,8 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 	private final Map<Visit, List<Episode>> awaitingDeparture = new HashMap<>();
 	/** End of each person's last activity that is not a stage activity. */
 	private final Map<Id<Person>, Double> tripStarts = new HashMap<>();
+	/** Transit drivers of this iteration; their own entering of the cabin is no boarding. */
+	private final Set<Id<Person>> drivers = new HashSet<>();
 
 	private PassengerRowSink sink = PassengerRowSink.NONE;
 	private double lastEventTime = Double.NEGATIVE_INFINITY;
@@ -147,6 +153,7 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 		openTrips.clear();
 		awaitingDeparture.clear();
 		tripStarts.clear();
+		drivers.clear();
 		lastEventTime = Double.NEGATIVE_INFINITY;
 		lateEvents = 0;
 		unmatchedEvents = 0;
@@ -167,15 +174,21 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 	}
 
 	/**
-	 * Events since {@link #startIteration} that belong to a cable car but to no open episode, and are dropped: a
-	 * boarding ({@code SERVICE_STARTED} or the entering of a cabin) without a matching queue entry, a second queue entry
-	 * of a person who is already queued.
+	 * Events since {@link #startIteration} that belong to a cable car but to no open episode, and are dropped. Counted:
+	 * a {@code SERVICE_STARTED} boarding without a queue entry (or for another facility, or for a person already in
+	 * service), the entering of a cabin by a passenger without a matching episode, and a second queue entry of a person
+	 * who is still queued. Not counted: drivers entering their cabin, other vehicles, other facilities, alightings.
 	 */
 	public int unmatchedEvents() {
 		return unmatchedEvents;
 	}
 
 	// --- events --------------------------------------------------------------------------------------------------
+
+	@Override
+	public void handleEvent(TransitDriverStartsEvent event) {
+		drivers.add(event.getDriverId());
+	}
 
 	@Override
 	public void handleEvent(AgentWaitingForPtEvent event) {
@@ -233,7 +246,7 @@ public final class CablecarEventsAnalysis implements AgentWaitingForPtEventHandl
 		}
 		Episode e = queued.get(event.getPersonId());
 		if (e == null || !event.getVehicleId().equals(e.vehicle)) {
-			if (index.isCablecarVehicle(event.getVehicleId())) {
+			if (index.isCablecarVehicle(event.getVehicleId()) && !drivers.contains(event.getPersonId())) {
 				unmatchedEvents++;
 			}
 			return;

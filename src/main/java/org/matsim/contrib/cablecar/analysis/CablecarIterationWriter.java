@@ -119,8 +119,8 @@ public final class CablecarIterationWriter {
 		double endTime = analysis.lastEventTime();
 		Result result = analysis.finish(Double.isFinite(endTime) ? endTime : 0);
 		if (analysis.lateEvents() > 0 || analysis.unmatchedEvents() > 0) {
-			LOG.warn("Cable car analysis, iteration {}: {} late events (minute already closed) and {} unmatched events"
-					+ " were dropped.", iteration, analysis.lateEvents(), analysis.unmatchedEvents());
+			LOG.warn("Cable car analysis, iteration {}: {} late events (minute already closed, skipped entirely)"
+					+ " and {} unmatched events (dropped).", iteration, analysis.lateEvents(), analysis.unmatchedEvents());
 		}
 		CablecarRideAnalysis.Result rideResult = rides.finish();
 		CablecarOperationAnalysis.Result operationResult = operation.finish();
