@@ -147,7 +147,7 @@ v2 gives every station two times **(decided: the router and the mobsim use the s
 | `egressSeconds` | Platform to street. | `accessSeconds` |
 
 - The defaults keep v1's behaviour.
-- The Sioux Falls examples use 60 s for both **(designer's call: a placeholder until station designs exist)**.
+- Every v2 Sioux Falls file uses 60 s for both, the reference `cablecar.xml` included, so that the runs of phase 5 compare like with like. The v1 results stay reproducible from the tag `v1.0.0` **(designer's call: a placeholder until station designs exist)**.
 - Validation (code `ACCESS_TIME`): both values must be whole seconds and at least 0.
 
 ### 6.2 How MATSim 2026.0 carries the times
@@ -257,9 +257,9 @@ These files go to `scenarios/siouxfalls/`; the runner gets `--cablecar <file>`:
 
 | File | Line |
 |---|---|
-| `cablecar.xml` | v1, unchanged: 10 seats, 12 s. The reference. |
+| `cablecar.xml` | The v1 line, unchanged: 10 seats, 12 s. It gains the 60 s station times of §6.1. The reference. |
 | `cablecar-mdg.xml`, `cablecar-bdg.xml`, `cablecar-tdg.xml` | The same line with a built-in technology. |
-| `cablecar-6seat.xml` | The owner's request: 6-seat cabins, and a headway chosen so that queues appear in the peaks. A sweep on the recalibrated scenario (headways 15, 20 and 30 s) gives the owner the choice (§17, phase 5). |
+| `cablecar-6seat.xml` | The owner's request: 6-seat cabins, and a headway chosen so that queues appear in the peaks. A sweep on the recalibrated scenario gives the owner the choice (§17, phase 5). The target and the headway range are open question 1 of §18. |
 
 ## 8. Capacity learning on 2026.0 (B7)
 
@@ -397,10 +397,11 @@ They come from Chakirov & Fourie (2014), Case 1, as in SF26-D13.
 
 ### 10.1 Rule
 
-- **Capacity.** Each station and direction may have a capacity in persons:
-  - route stop attribute `waitingAreaCapacity`;
-  - if that is missing and `waitingAreaSquareMeters` is given: ⌊area / 0.30 m²⌋. That is the LOS D bound that the analysis already uses for the required area **(designer's call)**;
-  - if neither is given, the area is unlimited, as in v1.
+- **Capacity.** Each station and direction may have a capacity in persons, through the route stop attribute `waitingAreaCapacity`:
+  - a whole number of persons; or
+  - `auto`, which means ⌊`waitingAreaSquareMeters` / 0.30 m²⌋. That is the LOS D bound that the analysis already uses for the required area.
+
+  Without the attribute the area is unlimited, as in v1, even if `waitingAreaSquareMeters` is given. An area alone stays analysis-only, so v1 files with areas keep their results **(designer's call, after the builder check)**.
 - **Inside and outside.** In queue order, the first *capacity* waiting persons who are not in service are inside; everyone after them waits outside. Only people inside can start boarding.
 - **Walk-in.** When someone inside starts boarding, the first person outside takes the free place. That person can start boarding `walkInSeconds` later. This is a stop attribute, default 10 s **(designer's call)**.
 - **Order.** Nobody overtakes. A head who is still walking in can make a cabin leave with free seats. Close reason `WALK_IN` **(designer's call)**.
@@ -422,8 +423,9 @@ They come from Chakirov & Fourie (2014), Case 1, as in SF26-D13.
 - **Area LOS** uses the people inside.
 - **KPI.** `cablecar_stats.csv` gets the column `maxOutside` at the end. Existing columns keep their meaning.
 - **Validation** (`WAITING_AREA`):
-  - problems: a capacity below 1; a negative `walkInSeconds`;
+  - problems: a capacity below 1; `auto` without `waitingAreaSquareMeters`; a negative `walkInSeconds`;
   - warning: a capacity below the cabin capacity, because a cabin could then never fill.
+- **Sioux Falls.** The 6-seat queue variant (§7.4) uses `waitingAreaCapacity="auto"` at its boarding stops. Its 60 m² placeholders give 200 persons. Whether people then wait outside depends on the demand, and the docs report it **(designer's call)**.
 
 ## 11. Samples below 100 % (A2)
 
@@ -545,10 +547,10 @@ P_el(h)   = calibrationFactor × (max(P_roll + P_grav, 0) + stations × P_aux) /
 - **Heights.** Δh comes from the stations' `z`; without `z` it is 0. Cabin masses cancel, because every climbing cabin has a descending one.
 - **Sourced values:** μ, the efficiency 0.90, the 4 % air resistance and 80 kg per person.
 - **Unsourced values:** rope mass (9.5 kg/m), cabin mass (MDG 550 kg) and station auxiliaries (15 kW per station).
-- **Calibration.** With sourced μ the model is 17–36 % below the Bonn planning figure. `calibrationFactor` is therefore set per technology so that the model reproduces its anchor line under that line's conditions:
+- **Calibration.** With sourced μ the model is 17–36 % below the Bonn planning figure. `calibrationFactor` is therefore set per technology so that the model reproduces its anchor line under that line's conditions (Appendix A lists them):
   - MDG: Bonn, 725 kW average;
   - TDG: Wuppertal, 377 kW;
-  - BDG: the mean of the two factors.
+  - BDG and TDG_TRI: the TDG factor, since bicable and tricable lines both run on track ropes **(designer's call)**.
 
   The plan computes the factors once, and a test pins them.
 - **Regeneration.** Off by default, because no ropeway measurement was found.
@@ -580,6 +582,7 @@ Per line and day. The fleet comes from the peak number of vehicles in service at
 **`cablecar_costs.csv`, per iteration.**
 - One row per line or transit line: `mode`, `line`, `capital`, `staff`, `maintenance`, `insurance`, `energy`, `overhead`, `total`, `vehicleKm`, `vehicleHours`, `passengers`, `passengerKm`, `costPerPassenger`, `costPerPassengerKm`, `kWh`, `kWhPerPassengerKm`, `fareRevenue` (§9), `unsourcedShare`.
 - `unsourcedShare` is the share of the total that rests on unsourced parameters.
+- `fareRevenue` splits each trip's fare across its transit rides by passenger-km. A cable car surcharge goes to the cable car alone. Booking the fare to the first boarding instead would leave almost nothing for the cable car, because most of its riders come from a bus **(designer's call, after the builder check)**.
 
 **`cablecar_energy.csv`, per iteration.** One row per cable car line and clock hour: `P_roll`, `P_grav`, `P_aux`, `P_el`, `regenerated`, `kWh`.
 
@@ -657,7 +660,7 @@ The first version is built on the v1 Sioux Falls run through `CablecarDashboard`
 | `route` | `headwaySeconds` may be left out with a technology | – | §7 |
 | `section` | `travelTimeSeconds` may be left out with a technology | – | §7 |
 | `station` | `accessSeconds`, `egressSeconds` | 0; egress = access | §6 |
-| `stop` (route stop) | `waitingAreaCapacity`, `walkInSeconds` | from the area, or unlimited; 10 s | §10 |
+| `stop` (route stop) | `waitingAreaCapacity` (persons or `auto`), `walkInSeconds` | no limit; 10 s | §10 |
 
 **Validation codes:**
 - new: `START_TIME` (K4), `TRUNCATION` (K5), `ACCESS_TIME` and `TRANSFER_CALCULATION` (§6), `TECHNOLOGY` (§7), `FARE` (§9: negative values, overlapping classes), `COSTS` (§12: missing or invalid parameters);
@@ -721,7 +724,7 @@ The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews 
 3. **K10:** semantic versions; the runner moves to main code, plus a runner jar; the owner pushes tags.
 4. **K13:** first-seen times from the full waiting list. This changes v1 results slightly.
 5. **Access times (§6):**
-   - defaults 0, Sioux Falls 60 s;
+   - defaults 0; every v2 Sioux Falls file 60 s, the reference included;
    - another line at the same station takes `max(access, egress)`;
    - `transferCalculation=Initial` is required.
 6. **Presets (§7):**
@@ -730,7 +733,7 @@ The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews 
    - `output_cablecar.xml`;
    - technologies in the file can replace built-ins;
    - a line without a technology is costed as MDG.
-7. **The 6-seat variant:** a headway sweep of 15, 20 and 30 s; the owner chooses.
+7. **The 6-seat variant:** a headway sweep on the recalibrated scenario; the owner chooses (open question 1).
 8. **Capacity learning (§8):**
    - no re-arm of the cache;
    - T13 joins the default build, and a canary signals the upstream fix;
@@ -744,7 +747,8 @@ The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews 
    - warm start from ptopt's stationarity plans;
    - the base runs with the SBB engine and learning on.
 10. **Waiting area (§10):**
-    - capacity = area / 0.30 m²;
+    - the limit only with an explicit `waitingAreaCapacity` (a number, or `auto` = area / 0.30 m²); an area alone stays analysis-only;
+    - the 6-seat variant uses `auto`;
     - walk-in 10 s;
     - close reason `WALK_IN`;
     - one penalty value for all stations;
@@ -755,7 +759,8 @@ The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews 
     - the fidelity check is a documented check, not a test.
 12. **Costs and energy (§12):**
     - provenance per parameter, USD 2025;
-    - the physics model calibrated per technology to Bonn and Wuppertal;
+    - the physics model calibrated per technology to Bonn and Wuppertal; BDG and TDG_TRI take the TDG factor;
+    - fare revenue split across a trip's rides by passenger-km;
     - bus rates from the NTD;
     - one parameter file.
 13. **Dashboard (§13):** a separate Maven project in `simwrapper/`; seven tabs; the colours of the docs; a review on the v1 run.
@@ -763,8 +768,14 @@ The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews 
 
 **Open questions for the owner** (they change the defaults, not the structure):
 
-1. **German cost tables.** The research could not read the PDFs: Standardisierte Bewertung Anhang 1 Tables B-13 and B-19, the BMDV Leitfaden "Urbane Seilbahnen", and the Bonn and Wuppertal NKU documents. Should the plan read them? That means downloading the PDFs, or the owner provides them. Otherwise the cable car defaults stay as in Appendix A.
-2. **Price level of the comparison.** The cable car is priced at European project costs, the bus at US (NTD) costs. Keep this mix, documented, or add a US cost level for the cable car?
+1. **When do people "wait" in the 6-seat variant?** Peak demand in the v1 run was about 670 persons/h per direction (busiest 15 minutes). 6-seat cabins carry:
+   - 1,440 persons/h at 15 s, so hardly any queue;
+   - 1,080/h at 20 s;
+   - 720/h at 30 s.
+
+   v2's access time and fare will likely lower demand further. Two things need deciding: a target, for example a 95th-percentile wait in the peak hour of at least 5 min (LOS B), and whether headways beyond 30 s are acceptable, which are unusual for a real gondola.
+2. **German cost tables.** The research could not read the PDFs: Standardisierte Bewertung Anhang 1 Tables B-13 and B-19, the BMDV Leitfaden "Urbane Seilbahnen", and the Bonn and Wuppertal NKU documents. Should the plan read them? That means downloading the PDFs, or the owner provides them. Otherwise the cable car defaults stay as in Appendix A.
+3. **Price level of the comparison.** The cable car is priced at European project costs, the bus at US (NTD) costs. Keep this mix, documented, or add a US cost level for the cable car?
 
 ## 19. Left to the builder
 
@@ -778,7 +789,29 @@ The plan names a model per task (Haiku, Sonnet or Opus, by difficulty), reviews 
 
 ## Appendix A: Cost and energy values, with sources
 
-The research of 2026-10-29 read web pages and open data; it could not read PDFs. Values that came only from search-engine text extraction are marked "L" (low confidence). The full notes, with a source register of 60 entries, are kept outside the repository; `docs/costs.md` will carry the register.
+The research of 2026-10-29 read web pages and open data; it could not read PDFs. Values that came only from search-engine text extraction are marked "L" (low confidence).
+
+The full notes are in `docs/superpowers/research/`:
+- `2026-10-29-v2-costs-energy.md`, with a source register of 60 entries, which `docs/costs.md` will carry;
+- `2026-10-29-v2-fares-car-costs-calibration.md`;
+- `2026-10-29-v2-engine-checks.md`;
+- `2026-10-29-v2-raptor-5236-hook.md`.
+
+The plan takes its values from there.
+
+**Inputs of the energy model.** The anchors are planning figures, and the masses are assumptions where no source exists.
+
+| Input | MDG (anchor Bonn) | TDG (anchor Wuppertal) | Status |
+|---|---|---|---|
+| Line, stations, cabins | 3.8 km, 5 stations, 95 cabins | 2.75 km, 3 stations, 44 cabins, 165 m height difference | M / L |
+| Rope speed, hours a day | 6 m/s, 17 h | 7.5 m/s, 16 h (assumed) | L |
+| Passengers per cabin | 1.6 (15,000 a day) | 8 (assumed) | derived / unsourced |
+| Average power of the anchor | 725 kW (4.5 GWh a year) | 377 kW (2.2 GWh a year) | L |
+| Cabin mass | 550 kg | 3,300 kg (Koblenz: 3.5 t) | unsourced / M |
+| Rope mass | 9.5 kg/m | 9 kg/m | unsourced |
+| Station auxiliaries | 15 kW per station | 20 kW per station | unsourced |
+
+BDG and TDG_TRI use the TDG masses scaled by cabin size, and their capex is TDG's 40 M USD per km (TDG_TRI) or the interpolated 30 M (BDG) **(designer's call)**.
 
 | Value | Source | Confidence |
 |---|---|---|
@@ -820,7 +853,7 @@ The defaults are therefore assumptions with provenance, not estimates for a spec
 
 ## Appendix C: Engine facts (MATSim 2026.0)
 
-These facts were read from the 2026.0 jars with `javap` on 2026-10-29. The full notes, with bytecode offsets, are kept outside the repository.
+These facts were read from the 2026.0 jars with `javap` on 2026-10-29. The full notes, with bytecode offsets, are in `docs/superpowers/research/2026-10-29-v2-engine-checks.md` and, for §8, in `2026-10-29-v2-raptor-5236-hook.md`.
 
 **Access and egress.**
 - `TransitScheduleUtils.setStopAccessTime` and `setStopEgressTime` set the facility attributes `accessTime` and `egressTime`.
