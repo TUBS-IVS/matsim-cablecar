@@ -40,6 +40,8 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
+import ch.sbb.matsim.routing.pt.raptor.RaptorStaticConfig;
 
 /**
  * All pre-run checks of design sections 5.2, 5.7, 7.3 and 9. Every method reports all problems it finds, each with a
@@ -129,6 +131,13 @@ public final class CablecarScenarioValidator {
 			problems.add(new ValidationProblem(Code.TRANSIT_OFF, "config transit",
 					"transit.useTransit and transit.usingTransitInMobsim must both be true, but are "
 							+ config.transit().isUseTransit() + " and " + config.transit().isUsingTransitInMobsim()));
+		}
+		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
+		if (raptor instanceof SwissRailRaptorConfigGroup raptorGroup
+				&& raptorGroup.getTransferCalculation() != RaptorStaticConfig.RaptorTransferCalculation.Initial) {
+			problems.add(new ValidationProblem(Code.TRANSFER_CALCULATION, "config swissRailRaptor",
+					"swissRailRaptor.transferCalculation must be Initial, because only then Raptor honours the boarding and "
+							+ "alighting flags of the route stops, but is " + raptorGroup.getTransferCalculation()));
 		}
 		return problems;
 	}

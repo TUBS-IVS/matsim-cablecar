@@ -200,7 +200,7 @@ public final class CablecarSupplyBuilder {
 			facility.setName(station.name());
 			schedule.addStopFacility(facility);
 			TransitRouteStop.Builder<?> builder = tf.createTransitRouteStopBuilder(facility).awaitDepartureTime(true)
-					.departureOffset(departure);
+					.departureOffset(departure).allowBoarding(stop.boardingClose().isPresent()).allowAlighting(i > 0);
 			if (i > 0) {
 				builder.arrivalOffset(arrival);
 			}

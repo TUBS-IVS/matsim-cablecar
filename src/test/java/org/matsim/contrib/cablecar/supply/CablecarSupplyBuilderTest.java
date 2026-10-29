@@ -87,6 +87,15 @@ class CablecarSupplyBuilderTest {
 	}
 
 	@Test
+	void routeStopsForbidBoardingWhereNoBoardingWindowExists() {
+		Scenario s = CreateCablecarGridExample.createScenario(
+				CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-dropoff.xml"));
+		List<TransitRouteStop> stops = route(s, "cc_L1", "cc_AC").getStops();
+		assertThat(stops).extracting(TransitRouteStop::isAllowBoarding).containsExactly(true, false, false);
+		assertThat(stops).extracting(TransitRouteStop::isAllowAlighting).containsExactly(false, true, true);
+	}
+
+	@Test
 	void departureOffsetIsBoardingClose() {
 		TransitRoute r = route(grid(), "cc_L1", "cc_AC");
 		assertOffsets(r.getStops().get(0), 0, 24);

@@ -55,6 +55,8 @@ import org.matsim.core.config.ConfigUtils;
 import org.matsim.testcases.MatsimTestUtils;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
+import ch.sbb.matsim.routing.pt.raptor.RaptorStaticConfig;
 
 class CablecarScenarioValidatorTest {
 
@@ -444,6 +446,15 @@ class CablecarScenarioValidatorTest {
 		ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class).setDeterministicServiceModes(Set.of());
 		assertOnly(Code.NOT_DETERMINISTIC, "config SBBPt");
 		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("SBBPt.deterministicServiceModes");
+	}
+
+	@Test
+	void adaptiveTransferCalculationIsAProblem() throws Exception {
+		init();
+		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class)
+				.setTransferCalculation(RaptorStaticConfig.RaptorTransferCalculation.Adaptive);
+		assertOnly(Code.TRANSFER_CALCULATION, "config swissRailRaptor");
+		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("Initial");
 	}
 
 	@Test
