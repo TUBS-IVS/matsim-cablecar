@@ -34,6 +34,8 @@ import java.util.OptionalInt;
 
 import javax.imageio.ImageIO;
 
+import org.jfree.chart.plot.XYPlot;
+import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Id;
@@ -45,6 +47,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.FacilityRides;
 import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
 import org.matsim.contrib.cablecar.evaluation.WaitBins.WaitBin;
+import org.matsim.core.utils.charts.XYLineChart;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.contrib.cablecar.evaluation.CablecarKpis.IterationKpis;
 import org.matsim.contrib.cablecar.evaluation.CablecarKpis.LineStats;
@@ -84,6 +87,17 @@ class CablecarChartsTest {
 				assertThat(png.getHeight()).isEqualTo(600);
 			}
 		}
+	}
+
+	@Test
+	void singleValuedDataKeepsAReadableAxis() {
+		XYLineChart chart = new XYLineChart("t", "iteration", "rides");
+		chart.addSeries("rides", new double[] { 1, 2, 3 }, new double[] { 5, 5, 5 });
+		ChartStyle.english(chart.getChart());
+		ChartStyle.showShapes(chart.getChart());
+		XYPlot plot = chart.getChart().getXYPlot();
+		assertThat(plot.getRangeAxis().getRange().getLength()).isGreaterThanOrEqualTo(1.0);
+		assertThat(((XYLineAndShapeRenderer) plot.getRenderer()).getDefaultShapesVisible()).isTrue();
 	}
 
 	@Test

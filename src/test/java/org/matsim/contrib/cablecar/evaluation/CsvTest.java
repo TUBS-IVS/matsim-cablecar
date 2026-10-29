@@ -28,6 +28,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.core.utils.misc.Time;
 import org.matsim.testcases.MatsimTestUtils;
 
 /** The CSV helpers of the analysis files and the configured delimiter of the report writer (design §6.3). */
@@ -42,6 +43,16 @@ class CsvTest {
 		assertThat(Csv.number(3.0)).isEqualTo("3");
 		assertThat(Csv.number(0.25)).isEqualTo("0.25");
 		assertThat(Csv.time(21600)).isEqualTo("06:00:00");
+	}
+
+	@Test
+	void timeIgnoresTheProcessGlobalFormat() {
+		Time.setDefaultTimeFormat(Time.TIMEFORMAT_HHMM);
+		try {
+			assertThat(Csv.time(21660)).isEqualTo("06:01:00");
+		} finally {
+			Time.setDefaultTimeFormat(Time.TIMEFORMAT_HHMMSS);
+		}
 	}
 
 	@Test

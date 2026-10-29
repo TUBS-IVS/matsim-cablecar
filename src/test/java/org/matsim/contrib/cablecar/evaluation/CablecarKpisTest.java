@@ -92,12 +92,26 @@ class CablecarKpisTest {
 	}
 
 	@Test
+	void aLineWithCabinsButNoRidersNamesNoPeak() {
+		IterationKpis kpis = kpis(List.of(new SectionHour("L2", "DE", "DE", "D", "E", 9, 0, 0, 0, 2160)));
+		LineStats l2 = kpis.lines().get(1);
+		assertThat(l2.peakSectionLoad()).isZero();
+		assertThat(l2.peakRoute()).isEmpty();
+		assertThat(l2.peakSection()).isEmpty();
+		assertThat(l2.peakHour()).isEmpty();
+	}
+
+	@Test
 	void modeOrder() {
 		assertThat(Stream.of("walk", "unknown", "bike", "car", "pt", "cablecar").sorted(CablecarKpis.MODE_ORDER))
 				.containsExactly("cablecar", "pt", "car", "walk", "bike", "unknown");
 	}
 
 	private static IterationKpis kpis() {
+		return kpis(List.of());
+	}
+
+	private static IterationKpis kpis(List<SectionHour> extraSectionHours) {
 		CablecarSpecification spec = spec();
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(List.of(
 				measures("A", "AC", 3, 0, List.of(10.0, 20.0, 300.0), 5, 2, List.of(7.0), 360,
@@ -116,8 +130,9 @@ class CablecarKpisTest {
 						new RouteOperation("L1", "CA", 10, 3000, 100, 300.0, 13.9),
 						new RouteOperation("L2", "DE", 6, 2160, 0, 0, 0)),
 				List.of(),
-				List.of(sectionHour("AC", "AB", 7, 900), sectionHour("AC", "BC", 7, 1500),
-						sectionHour("CA", "BC", 8, 1500), sectionHour("CA", "AB", 6, 300)));
+				Stream.concat(Stream.of(sectionHour("AC", "AB", 7, 900), sectionHour("AC", "BC", 7, 1500),
+						sectionHour("CA", "BC", 8, 1500), sectionHour("CA", "AB", 6, 300)), extraSectionHours.stream())
+						.toList());
 		return CablecarKpis.compute(3, spec, evaluations, rides, operation);
 	}
 

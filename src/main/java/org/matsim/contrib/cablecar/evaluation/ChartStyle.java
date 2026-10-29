@@ -32,6 +32,7 @@ import org.jfree.chart.plot.Plot;
 import org.jfree.chart.plot.ValueMarker;
 import org.jfree.chart.plot.XYPlot;
 import org.jfree.chart.renderer.category.CategoryItemRenderer;
+import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.jfree.chart.ui.RectangleAnchor;
 import org.jfree.chart.ui.TextAnchor;
 import org.matsim.core.utils.charts.ChartUtil;
@@ -68,6 +69,15 @@ final class ChartStyle {
 	private static void englishAxis(org.jfree.chart.axis.ValueAxis axis) {
 		if (axis instanceof NumberAxis number) {
 			number.setStandardTickUnits(NumberAxis.createStandardTickUnits(Locale.ENGLISH));
+			// single-valued data would otherwise get a hair-width range and ticks such as "-0 -0 0 0"
+			number.setAutoRangeMinimumSize(1.0);
+		}
+	}
+
+	/** Draws a marker at every point of the XY chart, so that a series of a single point is visible. */
+	static void showShapes(JFreeChart chart) {
+		if (chart.getPlot() instanceof XYPlot xy && xy.getRenderer() instanceof XYLineAndShapeRenderer renderer) {
+			renderer.setDefaultShapesVisible(true);
 		}
 	}
 

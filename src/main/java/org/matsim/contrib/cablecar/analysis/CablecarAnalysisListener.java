@@ -137,6 +137,11 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 		Result result = analysis.finish(Double.isFinite(endTime) ? endTime : 0);
 		CablecarRideAnalysis.Result rideResult = rides.finish();
 		CablecarOperationAnalysis.Result operationResult = operation.finish();
+		if (writing) {
+			// closed before anything that may throw, so that the file is never left truncated
+			passengers.close();
+			passengers = null;
+		}
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(result.measures(), spec);
 
 		stats.add(CablecarKpis.compute(iteration, spec, evaluations, rideResult, operationResult));
@@ -153,8 +158,6 @@ public final class CablecarAnalysisListener implements StartupListener, Iteratio
 		if (!writing) {
 			return;
 		}
-		passengers.close();
-		passengers = null;
 		String delimiter = config.global().getDefaultDelimiter();
 		CablecarReportWriter.writeStations(evaluations, io.getIterationFilename(iteration, CablecarReportWriter.STATIONS_FILE),
 				delimiter);

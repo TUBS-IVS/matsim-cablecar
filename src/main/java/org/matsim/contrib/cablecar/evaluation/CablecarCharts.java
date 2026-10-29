@@ -216,6 +216,7 @@ public final class CablecarCharts {
 			drawDay("los", l, iterationFile, () -> {
 				List<String> categories = new ArrayList<>();
 				List<double[]> shares = new ArrayList<>();
+				Set<String> used = new HashSet<>();
 				for (Stop stop : stops) {
 					StationEvaluation evaluation = evaluations.stream()
 							.filter(e -> e.measures().routeId().equals(stop.routeId())
@@ -223,9 +224,10 @@ public final class CablecarCharts {
 							.findFirst().orElse(null);
 					String area = evaluation == null || evaluation.areaGrade().isEmpty() ? ""
 							: ", area LOS " + evaluation.areaGrade().get();
-					categories.add(stop.name() + " day" + area);
+					String name = unique(used, stop.name(), stop.routeId());
+						categories.add(name + " day" + area);
 					shares.add(evaluation == null ? new double[GRADES.length] : percent(evaluation.gradeShares()));
-					categories.add(stop.name() + " peak hour");
+					categories.add(name + " peak hour");
 					shares.add(evaluation == null ? new double[GRADES.length] : percent(evaluation.peakHourGradeShares()));
 				}
 				StackedBarChart chart = new StackedBarChart("Cable car " + l + ": waiting time LOS per station" + it, "",
@@ -365,7 +367,7 @@ public final class CablecarCharts {
 	private static void drawDay(String kpi, String line, Function<String, String> iterationFile, Runnable chart) {
 		try {
 			chart.run();
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError | InternalError e) {
 			LOG.warn("Could not draw the chart {}", iterationFile.apply(dayName(kpi, line)), e);
 		}
 	}
@@ -383,7 +385,7 @@ public final class CablecarCharts {
 	private static void draw(String line, String kpi, Function<String, String> outputFile, Runnable chart) {
 		try {
 			chart.run();
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError | InternalError e) {
 			LOG.warn("Could not draw the chart {}", outputFile.apply(name(kpi, line)), e);
 		}
 	}
@@ -392,11 +394,10 @@ public final class CablecarCharts {
 		return Double.isNaN(value) ? 0 : value;
 	}
 
-	/** Adds a series over the iterations; iterations with a NaN value are left out. */
+	/** Adds a series over the iterations; an iteration with a NaN value keeps its point as NaN, so the line breaks there. */
 	private static void series(XYLineChart chart, String title, List<LineStats> stats, ToDoubleFunction<LineStats> value) {
-		List<LineStats> valid = stats.stream().filter(s -> !Double.isNaN(value.applyAsDouble(s))).toList();
-		chart.addSeries(title, valid.stream().mapToDouble(LineStats::iteration).toArray(),
-				valid.stream().mapToDouble(value).toArray());
+		chart.addSeries(title, stats.stream().mapToDouble(LineStats::iteration).toArray(),
+				stats.stream().mapToDouble(value).toArray());
 	}
 
 	/** The classes B to F of the waiting time as dashed lines at 5, 10, 15, 20 and 30 minutes. */

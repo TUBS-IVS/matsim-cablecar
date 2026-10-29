@@ -52,8 +52,8 @@ final class Csv {
 		return Double.toString(value);
 	}
 
-	/** {@code HH:MM:SS} for a time in seconds, as {@link Time#writeTime(double)} writes it. */
+	/** {@code HH:MM:SS} for a time in seconds, independent of the process-global time format. */
 	static String time(double seconds) {
-		return Time.writeTime(seconds);
+		return Time.writeTime(seconds, Time.TIMEFORMAT_HHMMSS);
 	}
 }

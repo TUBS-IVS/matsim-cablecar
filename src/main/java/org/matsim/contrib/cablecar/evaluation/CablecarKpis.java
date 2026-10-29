@@ -160,13 +160,15 @@ public final class CablecarKpis {
 			}
 		}
 
+		// a line nobody rides in has no busiest section-hour to name; its peak load stays 0
+		boolean named = peak != null && peak.passengers() > 0;
 		return new LineStats(iteration, line.id(), boardings, passengerKm, transferShare, ptTripShare,
 				CablecarEvaluator.mean(sorted), CablecarEvaluator.percentile(sorted, 50),
 				CablecarEvaluator.percentile(sorted, 95), sorted.isEmpty() ? Double.NaN : sorted.get(sorted.size() - 1),
 				shares(counts), waitsAtLeast20, maxQueue, worstArea, cabinRuns, cabinKm, cabinHours, seatKm,
 				ratio(passengerKm, seatKm), peak == null ? Double.NaN : (double) peak.passengers() / peak.capacity(),
-				peak == null ? "" : peak.routeId(), peak == null ? "" : peak.sectionId(),
-				peak == null ? OptionalInt.empty() : OptionalInt.of(peak.hour()), cabinsLeft, censored,
+				named ? peak.routeId() : "", named ? peak.sectionId() : "",
+				named ? OptionalInt.of(peak.hour()) : OptionalInt.empty(), cabinsLeft, censored,
 				Map.copyOf(modes));
 	}
 
