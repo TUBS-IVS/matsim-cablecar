@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
@@ -35,6 +36,16 @@ import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Id;
+import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
+import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.RouteOperation;
+import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.SectionHour;
+import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis;
+import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.FacilityRides;
+import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
+import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
+import org.matsim.contrib.cablecar.evaluation.WaitBins.WaitBin;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.contrib.cablecar.evaluation.CablecarKpis.IterationKpis;
 import org.matsim.contrib.cablecar.evaluation.CablecarKpis.LineStats;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -73,6 +84,51 @@ class CablecarChartsTest {
 				assertThat(png.getHeight()).isEqualTo(600);
 			}
 		}
+	}
+
+	@Test
+	void dayChartsPerLine() throws IOException {
+		CablecarSpecification spec = spec();
+		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(List.of(
+				measures("A", "AC", new double[] {60, 200, 400}, 5, 24, 26),
+				measures("B", "AC", new double[] {30}, 2, 25),
+				measures("C", "CA", new double[] {700, 1300}, 80, 25, 26)), spec);
+		CablecarRideAnalysis.Result rides = new CablecarRideAnalysis.Result(1, List.of(), List.of(
+				rides("cc_AC_A", "A", Map.of(), Map.of("feeder", 2, "walk", 3), Map.of(24, 3, 26, 1)),
+				rides("cc_AC_C", "C", Map.of("walk", 5, "bike", 1), Map.of(), Map.of())), List.of());
+		List<WaitBin> waitBins = List.of(new WaitBin("L1", "AC", "A", "cc_AC_A", 24, 3, 3, 60.0, 110.0, 120.0, 0),
+				new WaitBin("L1", "AC", "A", "cc_AC_A", 26, 1, 1, 30.0, 30.0, 30.0, 0));
+		CablecarOperationAnalysis.Result operation = new CablecarOperationAnalysis.Result(
+				List.of(new RouteOperation("L1", "AC", 10, 3000.0, 3, 4.62, 0.75)), List.of(),
+				List.of(new SectionHour("L1", "AC", "AB", "A", "B", 6, 900, 100, 1000, 3000.0),
+						new SectionHour("L1", "AC", "AB", "A", "B", 7, 1200, 100, 1000, 3000.0),
+						new SectionHour("L1", "AC", "AB", "A", "B", 8, 300, 40, 400, 3000.0)));
+		String dir = utils.getOutputDirectory();
+
+		CablecarCharts.writeDayCharts(3, spec, evaluations, rides, waitBins, operation, name -> dir + "3." + name);
+
+		for (String line : List.of("L1", "L2")) {
+			for (String kpi : List.of("boardings", "queue", "waits", "section_loads", "transfers", "los")) {
+				BufferedImage png = ImageIO.read(new File(dir + "3.cablecar_" + kpi + "_" + line + ".png"));
+				assertThat(png.getWidth()).isEqualTo(1024);
+				assertThat(png.getHeight()).isEqualTo(768);
+			}
+		}
+	}
+
+	private static StationMeasures measures(String station, String route, double[] waits, int maxWaiting, int... minutes) {
+		List<Double> w = Arrays.stream(waits).boxed().toList();
+		List<MinuteStats> stats = Arrays.stream(minutes)
+				.mapToObj(m -> new MinuteStats(m, 2, 1, 1.0, maxWaiting, 1, 0.0, 60.0, 90.0, 0, new int[] {2, 0, 0, 0, 0, 0}))
+				.toList();
+		return new StationMeasures(station, route, Id.create("cc_" + route + "_" + station, TransitStopFacility.class), 0, 0,
+				w, w, w, maxWaiting, 0, 0, 0, 0, 3.0, List.of(), stats);
+	}
+
+	private static FacilityRides rides(String facility, String station, Map<String, Integer> access,
+			Map<String, Integer> egress, Map<Integer, Integer> boardingsPerBin) {
+		return new FacilityRides("L1", "AC", station, Id.create(facility, TransitStopFacility.class), 4, 4, 0, 0,
+				new TreeMap<>(access), new TreeMap<>(egress), new TreeMap<>(boardingsPerBin), new TreeMap<>());
 	}
 
 	private static LineStats nobody(int iteration) {
