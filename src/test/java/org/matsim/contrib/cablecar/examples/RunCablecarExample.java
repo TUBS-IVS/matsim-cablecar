@@ -22,11 +22,9 @@ package org.matsim.contrib.cablecar.examples;
 import java.util.Locale;
 
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
-import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
-import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Scenario;
-import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample.GridProfile;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -87,9 +85,7 @@ public final class RunCablecarExample {
 				new Coord(1050, 2010), new Coord(3900, 3010), firstEnd, 2.0);
 		}
 		Controler controler = new Controler(scenario);
-		controler.addOverridingModule(new SBBTransitModule());
-		controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
-		controler.addOverridingModule(new CablecarModule());
+		Cablecar.install(controler);
 		controler.run();
 	}
 

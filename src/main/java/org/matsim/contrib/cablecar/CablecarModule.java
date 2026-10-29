@@ -36,9 +36,9 @@ import org.matsim.core.controler.AbstractModule;
 /**
  * Activates cable car operations: binds the specification, the service index and the keyed service time draws, and
  * installs {@link CablecarQSimModule} as an overriding QSim module. It also binds the events analysis as a singleton
- * event handler, likewise the trajectory exporter, and {@link CablecarAnalysisListener}, which writes the analysis files and the trajectories. It installs neither SBB nor SwissRailRaptor; the
- * runner adds {@code SBBTransitModule} itself and calls {@code CablecarSupplyBuilder.addCablecars(scenario)} before it
- * creates the {@code Controler}.
+ * event handler, likewise the trajectory exporter, and {@link CablecarAnalysisListener}, which writes the analysis files and the trajectories. It installs neither SBB's
+ * transit module nor SBB's engine in the QSim; {@link Cablecar#install} installs all three. The runner calls
+ * {@code CablecarSupplyBuilder.addCablecars(scenario)} before it creates the {@code Controler}.
  */
 public final class CablecarModule extends AbstractModule {
 

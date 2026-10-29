@@ -23,10 +23,8 @@ import java.nio.file.Path;
 import java.util.Set;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
-import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
-import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
 import org.matsim.api.core.v01.Scenario;
-import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
@@ -92,9 +90,7 @@ public final class RunCablecarSiouxFalls {
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		CablecarSupplyBuilder.addCablecars(scenario);
 		Controler controler = new Controler(scenario);
-		controler.addOverridingModule(new SBBTransitModule());
-		controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
-		controler.addOverridingModule(new CablecarModule());
+		Cablecar.install(controler);
 		controler.run();
 	}
 }

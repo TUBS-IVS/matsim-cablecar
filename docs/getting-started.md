@@ -20,25 +20,34 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 
 ## Activation
 
-Register the SBB config group before the scenario is created, add the cable car supply, then install `SBBTransitModule` and `CablecarModule` explicitly. `SBBTransitModule` only installs the SBB engine; the QSim components select it. Without that line the core transit engine would drive the cabins on the network, and the cable car stop handler factory refuses to start.
+Register the SBB config group before the scenario is created, add the cable car supply, then install the cable car with one call:
 
 ```java
 Config config = ConfigUtils.loadConfig(path, new CablecarConfigGroup(), new SBBTransitConfigGroup());
 Scenario scenario = ScenarioUtils.loadScenario(config);
 CablecarSupplyBuilder.addCablecars(scenario);
 Controler controler = new Controler(scenario);
-controler.addOverridingModule(new SBBTransitModule());
-controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
-controler.addOverridingModule(new CablecarModule());
+Cablecar.install(controler);
 controler.run();
 ```
 
-`CablecarModule` checks the configuration again, binds the specification and the keyed service time draws, and replaces the transit stop handler factory: cable car vehicles get the cable car stop handler, every other vehicle the default handler (`ComplexTransitStopHandlerFactory`); a custom stop handler factory you set for other vehicles is replaced. It installs neither SBB nor SwissRailRaptor. Loading the config group alone changes nothing. The module also installs the events analysis and the trajectory exporter, see [Analysis](analysis.md) and [Visualization](visualization.md).
+`Cablecar.install(controler)` does three things, which a runner can also do by hand:
 
-The cable car and SBB classes of the snippet are:
+```java
+controler.addOverridingModule(new SBBTransitModule());
+controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
+controler.addOverridingModule(new CablecarModule());
+```
+
+SwissRailRaptor, the router, is MATSim's default and needs no step of its own. SBB's deterministic transit engine is not the default: it comes with the `sbb-extensions` contrib, `SBBTransitModule` only installs it, and the QSim components select it. Without that second line MATSim's own transit engine would drive the cabins on the network, and the cable car stop handler factory refuses to start.
+
+`CablecarModule` checks the configuration again, binds the specification and the keyed service time draws, and replaces the transit stop handler factory: cable car vehicles get the cable car stop handler, every other vehicle the default handler (`ComplexTransitStopHandlerFactory`); a custom stop handler factory you set for other vehicles is replaced. Loading the config group alone changes nothing. The module also installs the events analysis and the trajectory exporter, see [Analysis](analysis.md) and [Visualization](visualization.md).
+
+The cable car and SBB classes of the snippets are:
 
 - `org.matsim.contrib.cablecar.config.CablecarConfigGroup`
 - `org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder`
+- `org.matsim.contrib.cablecar.Cablecar`
 - `org.matsim.contrib.cablecar.CablecarModule`
 - `ch.sbb.matsim.config.SBBTransitConfigGroup`
 - `ch.sbb.matsim.mobsim.qsim.SBBTransitModule`

@@ -56,8 +56,9 @@ public final class CablecarQSimModule extends AbstractQSimModule {
 	TransitStopHandlerFactory stopHandlerFactory(CablecarTransitStopHandlerFactory factory,
 			QSimComponentsConfig components) {
 		if (!components.hasNamedComponent(SBBTransitEngineQSimModule.COMPONENT_NAME)) {
-			throw new IllegalStateException("cable cars need the SBB transit engine in the QSim: call controler"
-					+ ".configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components))");
+			throw new IllegalStateException("cable cars need the SBB transit engine in the QSim: use Cablecar.install"
+					+ "(controler), or call controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule()"
+					+ ".configure(components))");
 		}
 		return factory;
 	}

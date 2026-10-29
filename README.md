@@ -88,22 +88,21 @@ the current shell.
 .\mvnw verify
 ```
 
-Register the SBB config group, add the cable car supply before you create the `Controler`, then install the SBB
-engine, its QSim components and the cable car module:
+Register the SBB config group, add the cable car supply before you create the `Controler`, then install the cable
+car with one call:
 
 ```java
 Config config = ConfigUtils.loadConfig(path, new CablecarConfigGroup(), new SBBTransitConfigGroup());
 Scenario scenario = ScenarioUtils.loadScenario(config);
 CablecarSupplyBuilder.addCablecars(scenario);
 Controler controler = new Controler(scenario);
-controler.addOverridingModule(new SBBTransitModule());
-controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
-controler.addOverridingModule(new CablecarModule());
+Cablecar.install(controler);
 controler.run();
 ```
 
-Without the `configureQSimComponents` line the core transit engine would drive the cabins, and the cable car stop
-handler factory refuses to start. [Getting started](docs/getting-started.md) has the full setup and the examples.
+`Cablecar.install` adds SBB's transit module, puts SBB's deterministic transit engine into the QSim instead of
+MATSim's own one, and installs the cable car module. The pt router needs nothing extra: SwissRailRaptor is MATSim's
+default. [Getting started](docs/getting-started.md) has the full setup and the examples.
 
 ## Documentation
 
@@ -122,7 +121,7 @@ The [design spec](docs/superpowers/specs/2026-10-28-cablecar-v1-design.md) and t
 
 ## Status
 
-v1 is complete: MATSim 2026.0, Java 25, 186 tests. Capacity learning in SwissRailRaptor stays off until MATSim
+v1 is complete: MATSim 2026.0, Java 25, 187 tests. Capacity learning in SwissRailRaptor stays off until MATSim
 contains the fix for [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236); see
 [known limitations](docs/limitations.md).
 

@@ -56,7 +56,8 @@ works without it.
 
 `RunCablecarSiouxFalls` loads `scenarios/siouxfalls/config.xml`, adds the SBB and cable car groups
 (`SBBPt.deterministicServiceModes = cablecar`, SwissRailRaptor routing), calls `CablecarSupplyBuilder.addCablecars`
-and installs `SBBTransitModule`, the SBB QSim components and `CablecarModule`. No capacity learning
+and calls `Cablecar.install(controler)`, which installs `SBBTransitModule`, the SBB QSim components and
+`CablecarModule`. No capacity learning
 (`swissRailRaptor.useCapacityConstraints` stays off). Events and plans every 50 iterations, analysis files every 10
 iterations and in the first and last iteration. MATSim 2026.0, JDK 25, full 100 % population (84,110 persons).
 
