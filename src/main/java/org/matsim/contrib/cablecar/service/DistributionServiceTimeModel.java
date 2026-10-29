@@ -85,6 +85,11 @@ public final class DistributionServiceTimeModel implements PassengerServiceTimeM
 		return hi;
 	}
 
+	/** The probability between the bounds of the support, {@code F(hi) - F(lo)}; a truncation with none is empty. */
+	public double massWithinSupport() {
+		return cdfHi - cdfLo;
+	}
+
 	private static double empiricalCdf(List<CdfPoint> pts, double x) {
 		if (x <= pts.get(0).value()) {
 			return pts.get(0).cumulativeProbability();

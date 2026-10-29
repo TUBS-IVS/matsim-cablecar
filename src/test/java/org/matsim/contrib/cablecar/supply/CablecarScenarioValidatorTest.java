@@ -49,10 +49,12 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Truncation;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.groups.QSimConfigGroup;
 import org.matsim.testcases.MatsimTestUtils;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
@@ -283,6 +285,48 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
+	void startTimeAfterTheFirstCabinArrivalIsAProblem() throws Exception {
+		init();
+		// the routes depart at 06:00:00 and their boardingClose at the first stop is 24 s, so the first arrival is 21576 s
+		config.qsim().setStartTime(21576);
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+
+		config.qsim().setStartTime(21577);
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.START_TIME);
+			assertThat(p.location()).isEqualTo("config qsim");
+		});
+	}
+
+	@Test
+	void undefinedStartTimeIsAccepted() throws Exception {
+		init();
+		// the pt-tutorial config defines a start time and setStartTime cannot undefine it, so a fresh qsim group is used
+		config.getModules().put(QSimConfigGroup.GROUP_NAME, new QSimConfigGroup());
+		assertThat(config.qsim().getStartTime().isUndefined()).isTrue();
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+	}
+
+	@Test
+	void truncationOutsideTheSupportIsAProblem() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 1, 1.5, 2, Optional.of(new Truncation(3, 4)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.TRUNCATION);
+			assertThat(p.location()).isEqualTo("profile board");
+		});
+	}
+
+	@Test
+	void truncationInsideTheSupportIsAccepted() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 1, 1.5, 2, Optional.of(new Truncation(1.2, 1.8)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+	}
+
+	@Test
 	void missingReferenceFails() throws Exception {
 		init();
 		spec = mapStop(spec, "AC", "B", CablecarScenarioValidatorTest::withoutBoardingProfile);
@@ -392,7 +436,11 @@ class CablecarScenarioValidatorTest {
 	void firstDepartureBeforeBoardingCloseFails() throws Exception {
 		init();
 		spec = mapRoute(spec, "AC", r -> new Route(r.id(), 5, 3605, r.headwaySeconds(), r.stops()));
-		assertOnly(Code.WINDOW_ORDER, "route AC, stop A");
+		// the cabin would arrive at -19 s, so the config's start time of 0 s is too late as well (START_TIME)
+		List<ValidationProblem> problems = problemsOfAddCablecars();
+		assertThat(problems).extracting(ValidationProblem::code).containsExactlyInAnyOrder(Code.WINDOW_ORDER, Code.START_TIME);
+		assertThat(problems).extracting(ValidationProblem::code, ValidationProblem::location)
+				.contains(tuple(Code.WINDOW_ORDER, "route AC, stop A"));
 	}
 
 	@Test

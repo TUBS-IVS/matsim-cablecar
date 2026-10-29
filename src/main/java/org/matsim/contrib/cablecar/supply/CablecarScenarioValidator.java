@@ -27,8 +27,10 @@ import java.util.OptionalDouble;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.qsim.CablecarStopService;
+import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
@@ -38,6 +40,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRu
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
+import org.matsim.core.utils.misc.OptionalTime;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
@@ -57,7 +60,38 @@ public final class CablecarScenarioValidator {
 		List<ValidationProblem> problems = new ArrayList<>(validateConfig(config));
 		problems.addAll(validateSpecification(spec));
 		checkGeoTransform(config, spec, problems);
+		checkStartTime(config, spec, problems);
 		return problems;
+	}
+
+	/**
+	 * A defined qsim.startTime must not be after the earliest cabin arrival at the first stop of a route. The arrival is
+	 * the departure that {@link CablecarSupplyBuilder} schedules: the first departure minus the close of the first stop.
+	 */
+	private static void checkStartTime(Config config, CablecarSpecification spec, List<ValidationProblem> problems) {
+		OptionalTime startTime = config.qsim().getStartTime();
+		if (startTime.isUndefined()) {
+			return;
+		}
+		double earliest = Double.POSITIVE_INFINITY;
+		String earliestWhere = null;
+		for (Line line : spec.lines()) {
+			for (Route route : line.routes()) {
+				if (route.stops().isEmpty() || route.firstDeparture() > route.lastDeparture()) {
+					continue; // no cabin departs; validateSpecification reports the schedule
+				}
+				RouteStop first = route.stops().get(0);
+				double arrival = route.firstDeparture() - CablecarSupplyBuilder.departureClose(first);
+				if (arrival < earliest) {
+					earliest = arrival;
+					earliestWhere = "route " + route.id() + ", stop " + first.stationId();
+				}
+			}
+		}
+		if (earliestWhere != null && startTime.seconds() > earliest) {
+			problems.add(new ValidationProblem(Code.START_TIME, "config qsim", "qsim.startTime " + startTime.seconds()
+					+ " is after the earliest cabin arrival at its first stop, " + earliest + " s (" + earliestWhere + ")"));
+		}
 	}
 
 	/** The outputs need a way to WGS84: a geoAnchor, or a CRS that the TransformationFactory knows. */
@@ -210,6 +244,14 @@ public final class CablecarScenarioValidator {
 		} else if (!(profile.supportMin() > 0)) {
 			problems.add(new ValidationProblem(Code.NON_POSITIVE_DURATION, where,
 					"service times must be positive, but the smallest possible value is " + profile.supportMin()));
+		}
+		// a constant has no distribution to truncate; the others need probability between the bounds (design section 5.2)
+		if (!(profile instanceof Constant)) {
+			double mass = DistributionServiceTimeModel.of(profile).massWithinSupport();
+			if (!(mass > 0)) {
+				problems.add(new ValidationProblem(Code.TRUNCATION, where, "the truncation [" + profile.supportMin() + ", "
+						+ profile.supportMax() + "] has no probability under the distribution: F(max) - F(min) = " + mass));
+			}
 		}
 	}
 

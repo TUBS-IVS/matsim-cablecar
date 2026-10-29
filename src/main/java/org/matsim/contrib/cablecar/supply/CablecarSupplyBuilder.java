@@ -223,7 +223,7 @@ public final class CablecarSupplyBuilder {
 	}
 
 	/** The time after the arrival at which the cabin may depart: the boarding close, or the alighting close without boarding. */
-	private static double departureClose(RouteStop stop) {
+	static double departureClose(RouteStop stop) {
 		return stop.boardingClose().isPresent() ? stop.boardingClose().getAsDouble() : stop.alightingClose();
 	}
 
