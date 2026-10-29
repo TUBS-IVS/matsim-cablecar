@@ -51,6 +51,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRu
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.testcases.MatsimTestUtils;
 
@@ -455,6 +456,18 @@ class CablecarScenarioValidatorTest {
 				.setTransferCalculation(RaptorStaticConfig.RaptorTransferCalculation.Adaptive);
 		assertOnly(Code.TRANSFER_CALCULATION, "config swissRailRaptor");
 		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("Initial");
+	}
+
+	@Test
+	void adaptiveTransferCalculationInAnUntypedGroupIsAProblem() throws Exception {
+		init();
+		// as read from a config file when SwissRailRaptorConfigGroup is not registered
+		ConfigGroup untyped = new ConfigGroup(SwissRailRaptorConfigGroup.GROUP);
+		untyped.addParam("transferCalculation", "Adaptive");
+		config.addModule(untyped);
+		assertThat(config.getModules().get(SwissRailRaptorConfigGroup.GROUP)).isNotInstanceOf(SwissRailRaptorConfigGroup.class);
+		assertOnly(Code.TRANSFER_CALCULATION, "config swissRailRaptor");
+		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("Adaptive");
 	}
 
 	@Test

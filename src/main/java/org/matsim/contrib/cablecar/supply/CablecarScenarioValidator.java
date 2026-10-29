@@ -133,11 +133,14 @@ public final class CablecarScenarioValidator {
 							+ config.transit().isUseTransit() + " and " + config.transit().isUsingTransitInMobsim()));
 		}
 		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
-		if (raptor instanceof SwissRailRaptorConfigGroup raptorGroup
-				&& raptorGroup.getTransferCalculation() != RaptorStaticConfig.RaptorTransferCalculation.Initial) {
+		// a config file loaded without the registered class leaves a plain ConfigGroup, so read the parameter by name
+		String transfers = raptor instanceof SwissRailRaptorConfigGroup raptorGroup
+				? String.valueOf(raptorGroup.getTransferCalculation())
+				: raptor == null ? null : raptor.getParams().get("transferCalculation");
+		if (transfers != null && !transfers.equals(RaptorStaticConfig.RaptorTransferCalculation.Initial.name())) {
 			problems.add(new ValidationProblem(Code.TRANSFER_CALCULATION, "config swissRailRaptor",
 					"swissRailRaptor.transferCalculation must be Initial, because only then Raptor honours the boarding and "
-							+ "alighting flags of the route stops, but is " + raptorGroup.getTransferCalculation()));
+							+ "alighting flags of the route stops, but is " + transfers));
 		}
 		return problems;
 	}

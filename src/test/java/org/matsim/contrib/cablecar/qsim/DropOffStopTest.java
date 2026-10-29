@@ -25,34 +25,34 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Coord;
-import org.matsim.api.core.v01.population.Leg;
-import org.matsim.pt.routes.TransitPassengerRoute;
-import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
-import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
-import org.matsim.core.population.routes.NetworkRoute;
-import org.matsim.core.population.routes.RouteUtils;
-import org.matsim.pt.transitSchedule.api.TransitLine;
-import org.matsim.pt.transitSchedule.api.TransitSchedule;
-import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
-import org.matsim.vehicles.VehicleType;
-import org.matsim.vehicles.VehicleUtils;
+import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.ActivityStartEvent;
+import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.population.Leg;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
+import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
 import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
 import org.matsim.core.config.Config;
+import org.matsim.core.population.routes.NetworkRoute;
+import org.matsim.core.population.routes.RouteUtils;
 import org.matsim.core.utils.misc.Time;
+import org.matsim.pt.routes.TransitPassengerRoute;
 import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
+import org.matsim.pt.transitSchedule.api.TransitSchedule;
+import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.testcases.MatsimTestUtils;
 import org.matsim.vehicles.Vehicle;
+import org.matsim.vehicles.VehicleType;
+import org.matsim.vehicles.VehicleUtils;
 
 /** A drop-off only intermediate stop whose alighting close is longer than the next section (final review I1). */
 class DropOffStopTest {
@@ -112,6 +112,12 @@ class DropOffStopTest {
 				&& a.getTime() <= e.getTime() && e.getTime() - a.getTime() < 60))
 			.filteredOn(e -> e.getPersonId().toString().startsWith("access_") || e.getPersonId().toString().startsWith("transfer_"))
 			.isEmpty();
+	}
+
+	private static List<String> lineIdsOfPlan(Scenario scenario, String person) {
+		return scenario.getPopulation().getPersons().get(Id.createPersonId(person)).getSelectedPlan().getPlanElements().stream()
+			.filter(Leg.class::isInstance).map(e -> ((Leg) e).getRoute()).filter(TransitPassengerRoute.class::isInstance)
+			.map(r -> ((TransitPassengerRoute) r).getLineId().toString()).toList();
 	}
 
 	/** A bus line from (3500, 1000) to a stop 20 m from the drop-off station, a departure every minute. */
