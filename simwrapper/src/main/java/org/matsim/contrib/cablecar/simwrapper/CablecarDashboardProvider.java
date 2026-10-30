@@ -19,6 +19,7 @@
 
 package org.matsim.contrib.cablecar.simwrapper;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
@@ -37,7 +38,13 @@ public final class CablecarDashboardProvider implements DashboardProvider {
 
 	@Override
 	public List<Dashboard> getDashboards(Config config, SimWrapper simWrapper) {
-		return hasCablecar(config) ? List.of(new CablecarDashboard()) : List.of();
+		return hasCablecar(config) ? List.of(new CablecarDashboard(files(config))) : List.of();
+	}
+
+	/** The files of the run, which ends in the output directory, where the dashboard file is written too. */
+	private static RunFiles files(Config config) {
+		Path output = Path.of(config.controller().getOutputDirectory());
+		return new RunFiles(output, output, output);
 	}
 
 	/** Whether the config has the cable car group with a specification file; it does not add the group if absent. */

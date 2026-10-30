@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-This page describes the SimWrapper dashboard of matsim-cablecar and the cabin animation file it uses. The dashboard is a separate Maven module, `simwrapper/`. Its seven tabs exist and are still empty; they are filled one by one.
+This page describes the SimWrapper dashboard of matsim-cablecar and the cabin animation file it uses. The dashboard is a separate Maven module, `simwrapper/`. It has seven tabs; the tour below says what each one shows and from which file.
 
 ## The module
 
@@ -21,9 +21,11 @@ The module needs the contrib's test classes in its own tests (the grid example);
 
 | Class | Job |
 |---|---|
-| `CablecarDashboard` | The dashboard. `configure(Header, Layout, SimWrapperConfigGroup)` creates the tabs Overview, Live, Stations, Riders, Operation & costs, Convergence and Setup. |
+| `CablecarDashboard` | The dashboard. `configure(Header, Layout, SimWrapperConfigGroup)` creates the seven tabs and their views, and first writes the extra files of `DashboardData`. |
 | `CablecarDashboardProvider` | A `DashboardProvider`, registered in `META-INF/services/org.matsim.simwrapper.DashboardProvider`. A run with `SimWrapperModule` gets the dashboard if its config has the `cablecar` group with a `cablecarFile`. |
 | `CablecarDashboardCli` | Writes the dashboard of a finished run. |
+| `RunFiles` | Finds the files of a run: the run directory, the directory with the cable car analysis files, and the directory of the dashboard file, relative to which every file is named. |
+| `DashboardData` | Writes the small extra files the views need, next to the analysis files. |
 
 ### Writing the dashboard of a finished run
 
@@ -35,7 +37,26 @@ The command writes `dashboard-cablecar.yaml` into `--out`, by default into the r
 
 If the run has no cable car analysis files, because it is a run of v1 or `cablecar.analysis` was off, the command first runs `CablecarReanalysis` over every iteration that has an events file `ITERS/it.N/N.events.xml[.gz|.zst]`. The files go to `<run dir>/cablecar-reanalysis`, and the dashboard reads them from there. A run counts as having analysis files only if it has the over-iteration `cablecar_stats.csv` and, in one iteration, both the station file and the animation file `cablecar_vehicles.json.gz`; a run from before the animation file existed is re-analysed too. A run that has neither analysis files nor events files is an error.
 
-The tabs are empty for now. Task 35 fills them, tab by tab; the module's test then checks for each tab that has rows that its views name at least one data file, and that every named file exists.
+## The tabs
+
+The dashboard shows the last iteration that has analysis files for the per-iteration views, and every iteration for the history. A view whose files the run does not have is replaced by a text block that says "not available for this run"; a run from before the costs existed still shows the other views. The costs of a re-analysed v1 run use the shipped default parameters (see [Costs](costs.md)).
+
+| Tab | What it shows | Files |
+|---|---|---|
+| Overview | Key figures of the last iteration as tiles (rides a day, transfer share, mean and 95th-percentile wait, LOS A share, peak section load, cost per ride, kWh per passenger-km). A map with the stations sized by boardings and the sections colored by peak load. Rides over the iterations. | `cablecar_kpi_tiles.csv`, `cablecar_map.geojson` with `cablecar_map_stations.csv` and `cablecar_map_sections.csv`, `cablecar_history.csv` |
+| Live | The cabins over the day, colored by occupancy. The people waiting at the stations as points that grow. The whole pt network with the cable car in cyan. | `N.cablecar_vehicles.json.gz`, `cablecar_waiting_points.csv`, `output_network.xml.zst` and `output_transitSchedule.xml.zst` |
+| Stations | Queue per minute, inside and outside the waiting areas. Waits per 15 minutes against the LOS bands. LOS A to F per station for the day and the peak hour. Waiting area grade. Arrivals (lambda) against the service rates (mu). | `cablecar_queue_total.csv`, `cablecar_waits_total.csv`, `cablecar_station_summary.csv` |
+| Riders | Access mode, boarding station, alighting station and egress mode as a Sankey. Station-to-station flows on the map. Mode before the cable car over the iterations. The transfer table. | `cablecar_sankey.csv`, `cablecar_od_stations.csv` with `cablecar_map.geojson`, `cablecar_mode_before.csv`, `N.cablecar_transfers.csv` |
+| Operation & costs | Section load per hour as a heatmap in percent of the capacity. Load factor and operation per line. Costs per day by component, cable car beside bus, and per passenger and passenger-km. Power per hour, drawn and recuperated. | `cablecar_section_heatmap.csv`, `cablecar_line_kpis.csv`, `N.cablecar_costs.csv`, `cablecar_energy_hourly.csv` |
+| Convergence | Rides, waits, LOS shares and the mode before over the iterations. | `cablecar_history.csv`, `cablecar_mode_before.csv` |
+| Setup | The expanded specification (technology, windows, profiles, access times), the cable car group and sample size of the config, and the cost assumptions, one row per value. | `cablecar_setup.csv`, made from `output_cablecar.xml` (`cablecar.xml` for a v1 run), `output_config.xml` and `output_cablecar-costs.xml` |
+
+Colors: the cable car is cyan (#00E5FF), magenta (#FF2BD6) and violet (#9B7BFF), the colors of the figures in these docs. The LOS bars and the LOS limits in the wait chart use the colors of the KPI charts (`ChartStyle.losHex`). SimWrapper's line, bar and area charts take no colors, so they use their own palette.
+
+### The extra files
+
+`DashboardData` writes these files into the directory with the analysis files, from the analysis files only: the run itself for a live run, `cablecar-reanalysis` for a re-analysed one. They have `;` between the cells, except `cablecar_waiting_points.csv`, which is the comma-separated X/Y/time format of SimWrapper (WGS 84, `time,x,y,value`, time in seconds). Lines are summed, or weighted by their rides where that is the right mean, in the history and the tiles. A file whose source is missing is not written.
+
 
 ## The animation file
 

@@ -90,7 +90,7 @@ public final class CablecarDashboardCli {
 			Path scratch = Files.createTempDirectory("cablecar-dashboard");
 			try {
 				SimWrapper simWrapper = SimWrapper.create();
-				simWrapper.addDashboard(new CablecarDashboard());
+				simWrapper.addDashboard(new CablecarDashboard(new RunFiles(run, data, out)));
 				simWrapper.generate(scratch);
 				Path yaml = out.resolve(DASHBOARD_FILE);
 				Files.move(generated(scratch), yaml, StandardCopyOption.REPLACE_EXISTING);

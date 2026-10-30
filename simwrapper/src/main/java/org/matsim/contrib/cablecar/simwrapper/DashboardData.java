@@ -1,0 +1,700 @@
+/* *********************************************************************** *
+ * project: org.matsim.*                                                   *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.simwrapper;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import org.matsim.core.utils.io.IOUtils;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * Writes the small extra files the dashboard views need next to the cable car analysis files: shapes that the files of
+ * the contrib do not have (a Sankey link list, a point per station and minute, one row per iteration summed over the
+ * lines, wide tables for heatmaps and stacked bars). They are made from the analysis files only, and a file whose source
+ * is missing is not written; the dashboard then shows a text block in its place (see {@link CablecarDashboard}).
+ *
+ * <p>
+ * The files are written with {@code ;} between the cells, except {@link #WAITING_POINTS}, which the X/Y/time view reads
+ * with commas.
+ */
+public final class DashboardData {
+
+	public static final String KPI_TILES = "cablecar_kpi_tiles.csv";
+	public static final String HISTORY = "cablecar_history.csv";
+	public static final String MODE_BEFORE = "cablecar_mode_before.csv";
+	public static final String MAP_GEOJSON = "cablecar_map.geojson";
+	public static final String MAP_STATIONS = "cablecar_map_stations.csv";
+	public static final String MAP_SECTIONS = "cablecar_map_sections.csv";
+	public static final String SANKEY = "cablecar_sankey.csv";
+	public static final String OD_STATIONS = "cablecar_od_stations.csv";
+	public static final String WAITING_POINTS = "cablecar_waiting_points.csv";
+	public static final String QUEUE_TOTAL = "cablecar_queue_total.csv";
+	public static final String WAITS_TOTAL = "cablecar_waits_total.csv";
+	public static final String STATION_SUMMARY = "cablecar_station_summary.csv";
+	public static final String SECTION_HEATMAP = "cablecar_section_heatmap.csv";
+	public static final String LINE_KPIS = "cablecar_line_kpis.csv";
+	public static final String ENERGY_HOURLY = "cablecar_energy_hourly.csv";
+	public static final String SETUP = "cablecar_setup.csv";
+
+	/** The grades of the levels of service, A to F. */
+	static final String[] LOS = { "A", "B", "C", "D", "E", "F" };
+
+	/** The waits in minutes at which the grades B to F begin (see {@code FlesserLevelOfService.waitingTime}). */
+	static final int[] LOS_FROM_MINUTES = { 5, 10, 15, 20, 30 };
+
+	private final RunFiles files;
+	private final Path out;
+
+	private DashboardData(RunFiles files) {
+		this.files = files;
+		this.out = files.data();
+	}
+
+	/** Writes every extra file whose sources exist. */
+	public static void write(RunFiles files) {
+		DashboardData data = new DashboardData(files);
+		try {
+			Files.createDirectories(files.data());
+			data.statsFiles();
+			data.modeBefore();
+			data.map();
+			data.riders();
+			data.waitingPoints();
+			data.queueTotal();
+			data.waitsTotal();
+			data.stationSummary();
+			data.sectionHeatmap();
+			data.energyHourly();
+			data.setup();
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot write the dashboard files to " + files.data(), e);
+		}
+	}
+
+	// ---- the over-iteration KPI files: tiles, history, line table
+
+	private void statsFiles() throws IOException {
+		Optional<Path> source = files.overFile("cablecar_stats.csv");
+		if (source.isEmpty()) {
+			return;
+		}
+		List<Map<String, String>> rows = read(source.get());
+		if (rows.isEmpty()) {
+			return;
+		}
+		TreeMap<Integer, List<Map<String, String>>> byIteration = new TreeMap<>();
+		for (Map<String, String> row : rows) {
+			byIteration.computeIfAbsent(Integer.parseInt(row.get("iteration")), k -> new ArrayList<>()).add(row);
+		}
+
+		List<List<String>> history = new ArrayList<>();
+		for (Map.Entry<Integer, List<Map<String, String>>> e : byIteration.entrySet()) {
+			Aggregate a = new Aggregate(e.getValue());
+			List<String> cells = new ArrayList<>(List.of(Integer.toString(e.getKey()), num(a.rides), num(a.passengerKm),
+				pct(a.weighted("transferShare")), num(a.weighted("waitMean")), num(a.max("waitP95"))));
+			for (String grade : LOS) {
+				cells.add(pct(a.weighted("los" + grade)));
+			}
+			cells.add(num(a.sum("costPerDay")));
+			cells.add(num(a.sum("kWh")));
+			history.add(cells);
+		}
+		write(HISTORY, List.of("iteration", "rides", "passengerKm", "transferShare", "waitMean", "waitP95", "losA", "losB",
+			"losC", "losD", "losE", "losF", "costPerDay", "kWh"), history);
+
+		List<Map<String, String>> last = byIteration.lastEntry().getValue();
+		Aggregate a = new Aggregate(last);
+		List<List<String>> tiles = new ArrayList<>();
+		tiles.add(List.of("Rides a day", num(a.rides)));
+		tiles.add(List.of("Transfer share (%)", pct1(a.weighted("transferShare"))));
+		tiles.add(List.of("Mean wait (s)", one(a.weighted("waitMean"))));
+		tiles.add(List.of("95th-percentile wait (s)", one(a.max("waitP95"))));
+		tiles.add(List.of("LOS A share (%)", pct1(a.weighted("losA"))));
+		tiles.add(List.of("Peak section load (%)", pct1(a.max("peakSectionLoad"))));
+		double cost = a.sum("costPerDay");
+		tiles.add(List.of("Cost per ride (" + currency() + ")",
+			a.rides > 0 && !Double.isNaN(cost) ? two(cost / a.rides) : "n/a"));
+		double kWh = a.sum("kWh");
+		double km = a.sum("passengerKm");
+		tiles.add(List.of("kWh per passenger-km",
+			km > 0 && !Double.isNaN(kWh) ? String.format(Locale.ROOT, "%.3f", kWh / km) : "n/a"));
+		write(KPI_TILES, List.of("title", "value"), tiles);
+
+		List<List<String>> lines = new ArrayList<>();
+		for (Map<String, String> row : last) {
+			lines.add(List.of(row.get("line"), row.get("rides"), pct1(d(row.get("loadFactor"))), row.get("cabinRuns"),
+				one(d(row.get("cabinKm"))), two(d(row.get("cabinHours"))), pct1(d(row.get("peakSectionLoad"))),
+				row.get("peakHour"), row.get("maxQueue")));
+		}
+		write(LINE_KPIS, List.of("line", "rides", "loadFactor (%)", "cabinRuns", "cabinKm", "cabinHours",
+			"peakSectionLoad (%)", "peakHour", "maxQueue"), lines);
+	}
+
+	/** The KPIs of the lines of one iteration, summed or averaged over the lines. */
+	private static final class Aggregate {
+		private final List<Map<String, String>> rows;
+		final double rides;
+		final double passengerKm;
+
+		Aggregate(List<Map<String, String>> rows) {
+			this.rows = rows;
+			this.rides = nz(sum("rides"));
+			this.passengerKm = sum("passengerKm");
+		}
+
+		/** The sum over the lines, NaN if no line has a value. */
+		double sum(String column) {
+			double s = 0;
+			boolean any = false;
+			for (Map<String, String> row : rows) {
+				double v = d(row.get(column));
+				if (!Double.isNaN(v)) {
+					s += v;
+					any = true;
+				}
+			}
+			return any ? s : Double.NaN;
+		}
+
+		double max(String column) {
+			double m = Double.NaN;
+			for (Map<String, String> row : rows) {
+				double v = d(row.get(column));
+				if (!Double.isNaN(v) && (Double.isNaN(m) || v > m)) {
+					m = v;
+				}
+			}
+			return m;
+		}
+
+		/** The mean over the lines, weighted by their rides. */
+		double weighted(String column) {
+			double s = 0;
+			double w = 0;
+			for (Map<String, String> row : rows) {
+				double v = d(row.get(column));
+				double rides = d(row.get("rides"));
+				if (!Double.isNaN(v) && rides > 0) {
+					s += v * rides;
+					w += rides;
+				}
+			}
+			return w > 0 ? s / w : Double.NaN;
+		}
+	}
+
+	private String currency() {
+		Optional<Path> costs = files.runFile("output_cablecar-costs.xml");
+		if (costs.isPresent()) {
+			String currency = parseXml(costs.get()).getDocumentElement().getAttribute("currency");
+			if (!currency.isEmpty()) {
+				return currency;
+			}
+		}
+		return "USD";
+	}
+
+	/** Mode before the cable car trip, per iteration, summed over the lines. */
+	private void modeBefore() throws IOException {
+		Optional<Path> source = files.overFile("cablecar_mode_shift.csv");
+		if (source.isEmpty()) {
+			return;
+		}
+		Map<Integer, Map<String, Double>> trips = new TreeMap<>();
+		Set<String> modes = new LinkedHashSet<>();
+		for (Map<String, String> row : read(source.get())) {
+			String mode = row.get("modeBefore");
+			modes.add(mode);
+			trips.computeIfAbsent(Integer.parseInt(row.get("iteration")), k -> new LinkedHashMap<>()).merge(mode,
+				nz(d(row.get("cablecarTrips"))), Double::sum);
+		}
+		List<String> header = new ArrayList<>(List.of("iteration"));
+		header.addAll(modes);
+		List<List<String>> rows = new ArrayList<>();
+		trips.forEach((iteration, byMode) -> {
+			List<String> cells = new ArrayList<>(List.of(Integer.toString(iteration)));
+			modes.forEach(m -> cells.add(num(byMode.getOrDefault(m, 0.0))));
+			rows.add(cells);
+		});
+		write(MODE_BEFORE, header, rows);
+	}
+
+	// ---- the map
+
+	private Optional<Path> geometry() {
+		return files.runFile("cablecar_geometry.geojson").or(() -> files.overFile("cablecar_geometry.geojson"));
+	}
+
+	/** The geometry with a unique {@code key} per feature, and the stations' boardings and the sections' peak load by that key. */
+	private void map() throws IOException {
+		Optional<Path> geometry = geometry();
+		Optional<Path> stations = files.iterationFile("cablecar_stations.csv");
+		Optional<Path> loads = files.iterationFile("cablecar_section_loads.csv");
+		if (geometry.isEmpty()) {
+			return;
+		}
+		ObjectMapper mapper = new ObjectMapper();
+		JsonNode root = mapper.readTree(geometry.get().toFile());
+		for (JsonNode feature : root.get("features")) {
+			JsonNode props = feature.get("properties");
+			String key = props.has("section") ? "section:" + props.get("section").asText()
+				: "station:" + props.get("id").asText();
+			((ObjectNode) props).put("key", key);
+		}
+		mapper.writeValue(out.resolve(MAP_GEOJSON).toFile(), root);
+
+		if (stations.isPresent()) {
+			Map<String, double[]> totals = new LinkedHashMap<>();
+			for (Map<String, String> row : read(stations.get())) {
+				double[] t = totals.computeIfAbsent(row.get("station"), k -> new double[2]);
+				t[0] += nz(d(row.get("boardings")));
+				t[1] += nz(d(row.get("alightings")));
+			}
+			List<List<String>> rows = new ArrayList<>();
+			totals.forEach((station, t) -> rows.add(List.of("station:" + station, station, num(t[0]), num(t[1]))));
+			write(MAP_STATIONS, List.of("key", "station", "boardings", "alightings"), rows);
+		}
+		if (loads.isPresent()) {
+			Map<String, Double> peak = new LinkedHashMap<>();
+			for (Map<String, String> row : read(loads.get())) {
+				peak.merge(row.get("section"), 100 * nz(d(row.get("loadRatio"))), Math::max);
+			}
+			List<List<String>> rows = new ArrayList<>();
+			peak.forEach((section, load) -> rows.add(List.of("section:" + section, section, one(load))));
+			write(MAP_SECTIONS, List.of("key", "section", "peakLoad"), rows);
+		}
+	}
+
+	// ---- the riders
+
+	/**
+	 * The Sankey: access category, boarding station, alighting station, egress category. The stages are told apart by
+	 * their labels ({@code Access: walk}, {@code Board S}, {@code Alight N}, {@code Egress: walk}), so that a station
+	 * is a different node on each side. The station-to-station flows are also written as an origin-destination file.
+	 */
+	private void riders() throws IOException {
+		Optional<Path> transfers = files.iterationFile("cablecar_transfers.csv");
+		Optional<Path> od = files.iterationFile("cablecar_od.csv");
+		if (od.isEmpty()) {
+			return;
+		}
+		Map<List<String>, Double> pairs = new TreeMap<>((x, y) -> String.join("\u0000", x).compareTo(String.join("\u0000", y)));
+		for (Map<String, String> row : read(od.get())) {
+			pairs.merge(List.of(row.get("fromStation"), row.get("toStation")), nz(d(row.get("rides"))), Double::sum);
+		}
+		List<List<String>> odRows = new ArrayList<>();
+		List<List<String>> sankey = new ArrayList<>();
+		Map<List<String>, Double> access = new TreeMap<>((x, y) -> String.join("\u0000", x).compareTo(String.join("\u0000", y)));
+		Map<List<String>, Double> egress = new TreeMap<>((x, y) -> String.join("\u0000", x).compareTo(String.join("\u0000", y)));
+		if (transfers.isPresent()) {
+			for (Map<String, String> row : read(transfers.get())) {
+				double rides = nz(d(row.get("rides")));
+				if ("access".equals(row.get("side"))) {
+					access.merge(List.of("Access: " + row.get("category"), "Board " + row.get("station")), rides, Double::sum);
+				} else {
+					egress.merge(List.of("Alight " + row.get("station"), "Egress: " + row.get("category")), rides, Double::sum);
+				}
+			}
+		}
+		access.forEach((k, v) -> sankey.add(List.of(k.get(0), k.get(1), num(v))));
+		pairs.forEach((k, v) -> {
+			odRows.add(List.of(k.get(0), k.get(1), num(v)));
+			sankey.add(List.of("Board " + k.get(0), "Alight " + k.get(1), num(v)));
+		});
+		egress.forEach((k, v) -> sankey.add(List.of(k.get(0), k.get(1), num(v))));
+		write(OD_STATIONS, List.of("from", "to", "rides"), odRows);
+		write(SANKEY, List.of("from", "to", "rides"), sankey);
+	}
+
+	/** One point per station and minute with the people waiting, as an X/Y/time file (WGS 84, like the geometry). */
+	private void waitingPoints() throws IOException {
+		Optional<Path> queue = files.iterationFile("cablecar_queue_per_minute.csv");
+		Optional<Path> geometry = geometry();
+		if (queue.isEmpty() || geometry.isEmpty()) {
+			return;
+		}
+		Map<String, double[]> position = new LinkedHashMap<>();
+		for (JsonNode feature : new ObjectMapper().readTree(geometry.get().toFile()).get("features")) {
+			if (feature.get("geometry").get("type").asText().equals("Point") && feature.get("properties").has("id")) {
+				JsonNode c = feature.get("geometry").get("coordinates");
+				position.put(feature.get("properties").get("id").asText(),
+					new double[] { c.get(0).asDouble(), c.get(1).asDouble() });
+			}
+		}
+		// by minute, then station
+		Map<Integer, Map<String, Double>> waiting = new TreeMap<>();
+		for (Map<String, String> row : read(queue.get())) {
+			double w = nz(d(row.get("waitingInside"))) + nz(d(row.get("waitingOutside")));
+			String station = row.get("station");
+			if (w > 0 && position.containsKey(station)) {
+				waiting.computeIfAbsent(Integer.parseInt(row.get("minute")), k -> new TreeMap<>()).merge(station, w, Double::sum);
+			}
+		}
+		try (Writer writer = IOUtils.getBufferedWriter(out.resolve(WAITING_POINTS).toString())) {
+			writer.write("# EPSG:4326\ntime,x,y,value\n");
+			for (Map.Entry<Integer, Map<String, Double>> minute : waiting.entrySet()) {
+				for (Map.Entry<String, Double> station : minute.getValue().entrySet()) {
+					double[] p = position.get(station.getKey());
+					writer.write(String.format(Locale.ROOT, "%d,%.6f,%.6f,%s\n", minute.getKey() * 60L, p[0], p[1],
+						num(round(station.getValue(), 2))));
+				}
+			}
+		}
+	}
+
+	// ---- the stations
+
+	/** People waiting inside and outside, summed over the stations, per minute. */
+	private void queueTotal() throws IOException {
+		Optional<Path> queue = files.iterationFile("cablecar_queue_per_minute.csv");
+		if (queue.isEmpty()) {
+			return;
+		}
+		Map<Integer, double[]> byMinute = new TreeMap<>();
+		for (Map<String, String> row : read(queue.get())) {
+			double[] v = byMinute.computeIfAbsent(Integer.parseInt(row.get("minute")), k -> new double[2]);
+			v[0] += nz(d(row.get("waitingInside")));
+			v[1] += nz(d(row.get("waitingOutside")));
+		}
+		List<List<String>> rows = new ArrayList<>();
+		byMinute.forEach((minute, v) -> rows.add(List.of(String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60),
+			num(round(v[0], 2)), num(round(v[1], 2)))));
+		write(QUEUE_TOTAL, List.of("time", "waiting inside", "waiting outside"), rows);
+	}
+
+	/** Mean wait (weighted by the people who boarded) and the highest 95th percentile of the stations, per 15 minutes, in minutes. */
+	private void waitsTotal() throws IOException {
+		Optional<Path> waits = files.iterationFile("cablecar_waits.csv");
+		if (waits.isEmpty()) {
+			return;
+		}
+		Map<String, double[]> byTime = new TreeMap<>();
+		for (Map<String, String> row : read(waits.get())) {
+			double boarded = nz(d(row.get("boarded")));
+			double mean = d(row.get("waitMean"));
+			if (boarded <= 0 || Double.isNaN(mean)) {
+				continue;
+			}
+			String t = row.get("time");
+			double hourOfDay = Integer.parseInt(t.substring(0, 2)) + Integer.parseInt(t.substring(3, 5)) / 60.0;
+			double[] v = byTime.computeIfAbsent(String.format(Locale.ROOT, "%06.2f", hourOfDay), k -> new double[3]);
+			v[0] += mean * boarded;
+			v[1] += boarded;
+			v[2] = Math.max(v[2], nz(d(row.get("waitP95"))));
+		}
+		List<List<String>> rows = new ArrayList<>();
+		List<String> header = new ArrayList<>(List.of("hour of day", "mean wait (min)", "highest 95th percentile (min)"));
+		for (int g = 0; g < LOS_FROM_MINUTES.length; g++) {
+			header.add(losLimitColumn(g));
+		}
+		byTime.forEach((time, v) -> {
+			List<String> cells = new ArrayList<>(List.of(Double.toString(Double.parseDouble(time)), two(v[0] / v[1] / 60), two(v[2] / 60)));
+			for (int minutes : LOS_FROM_MINUTES) {
+				cells.add(Integer.toString(minutes));
+			}
+			rows.add(cells);
+		});
+		write(WAITS_TOTAL, header, rows);
+	}
+
+	/** The column of {@link #WAITS_TOTAL} that holds the start of grade {@code LOS[g + 1]}. */
+	static String losLimitColumn(int g) {
+		return "LOS " + LOS[g + 1] + " from " + LOS_FROM_MINUTES[g] + " min";
+	}
+
+	/** One row per station and route: boardings, LOS shares, area grade, and the arrival rate against the service rate. */
+	private void stationSummary() throws IOException {
+		Optional<Path> stations = files.iterationFile("cablecar_stations.csv");
+		if (stations.isEmpty()) {
+			return;
+		}
+		Map<String, Double> lambda = new TreeMap<>();
+		Optional<Path> queue = files.iterationFile("cablecar_queue_per_minute.csv");
+		if (queue.isPresent()) {
+			for (Map<String, String> row : read(queue.get())) {
+				lambda.merge(row.get("station") + ";" + row.get("route"), nz(d(row.get("queueEntries"))), Math::max);
+			}
+		}
+		List<String> header = new ArrayList<>(List.of("station", "boardings", "alightings", "waitMean (s)", "waitP95 (s)"));
+		for (String g : LOS) {
+			header.add("los" + g);
+		}
+		for (String g : LOS) {
+			header.add("peakLos" + g);
+		}
+		header.addAll(List.of("arrivals per minute at peak (lambda)", "boardings per minute at peak (achieved mu)",
+			"nominal mu per minute", "areaLos", "requiredArea (m2)", "areaPerPersonAtPeak (m2)"));
+		List<List<String>> rows = new ArrayList<>();
+		for (Map<String, String> row : read(stations.get())) {
+			List<String> cells = new ArrayList<>(List.of(row.get("station") + " (" + row.get("route") + ")",
+				row.get("boardings"), row.get("alightings"), one(d(row.get("waitMean"))), one(d(row.get("waitP95")))));
+			for (String g : LOS) {
+				cells.add(pct1(nz(d(row.get("los" + g)))));
+			}
+			for (String g : LOS) {
+				cells.add(pct1(nz(d(row.get("peakLos" + g)))));
+			}
+			cells.add(num(lambda.getOrDefault(row.get("station") + ";" + row.get("route"), 0.0)));
+			cells.add(num(nz(d(row.get("achievedPeakMu")))));
+			cells.add(num(nz(d(row.get("nominalMu")))));
+			cells.add(row.getOrDefault("areaLos", ""));
+			cells.add(one(d(row.get("requiredArea"))));
+			cells.add(two(d(row.get("areaPerPersonAtPeak"))));
+			rows.add(cells);
+		}
+		write(STATION_SUMMARY, header, rows);
+	}
+
+	// ---- operation and costs
+
+	/** The load of every section and direction per hour as a share of the capacity: one row per section, one column per hour. */
+	private void sectionHeatmap() throws IOException {
+		Optional<Path> loads = files.iterationFile("cablecar_section_loads.csv");
+		if (loads.isEmpty()) {
+			return;
+		}
+		Map<String, Map<String, Double>> bySection = new TreeMap<>();
+		Set<String> hours = new TreeSet<>();
+		for (Map<String, String> row : read(loads.get())) {
+			String hour = row.get("time").substring(0, 2) + ":00";
+			hours.add(hour);
+			String section = row.get("line") + " " + row.get("route") + " " + row.get("fromStation") + ">" + row.get("toStation");
+			bySection.computeIfAbsent(section, k -> new LinkedHashMap<>()).merge(hour, 100 * nz(d(row.get("loadRatio"))), Math::max);
+		}
+		List<String> header = new ArrayList<>(List.of("section"));
+		header.addAll(hours);
+		List<List<String>> rows = new ArrayList<>();
+		bySection.forEach((section, byHour) -> {
+			List<String> cells = new ArrayList<>(List.of(section));
+			hours.forEach(h -> cells.add(one(byHour.getOrDefault(h, 0.0))));
+			rows.add(cells);
+		});
+		write(SECTION_HEATMAP, header, rows);
+	}
+
+	/** Power drawn and recuperated and the energy, per clock hour, summed over the cable car lines. */
+	private void energyHourly() throws IOException {
+		Optional<Path> energy = files.iterationFile("cablecar_energy.csv");
+		if (energy.isEmpty()) {
+			return;
+		}
+		Map<Integer, double[]> byHour = new TreeMap<>();
+		for (Map<String, String> row : read(energy.get())) {
+			double[] v = byHour.computeIfAbsent(Integer.parseInt(row.get("hour")), k -> new double[3]);
+			v[0] += nz(d(row.get("P_el")));
+			v[1] += nz(d(row.get("regenerated")));
+			v[2] += nz(d(row.get("kWh")));
+		}
+		List<List<String>> rows = new ArrayList<>();
+		byHour.forEach((hour, v) -> rows.add(List.of(String.format(Locale.ROOT, "%02d:00", hour), one(v[0]), one(v[1]), one(v[2]))));
+		write(ENERGY_HOURLY, List.of("hour", "power drawn (kW)", "power recuperated (kW)", "energy (kWh)"), rows);
+	}
+
+	// ---- the setup
+
+	/** The set-up of the run: the expanded cable car specification, the cable car group of the config, the cost parameters. */
+	private void setup() throws IOException {
+		List<List<String>> rows = new ArrayList<>();
+		Optional<Path> spec = files.runFile("output_cablecar.xml").or(() -> files.runFile("cablecar.xml"));
+		spec.ifPresent(p -> flatten("Specification", parseXml(p).getDocumentElement(), rows, true));
+		files.runFile("output_config.xml").ifPresent(p -> {
+			Element config = parseXml(p).getDocumentElement();
+			for (Element module : children(config, "module")) {
+				String name = module.getAttribute("name");
+				if (name.equals("cablecar")) {
+					configParams("Config cablecar", module, rows);
+				} else if (name.equals("qsim") || name.equals("controller")) {
+					for (Element param : children(module, "param")) {
+						String key = param.getAttribute("name");
+						if (List.of("flowCapacityFactor", "storageCapacityFactor", "endTime", "lastIteration", "stuckTime")
+							.contains(key)) {
+							rows.add(List.of("Config " + name + "." + key, param.getAttribute("value")));
+						}
+					}
+				}
+			}
+		});
+		files.runFile("output_cablecar-costs.xml").ifPresent(p -> flatten("Costs", parseXml(p).getDocumentElement(), rows, false));
+		if (!rows.isEmpty()) {
+			write(SETUP, List.of("item", "value"), rows);
+		}
+	}
+
+	private static void configParams(String prefix, Element parent, List<List<String>> rows) {
+		for (Element param : children(parent, "param")) {
+			rows.add(List.of(prefix + "." + param.getAttribute("name"), param.getAttribute("value")));
+		}
+		for (Element set : children(parent, "parameterset")) {
+			configParams(prefix + "." + set.getAttribute("type"), set, rows);
+		}
+	}
+
+	/** One row per attribute: the path of the element (its id, if it has one, after its name) and the attribute name. */
+	private static void flatten(String path, Element element, List<List<String>> rows, boolean includeNotes) {
+		NamedNodeMap attributes = element.getAttributes();
+		for (int i = 0; i < attributes.getLength(); i++) {
+			String attribute = attributes.item(i).getNodeName();
+			if (attribute.equals("id") || (!includeNotes && List.of("source", "status", "note").contains(attribute))) {
+				continue;
+			}
+			rows.add(List.of(path + " " + attribute, attributes.item(i).getNodeValue()));
+		}
+		for (Element child : children(element, null)) {
+			String id = child.getAttribute("id");
+			flatten(path + "/" + child.getTagName() + (id.isEmpty() ? "" : " " + id), child, rows, includeNotes);
+		}
+	}
+
+	private static List<Element> children(Element parent, String tag) {
+		List<Element> result = new ArrayList<>();
+		NodeList nodes = parent.getChildNodes();
+		for (int i = 0; i < nodes.getLength(); i++) {
+			Node node = nodes.item(i);
+			if (node instanceof Element e && (tag == null || e.getTagName().equals(tag))) {
+				result.add(e);
+			}
+		}
+		return result;
+	}
+
+	private static Document parseXml(Path file) {
+		try {
+			return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+		} catch (Exception e) {
+			throw new IllegalStateException("cannot read " + file, e);
+		}
+	}
+
+	// ---- csv and numbers
+
+	/** Reads a CSV file with a header; the delimiter is {@code ;} if the header has one, else {@code ,}. */
+	static List<Map<String, String>> read(Path file) {
+		try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+			reader.mark(1 << 16);
+			String first = reader.readLine();
+			reader.reset();
+			char delimiter = first != null && first.contains(";") ? ';' : ',';
+			CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setHeader().setSkipHeaderRecord(true).get();
+			List<Map<String, String>> rows = new ArrayList<>();
+			try (CSVParser parser = CSVParser.builder().setReader(reader).setFormat(format).get()) {
+				for (CSVRecord record : parser) {
+					rows.add(new LinkedHashMap<>(record.toMap()));
+				}
+			}
+			return rows;
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot read " + file, e);
+		}
+	}
+
+	private void write(String name, List<String> header, List<List<String>> rows) throws IOException {
+		try (Writer writer = Files.newBufferedWriter(out.resolve(name), StandardCharsets.UTF_8)) {
+			writer.write(String.join(";", header.stream().map(DashboardData::cell).toList()) + "\n");
+			for (List<String> row : rows) {
+				writer.write(String.join(";", row.stream().map(DashboardData::cell).toList()) + "\n");
+			}
+		}
+	}
+
+	private static String cell(String value) {
+		if (value == null) {
+			return "";
+		}
+		return value.contains(";") || value.contains("\"") || value.contains("\n")
+			? "\"" + value.replace("\"", "\"\"") + "\"" : value;
+	}
+
+	private static double d(String value) {
+		if (value == null || value.isBlank()) {
+			return Double.NaN;
+		}
+		try {
+			return Double.parseDouble(value);
+		} catch (NumberFormatException e) {
+			return Double.NaN;
+		}
+	}
+
+	private static double nz(double value) {
+		return Double.isNaN(value) ? 0 : value;
+	}
+
+	private static double round(double value, int digits) {
+		double f = Math.pow(10, digits);
+		return Math.round(value * f) / f;
+	}
+
+	/** A whole number without decimals, otherwise at most four; "n/a" for NaN. */
+	private static String num(double value) {
+		if (Double.isNaN(value)) {
+			return "n/a";
+		}
+		if (value == Math.rint(value) && Math.abs(value) < 1e15) {
+			return Long.toString((long) value);
+		}
+		return String.format(Locale.ROOT, "%.4f", value).replaceAll("0+$", "").replaceAll("\\.$", "");
+	}
+
+	private static String one(double value) {
+		return Double.isNaN(value) ? "" : String.format(Locale.ROOT, "%.1f", value);
+	}
+
+	private static String two(double value) {
+		return Double.isNaN(value) ? "" : String.format(Locale.ROOT, "%.2f", value);
+	}
+
+	/** A share as a percentage with at most four decimals. */
+	private static String pct(double share) {
+		return Double.isNaN(share) ? "" : num(100 * share);
+	}
+
+	/** A share as a percentage with one decimal. */
+	private static String pct1(double share) {
+		return Double.isNaN(share) ? "" : one(100 * share);
+	}
+}

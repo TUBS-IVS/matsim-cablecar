@@ -20,12 +20,15 @@
 package org.matsim.contrib.cablecar.simwrapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.stream.Stream;
 
@@ -47,7 +50,7 @@ import org.matsim.testcases.MatsimTestUtils;
 /** The dashboard module (B8): the provider, and the command on the output of a grid run. */
 class CablecarDashboardTest {
 
-	private static final List<String> FILE_ENDINGS = List.of(".csv", ".csv.gz", ".json", ".geojson", ".png", ".xml");
+	private static final List<String> FILE_ENDINGS = List.of(".csv", ".csv.gz", ".json", ".json.gz", ".geojson", ".png", ".xml", ".zst");
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -111,13 +114,116 @@ class CablecarDashboardTest {
 			for (JsonNode row : tab.get("rows")) {
 				collectFileReferences(root.get("layout").get(row.asText()), references);
 			}
-			if (tab.get("rows").size() > 0) {
-				assertThat(references).as("files named in the tab " + tab.get("title").asText()).isNotEmpty();
-			}
+			assertThat(references).as("files named in the tab " + tab.get("title").asText()).isNotEmpty();
 			for (String reference : references) {
 				assertThat(yaml.resolveSibling(reference)).as("file named in the dashboard: " + reference).exists();
 			}
 		}
+	}
+
+	@Test
+	void everyTabReferencesExistingFiles() throws IOException {
+		Path run = gridRun("tabs");
+		Path yaml = CablecarDashboardCli.write(run, run);
+		JsonNode root = new YAMLMapper().readTree(yaml.toFile());
+		for (JsonNode tab : root.get("subtabs")) {
+			assertThat(tab.get("rows").size()).as("rows of " + tab.get("title").asText()).isGreaterThan(0);
+		}
+		assertDashboard(yaml);
+		// the extra files the views need are written next to the run's outputs
+		assertThat(run.resolve("cablecar_kpi_tiles.csv")).exists();
+		assertThat(run.resolve("cablecar_sankey.csv")).exists();
+		assertThat(run.resolve("cablecar_waiting_points.csv")).exists();
+	}
+
+	@Test
+	void theYamlParses() throws IOException {
+		Path run = gridRun("parses");
+		JsonNode root = new YAMLMapper().readTree(CablecarDashboardCli.write(run, run).toFile());
+		assertThat(root.get("subtabs")).hasSize(7);
+		assertThat(root.get("subtabs").findValuesAsText("title")).containsExactly("Overview", "Live", "Stations",
+			"Riders", "Operation & costs", "Convergence", "Setup");
+		// every row of every tab is defined in the layout and has at least one view with a type
+		for (JsonNode tab : root.get("subtabs")) {
+			for (JsonNode row : tab.get("rows")) {
+				JsonNode views = root.get("layout").get(row.asText());
+				assertThat(views).as("row " + row.asText()).isNotNull();
+				views.forEach(view -> assertThat(view.has("type")).as(view.toString()).isTrue());
+			}
+		}
+	}
+
+	@Test
+	void kpiTilesMatchTheStats() throws IOException {
+		Path run = gridRun("tiles");
+		CablecarDashboardCli.write(run, run);
+
+		Map<String, String> stats = lastRow(run.resolve("cablecar_stats.csv"));
+		Map<String, Double> tiles = new HashMap<>();
+		for (String line : Files.readAllLines(run.resolve("cablecar_kpi_tiles.csv")).stream().skip(1).toList()) {
+			String[] cells = line.split(";");
+			tiles.put(cells[0], Double.parseDouble(cells[1]));
+		}
+		double rides = Double.parseDouble(stats.get("rides"));
+		assertThat(rides).isGreaterThan(0);
+		assertThat(tiles.get("Rides a day")).isEqualTo(rides);
+		assertThat(tiles.get("Transfer share (%)")).isCloseTo(100 * Double.parseDouble(stats.get("transferShare")), within(0.05));
+		assertThat(tiles.get("Mean wait (s)")).isCloseTo(Double.parseDouble(stats.get("waitMean")), within(0.05));
+		assertThat(tiles.get("95th-percentile wait (s)")).isCloseTo(Double.parseDouble(stats.get("waitP95")), within(0.05));
+		assertThat(tiles.get("LOS A share (%)")).isCloseTo(100 * Double.parseDouble(stats.get("losA")), within(0.05));
+		assertThat(tiles.get("Peak section load (%)")).isCloseTo(100 * Double.parseDouble(stats.get("peakSectionLoad")), within(0.05));
+		assertThat(tiles.get("Cost per ride (USD)")).isCloseTo(Double.parseDouble(stats.get("costPerDay")) / rides, within(0.05));
+		assertThat(tiles.get("kWh per passenger-km")).isCloseTo(
+			Double.parseDouble(stats.get("kWh")) / Double.parseDouble(stats.get("passengerKm")), within(0.005));
+	}
+
+	@Test
+	void theSankeyHasTheRidesOnEveryStage() throws IOException {
+		Path run = gridRun("sankey");
+		CablecarDashboardCli.write(run, run);
+		double rides = Double.parseDouble(lastRow(run.resolve("cablecar_stats.csv")).get("rides"));
+		double access = 0;
+		double between = 0;
+		double egress = 0;
+		for (String line : Files.readAllLines(run.resolve("cablecar_sankey.csv")).stream().skip(1).toList()) {
+			String[] cells = line.split(";");
+			double value = Double.parseDouble(cells[2]);
+			if (cells[0].startsWith("Access:")) {
+				access += value;
+			} else if (cells[1].startsWith("Egress:")) {
+				egress += value;
+			} else {
+				between += value;
+			}
+		}
+		assertThat(access).isEqualTo(rides);
+		assertThat(between).isEqualTo(rides);
+		assertThat(egress).isEqualTo(rides);
+	}
+
+	@Test
+	void aViewWhoseFilesAreMissingShowsATextBlock() throws IOException {
+		Path run = gridRun("nocosts");
+		try (Stream<Path> files = Files.walk(run)) {
+			for (Path file : files.filter(p -> p.getFileName().toString().endsWith("cablecar_costs.csv")
+				|| p.getFileName().toString().endsWith("cablecar_energy.csv")).toList()) {
+				Files.delete(file);
+			}
+		}
+		Path yaml = CablecarDashboardCli.write(run, run);
+		assertDashboard(yaml);
+		assertThat(Files.readString(yaml)).contains("not available for this run");
+	}
+
+	private static Map<String, String> lastRow(Path csv) throws IOException {
+		List<String> lines = Files.readAllLines(csv);
+		String[] header = lines.getFirst().split(";", -1);
+		String[] last = lines.getLast().split(";", -1);
+		Map<String, String> row = new HashMap<>();
+		for (int i = 0; i < header.length; i++) {
+			row.put(header[i], last[i]);
+		}
+		return row;
 	}
 
 	/** The version of the module is that of the contrib, which this module's pom repeats as a literal. */
