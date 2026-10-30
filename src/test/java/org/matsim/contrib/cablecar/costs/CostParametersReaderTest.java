@@ -27,6 +27,10 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -89,6 +93,76 @@ class CostParametersReaderTest {
 		assertThat(diesel.param("vehicleOperationsPerRevenueHour").value()).isEqualTo(62.6);
 		assertThat(costs.busTypeOfVehicleType("Bus MAN NL323F").id()).isEqualTo("diesel40ft_US");
 		assertThat(costs.busTypeOfVehicleType("a vehicle type nobody mapped").id()).isEqualTo("diesel40ft_US");
+
+		// the German presets leave maintenance and operations labour to the scenario (design section 12.1)
+		assertThat(costs.busType("diesel40ft_US").missingLabourParameters()).isEmpty();
+		assertThat(costs.busType("battery40ft_US").missingLabourParameters()).isEmpty();
+		for (String id : List.of("diesel12m_DE", "battery12m_DE")) {
+			BusCosts b = costs.busType(id);
+			assertThat(b.hasOperations()).isFalse();
+			assertThat(b.hasMaintenance()).isFalse();
+			assertThat(b.missingLabourParameters()).hasSize(2);
+			assertThat(b.has(CostParameters.MAINTENANCE_PER_VEHICLE_YEAR)).isFalse();
+			assertThat(b.has(CostParameters.MAINTENANCE_PER_VEHICLE_KM)).isFalse();
+			assertThat(b.params().keySet()).containsAll(CostParameters.REQUIRED_BUS);
+		}
+		assertThat(costs.busType("diesel12m_DE").isDiesel()).isTrue();
+	}
+
+	@Test
+	void typedAccessorsGiveTheEnergyInputsAndLifetimes() {
+		CablecarCosts mdg = CostParametersReader.readDefaults().cablecar("MDG", PriceLevel.EU);
+		assertThat(mdg.rollingResistanceBase().value()).isEqualTo(0.0096);
+		assertThat(mdg.rollingResistancePerMps().value()).isEqualTo(0.0052);
+		assertThat(mdg.driveEfficiency().value()).isEqualTo(0.90);
+		assertThat(mdg.airDragShareOfRolling().value()).isEqualTo(0.04);
+		assertThat(mdg.paxMassKg().value()).isEqualTo(80);
+		assertThat(mdg.cabinMassKg().value()).isEqualTo(500);
+		assertThat(mdg.ropeMassKgPerM().value()).isEqualTo(10);
+		assertThat(mdg.stationAuxKw().value()).isEqualTo(15);
+		assertThat(mdg.kwhPerCabinHour().value()).isEqualTo(7.0);
+		assertThat(mdg.kwPerKmOfLine().value()).isEqualTo(150);
+		assertThat(mdg.regenEfficiency().status()).isEqualTo(Status.UNSOURCED);
+		assertThat(mdg.structuresLifetimeYears().value()).isEqualTo(50);
+		assertThat(mdg.vehiclesAndRopesLifetimeYears().value()).isEqualTo(15);
+		assertThat(mdg.components()).hasSize(3);
+	}
+
+	/** Every sourced or derived parameter names a register id of docs/costs.md; an unsourced one says so. */
+	@Test
+	void everySourceResolvesToAIdOfTheRegisterInTheDocs() throws IOException {
+		Set<String> ids = new TreeSet<>();
+		Matcher register = Pattern.compile("(?m)^\\| ([^|]+) \\| [^|]+ \\|").matcher(Files.readString(Path.of("docs/costs.md"))
+				.substring(Files.readString(Path.of("docs/costs.md")).indexOf("## Source register")));
+		while (register.find()) {
+			Matcher id = Pattern.compile("\\b[A-Z]\\d+[a-z]?\\b").matcher(register.group(1));
+			while (id.find()) {
+				ids.add(id.group());
+			}
+		}
+		assertThat(ids).contains("A2", "A3", "C1", "R1", "R2", "R3", "B25", "N1");
+		CostParameters costs = CostParametersReader.readDefaults();
+		Pattern token = Pattern.compile("\\b[A-Z]\\d+[a-z]?\\b");
+		List<Param> all = new java.util.ArrayList<>();
+		for (PriceLevel level : PriceLevel.values()) {
+			for (String t : List.of("MDG", "BDG", "TDG", "TDG_TRI")) {
+				all.addAll(costs.cablecar(t, level).params().values());
+			}
+		}
+		costs.busTypeIds().forEach(id -> all.addAll(costs.busType(id).params().values()));
+		for (Param p : all) {
+			if (p.status() == Status.UNSOURCED) {
+				assertThat(p.source()).containsIgnoringCase("unsourced");
+				continue;
+			}
+			Matcher m = token.matcher(p.source());
+			boolean found = false;
+			while (m.find()) {
+				found |= ids.contains(m.group());
+			}
+			assertThat(found).as("source '%s' names a register id", p.source()).isTrue();
+		}
+		assertThat(costs.finance().source()).containsPattern("A3");
 	}
 
 	private static void hasProvenance(Param p) {
@@ -146,6 +220,7 @@ class CostParametersReaderTest {
 						<param name="capexPerKmAllIn" value="33000000" unit="USD/km" status="guessed" source="a hunch"/>
 						<param name="staffCostPerHour" value="abc" unit="USD/h" status="derived" source="x"/>
 						<param name="insuranceShareOfCapexPerYear" value="0.001" unit="share per year" status="derived"/>
+					<param name="staffCostPerHor" value="30" unit="USD/h" status="derived" source="typo"/>
 					</cablecar>
 					<cablecar technology="XYZ" priceLevel="EU">
 						<param name="capexPerKmAllIn" value="1" unit="USD/km" status="derived" source="x"/>
@@ -168,6 +243,43 @@ class CostParametersReaderTest {
 		assertThat(messages).anyMatch(m -> m.contains("XYZ") && m.contains("missing") && m.contains("stationStaffOnDuty"));
 		assertThat(messages).anyMatch(m -> m.contains("my_bus") && m.contains("missing") && m.contains("vehicleLifetimeYears"));
 		assertThat(messages).anyMatch(m -> m.contains("no_such_bus"));
+		assertThat(messages).anyMatch(m -> m.contains("staffCostPerHor") && m.contains("not a known parameter"));
+	}
+
+	@Test
+	void aBusTypeWithBothMaintenanceSetsIsAProblem() throws IOException {
+		URL user = file("both-sets.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<busType id="diesel40ft_US">
+						<param name="maintenancePerVehicleYear" value="9000" unit="USD/vehicle and year" status="derived" source="x"/>
+						<param name="maintenancePerVehicleKm" value="0.5" unit="USD/vehicle-km" status="derived" source="x"/>
+					</busType>
+				</costParameters>
+				""");
+		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class, () -> CostParametersReader.read(user));
+		assertThat(e).isNotNull();
+		assertThat(e.problems()).extracting(ValidationProblem::code).containsOnly(Code.COSTS);
+		assertThat(e.problems()).anyMatch(pr -> pr.location().contains("diesel40ft_US") && pr.message().contains("both maintenance sets"));
+	}
+
+	@Test
+	void sharesThatDoNotAddUpAPriceBaseMismatchAndALifetimeAreProblems() throws IOException {
+		URL user = file("odd-costs.xml", """
+				<costParameters currency="EUR" priceYear="2016">
+					<cablecar technology="TDG" priceLevel="EU">
+						<param name="structuresShare" value="0.7" unit="share" status="unsourced" source="unsourced test"/>
+						<param name="electromechanicalLifetimeYears" value="0" unit="years" status="unsourced" source="unsourced test"/>
+					</cablecar>
+				</costParameters>
+				""");
+		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class, () -> CostParametersReader.read(user));
+		assertThat(e).isNotNull();
+		assertThat(e.problems()).extracting(ValidationProblem::code).containsOnly(Code.COSTS);
+		List<String> messages = e.problems().stream().map(ValidationProblem::toString).toList();
+		assertThat(messages).anyMatch(m -> m.contains("TDG/EU") && m.contains("add up to 1"));
+		assertThat(messages).anyMatch(m -> m.contains("electromechanicalLifetimeYears") && m.contains("lifetime must be positive"));
+		assertThat(messages).anyMatch(m -> m.contains("currency EUR"));
+		assertThat(messages).anyMatch(m -> m.contains("priceYear 2016"));
 	}
 
 	@Test

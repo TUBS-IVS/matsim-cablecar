@@ -213,7 +213,10 @@ public final class CostParametersReader {
 				problems.add(problem(where, "missing parameter '" + name + "'"));
 			}
 		}
-		requireOneSet(where, "maintenance", CostParameters.MAINTENANCE_SETS, params, problems);
+		long maintenanceSets = CostParameters.MAINTENANCE_SETS.stream().filter(set -> params.keySet().containsAll(set)).count();
+		if (maintenanceSets > 1) {
+			problems.add(problem(where, "gives both maintenance sets " + CostParameters.MAINTENANCE_SETS + "; give one"));
+		}
 		requireOneSet(where, "energy", CostParameters.ENERGY_SETS, params, problems);
 		checkLifetimes(where, params, problems);
 	}
@@ -293,7 +296,7 @@ public final class CostParametersReader {
 		String key = CostParameters.key(technology, level);
 		Map<String, Param> params = c.cablecar.computeIfAbsent(key, k -> new LinkedHashMap<>());
 		c.cablecarKeys.put(key, new String[] { technology, level.name() });
-		parseParams(e, "cablecar " + key, file, params, problems);
+		parseParams(e, "cablecar " + key, file, params, CostParameters.KNOWN_CABLECAR, problems);
 	}
 
 	private static void parseBusType(Element e, String file, Content c, List<ValidationProblem> problems) {
@@ -302,7 +305,8 @@ public final class CostParametersReader {
 			problems.add(problem("costs file " + file, "a busType element has no id"));
 			return;
 		}
-		parseParams(e, "busType " + id, file, c.busTypes.computeIfAbsent(id, k -> new LinkedHashMap<>()), problems);
+		parseParams(e, "busType " + id, file, c.busTypes.computeIfAbsent(id, k -> new LinkedHashMap<>()),
+				CostParameters.KNOWN_BUS, problems);
 	}
 
 	private static void parseLineType(Element e, String file, Content c, Set<String> seen, List<ValidationProblem> problems) {
@@ -318,7 +322,7 @@ public final class CostParametersReader {
 		c.lineTypes.put(vehicleType, busType);
 	}
 
-	private static void parseParams(Element block, String blockName, String file, Map<String, Param> params,
+	private static void parseParams(Element block, String blockName, String file, Map<String, Param> params, Set<String> known,
 			List<ValidationProblem> problems) {
 		Set<String> seen = new HashSet<>();
 		for (Element e : children(block)) {
@@ -330,6 +334,10 @@ public final class CostParametersReader {
 			String where = "costs file " + file + ", " + blockName + ", param " + name;
 			if (name == null || name.isBlank()) {
 				problems.add(problem("costs file " + file + ", " + blockName, "a param has no name"));
+				continue;
+			}
+			if (!known.contains(name)) {
+				problems.add(problem(where, "is not a known parameter of a " + blockName.split(" ")[0] + " block; known: " + sorted(known)));
 				continue;
 			}
 			if (!seen.add(name)) {

@@ -19,6 +19,7 @@
 
 package org.matsim.contrib.cablecar.costs;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,10 +36,11 @@ import org.apache.logging.log4j.Logger;
 /**
  * The cost parameters of design section 12: one currency and price base, the finance rate, the cable car parameters per
  * technology and price level, and the parameters per bus type. Every value is a {@link Param} with unit, status and source.
- * Read by {@link CostParametersReader}. Immutable.
+ * Read by {@link CostParametersReader}. The parameters are immutable; the object also counts the lookups of bus types by
+ * mapping and by default (see {@link #busTypeOfVehicleType(String)}), so it is not a pure value.
  * <p>
  * The parameter names are the constants of this class. {@link #REQUIRED_CABLECAR} and {@link #REQUIRED_BUS} are the names
- * every block of the file must give; the other names (the energy model inputs, the bus maintenance and energy alternatives)
+ * every block of the file must give; the other names (the energy model inputs, the bus labour and the bus energy alternatives)
  * are optional, and a user of them checks {@link CablecarCosts#has(String)} or {@link BusCosts#has(String)}.
  */
 public final class CostParameters {
@@ -97,13 +99,39 @@ public final class CostParameters {
 			OVERHEAD_SHARE_OF_DIRECT_COSTS, ELECTRICITY_PRICE_PER_KWH);
 
 	/**
-	 * The names every {@code busType} block must give. A bus type also gives one complete maintenance set
-	 * ({@link #MAINTENANCE_SETS}) and one complete energy set ({@link #ENERGY_SETS}).
+	 * The names every {@code busType} block must give. A bus type also gives one complete energy set ({@link #ENERGY_SETS}),
+	 * and at most one maintenance set ({@link #MAINTENANCE_SETS}); the maintenance and the operations rate are labour
+	 * ({@link #LABOUR_PARAMETERS}) and optional.
 	 */
 	public static final Set<String> REQUIRED_BUS = Set.of(PURCHASE_PRICE, VEHICLE_LIFETIME_YEARS, SPARE_RATIO,
-			OVERHEAD_SHARE_OF_DIRECT_COSTS, VEHICLE_OPERATIONS_PER_REVENUE_HOUR);
+			OVERHEAD_SHARE_OF_DIRECT_COSTS);
 
-	/** The alternatives for the bus maintenance: US rates per revenue mile, or German rates per vehicle-year and vehicle-km. */
+	/**
+	 * The labour of a bus type, which the German presets leave out because labour is never converted from Germany (design
+	 * section 12.1): {@link #VEHICLE_OPERATIONS_PER_REVENUE_HOUR} and one maintenance set. A scenario that maps a transit
+	 * line to such a type supplies them in its own cost file; {@link BusCosts#missingLabourParameters()} tells what is missing.
+	 */
+	public static final Set<String> LABOUR_PARAMETERS = Set.of(VEHICLE_OPERATIONS_PER_REVENUE_HOUR);
+
+	/** Every name a {@code cablecar} block may give; a typo is a COSTS problem. */
+	public static final Set<String> KNOWN_CABLECAR;
+
+	/** Every name a {@code busType} block may give; a typo is a COSTS problem. */
+	public static final Set<String> KNOWN_BUS;
+
+	static {
+		Set<String> cablecar = new TreeSet<>(REQUIRED_CABLECAR);
+		cablecar.addAll(List.of(ROLLING_RESISTANCE_BASE, ROLLING_RESISTANCE_PER_MPS, DRIVE_EFFICIENCY, AIR_DRAG_SHARE_OF_ROLLING,
+				PAX_MASS_KG, CABIN_MASS_KG, ROPE_MASS_KG_PER_M, STATION_AUX_KW, REGEN_EFFICIENCY, KWH_PER_CABIN_HOUR, KW_PER_KM_OF_LINE));
+		KNOWN_CABLECAR = Set.copyOf(cablecar);
+		Set<String> bus = new TreeSet<>(REQUIRED_BUS);
+		bus.addAll(List.of(CHARGING_INFRASTRUCTURE_PER_BUS, VEHICLE_OPERATIONS_PER_REVENUE_HOUR, VEHICLE_MAINTENANCE_PER_REVENUE_MILE,
+				FACILITY_MAINTENANCE_PER_REVENUE_MILE, MAINTENANCE_PER_VEHICLE_YEAR, MAINTENANCE_PER_VEHICLE_KM, FUEL_LITRES_PER_100_KM,
+				FUEL_PRICE_PER_LITRE, KWH_PER_KM, ELECTRICITY_PRICE_PER_KWH));
+		KNOWN_BUS = Set.copyOf(bus);
+	}
+
+	/** The alternatives for the bus maintenance (a bus type gives none or one): US rates per revenue mile, or German rates per vehicle-year and vehicle-km. */
 	public static final List<List<String>> MAINTENANCE_SETS = List.of(
 			List.of(VEHICLE_MAINTENANCE_PER_REVENUE_MILE, FACILITY_MAINTENANCE_PER_REVENUE_MILE),
 			List.of(MAINTENANCE_PER_VEHICLE_YEAR, MAINTENANCE_PER_VEHICLE_KM));
@@ -207,8 +235,63 @@ public final class CostParameters {
 			return param(VEHICLES_AND_ROPES_SHARE);
 		}
 
+		public Param structuresLifetimeYears() {
+			return param(STRUCTURES_LIFETIME_YEARS);
+		}
+
 		public Param electromechanicalLifetimeYears() {
 			return param(ELECTROMECHANICAL_LIFETIME_YEARS);
+		}
+
+		public Param vehiclesAndRopesLifetimeYears() {
+			return param(VEHICLES_AND_ROPES_LIFETIME_YEARS);
+		}
+
+		// inputs of the energy model (design section 12.3); the energy mode (physics, perCabinHour, kwPerKm) is not a
+		// parameter of the file: the model's caller chooses it per technology
+
+		public Param rollingResistanceBase() {
+			return param(ROLLING_RESISTANCE_BASE);
+		}
+
+		public Param rollingResistancePerMps() {
+			return param(ROLLING_RESISTANCE_PER_MPS);
+		}
+
+		public Param driveEfficiency() {
+			return param(DRIVE_EFFICIENCY);
+		}
+
+		public Param airDragShareOfRolling() {
+			return param(AIR_DRAG_SHARE_OF_ROLLING);
+		}
+
+		public Param paxMassKg() {
+			return param(PAX_MASS_KG);
+		}
+
+		public Param cabinMassKg() {
+			return param(CABIN_MASS_KG);
+		}
+
+		public Param ropeMassKgPerM() {
+			return param(ROPE_MASS_KG_PER_M);
+		}
+
+		public Param stationAuxKw() {
+			return param(STATION_AUX_KW);
+		}
+
+		public Param regenEfficiency() {
+			return param(REGEN_EFFICIENCY);
+		}
+
+		public Param kwhPerCabinHour() {
+			return param(KWH_PER_CABIN_HOUR);
+		}
+
+		public Param kwPerKmOfLine() {
+			return param(KW_PER_KM_OF_LINE);
 		}
 
 		public Param stationStaffOnDuty() {
@@ -279,8 +362,71 @@ public final class CostParameters {
 			return param(OVERHEAD_SHARE_OF_DIRECT_COSTS);
 		}
 
+		/** Throws if the bus type has no operations rate; see {@link #missingLabourParameters()}. */
 		public Param vehicleOperationsPerRevenueHour() {
 			return param(VEHICLE_OPERATIONS_PER_REVENUE_HOUR);
+		}
+
+		public Param chargingInfrastructurePerBus() {
+			return param(CHARGING_INFRASTRUCTURE_PER_BUS);
+		}
+
+		public Param vehicleMaintenancePerRevenueMile() {
+			return param(VEHICLE_MAINTENANCE_PER_REVENUE_MILE);
+		}
+
+		public Param facilityMaintenancePerRevenueMile() {
+			return param(FACILITY_MAINTENANCE_PER_REVENUE_MILE);
+		}
+
+		public Param maintenancePerVehicleYear() {
+			return param(MAINTENANCE_PER_VEHICLE_YEAR);
+		}
+
+		public Param maintenancePerVehicleKm() {
+			return param(MAINTENANCE_PER_VEHICLE_KM);
+		}
+
+		public Param fuelLitresPer100km() {
+			return param(FUEL_LITRES_PER_100_KM);
+		}
+
+		public Param fuelPricePerLitre() {
+			return param(FUEL_PRICE_PER_LITRE);
+		}
+
+		public Param kwhPerKm() {
+			return param(KWH_PER_KM);
+		}
+
+		public Param electricityPricePerKWh() {
+			return param(ELECTRICITY_PRICE_PER_KWH);
+		}
+
+		/** True if the bus type has the operations rate per revenue hour. */
+		public boolean hasOperations() {
+			return has(VEHICLE_OPERATIONS_PER_REVENUE_HOUR);
+		}
+
+		/** True if the bus type has one complete maintenance set. */
+		public boolean hasMaintenance() {
+			return MAINTENANCE_SETS.stream().anyMatch(set -> params.keySet().containsAll(set));
+		}
+
+		/**
+		 * What a cost model cannot compute for this bus type: the operations rate and the maintenance, which the German presets
+		 * leave to the scenario. Empty if the bus type is complete. A cost model reports a COSTS problem for a mapped line whose
+		 * bus type has missing labour parameters.
+		 */
+		public List<String> missingLabourParameters() {
+			List<String> missing = new ArrayList<>();
+			if (!hasOperations()) {
+				missing.add(VEHICLE_OPERATIONS_PER_REVENUE_HOUR);
+			}
+			if (!hasMaintenance()) {
+				missing.add("a maintenance set: " + MAINTENANCE_SETS);
+			}
+			return missing;
 		}
 
 		/** True if the bus type has the US maintenance rates per revenue mile. */

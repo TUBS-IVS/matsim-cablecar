@@ -77,7 +77,7 @@ Every value is in USD 2025 where it is an amount. "EU" and "US" are the price le
 
 | Parameter | Value | Status | Source |
 |---|---|---|---|
-| `interestRate` | 0.017 per year | derived | The Standardisierte Bewertung 2016+ states "Der reale Kalkulationszinssatz beträgt 1,7 %" and its annuity factors reproduce it (A3 PDF p101; A2 Table B-19). That is sourced for Germany; no US table was read, so the same real rate is kept for the US. The alternative in US cost-benefit guidance is 0.03 (secondary). |
+| `interestRate` | 0.017 per year | derived | The Standardisierte Bewertung 2016+ states "Der reale Kalkulationszinssatz beträgt 1,7 %" and its annuity factors reproduce it (A3 pdf p101 / printed p78; A2 Table B-19). That is sourced for Germany; no US table was read, so the same real rate is kept for the US. The alternative in US cost-benefit guidance is 0.03 (secondary). |
 | `daysPerYear` | 365 | a calendar fact | |
 
 ### Cable car: parameters that do not depend on the technology
@@ -85,17 +85,17 @@ Every value is in USD 2025 where it is an amount. "EU" and "US" are the price le
 | Parameter | EU | US | Status (EU / US) | Source |
 |---|---|---|---|---|
 | `structuresShare` | 0.60 | 0.60 | unsourced | Split of the all-in capex: stations, pylons, foundations, civil works. |
-| `structuresLifetimeYears` | 50 | 50 | derived | Wuppertal NKU 2017 takes 50 years for foundations (A8a). The German tables give 60 years for station buildings (B-19 row 81) and 30 for supports (row 182) and have no row for foundations. |
+| `structuresLifetimeYears` | 50 | 50 | derived | Wuppertal NKU 2017 takes 50 years for foundations (A8a pdf p23-24 / printed p17). The German tables give 60 years for station buildings (B-19 row 81, pdf p17 / printed p14) and 30 for supports (row 182) and have no row for foundations. |
 | `electromechanicalShare` | 0.25 | 0.25 | unsourced | Split of the all-in capex. |
-| `electromechanicalLifetimeYears` | 25 | 25 | sourced | A2 Table B-19 row 181, drive and technical equipment. For the US the German value is used; no US lifetime source was found. |
+| `electromechanicalLifetimeYears` | 25 | 25 | sourced | A2 pdf p18 / printed p15, Table B-19 row 181, drive and technical equipment. For the US the German value is used; no US lifetime source was found. |
 | `vehiclesAndRopesShare` | 0.15 | 0.15 | unsourced | Split of the all-in capex. |
 | `vehiclesAndRopesLifetimeYears` | 15 | 15 | unsourced | The German rows are cabins 25 years (B-15), track rope 30 years (row 183) and haul rope 10 years (row 184). No document gives the split of the 15 % share between them, so the earlier blended 15 is kept. |
-| `stationStaffOnDuty` | 1.0 | 4.0 | sourced / derived | EU: "one person per station", and the staff rate covers control room and workshop (A3 PDF p145). US: fitted so that the model reproduces the NTD operating expense of the Portland Aerial Tram and the Telluride gondola (range 1.3 to 9); the weakest value of the file, see the doubts. Unit: persons per station and operating hour. |
+| `stationStaffOnDuty` | 1.0 | 4.0 | sourced / derived | EU: "one person per station", and the staff rate covers control room and workshop (A3 pdf p145 / printed p122). US: fitted so that the model reproduces the NTD operating expense of the Portland Aerial Tram and the Telluride gondola (range 1.3 to 9); the weakest value of the file, see the doubts. Unit: persons per station and operating hour. |
 | `staffCostPerHour` | 33.3 | 33.3 | derived | NTD Sioux Area Metro RY2023: operators 31.49 USD per hour with fringe, times the CPI factor 1.0566 (C1). German wages are not converted, so the EU level uses the same US wage. |
-| `maintenanceShareOfCapexPerYear` | 0.012 | 0.012 | derived | Wuppertal NKU 2017, ropeway technology 1.2 % (A8a). The German 2016+ rows give 0.9 to 1.5 % per part (B-19 rows 181 to 184) and 3.5 % of the cabin price for cabins (B-13); one flat rate is kept. Not confirmed for the US: Portland reports only 0.41 % of capex, but that is a contractor allocation. |
+| `maintenanceShareOfCapexPerYear` | 0.012 | 0.012 | derived | Wuppertal NKU 2017, ropeway technology 1.2 % (A8a pdf p23-24 / printed p17). The German 2016+ rows give 0.9 to 1.5 % per part (B-19 rows 181 to 184) and 3.5 % of the cabin price for cabins (B-13); one flat rate is kept. Not confirmed for the US: Portland reports only 0.41 % of capex, but that is a contractor allocation. |
 | `insuranceShareOfCapexPerYear` | 0.002 | 0.0012 | derived | EU: Burnaby study via Tahmasseby 2021, CAD 200,000 on C$114 M = 0.18 % (B25). Not in the German tables. US: Portland NTD casualty and liability 109,704 USD over a capex of 91.0 M USD 2025 = 0.12 % (range 0.08 to 0.18 %). |
-| `overheadShareOfDirectCosts` | 0.0 | 0.21 | derived | EU: the German method has no overhead surcharge, because the staff rate already carries management cost (A3 PDF p145; L pp. 112-113). The earlier default was 10 % and unsourced. US: Portland NTD general administration over direct cost, mean of RY2022 to RY2025 = 0.209. |
-| `electricityPricePerKWh` | 0.1781 | 0.13 | derived | EU: 0.12 EUR per kWh net, conventional power, price base 2016 (A2 Table B-18), times 1.4845. US: US commercial average 13.19 cents per kWh, November 2025 (EIA Table 5.6.A, secondary). The NTD utilities per propulsion kWh of Portland, 0.195, is an upper bound. |
+| `overheadShareOfDirectCosts` | 0.0 | 0.21 | derived | EU: the German method has no overhead surcharge, because the staff rate already carries management cost (A3 pdf p145 / printed p122; L pdf p112-113). The earlier default was 10 % and unsourced. US: Portland NTD general administration over direct cost, mean of RY2022 to RY2025 = 0.209. |
+| `electricityPricePerKWh` | 0.1781 | 0.13 | derived | EU: 0.12 EUR per kWh net, conventional power, price base 2016 (A2 pdf p16 / printed p13, Table B-18), times 1.4845. US: US commercial average 13.19 cents per kWh, November 2025 (EIA Table 5.6.A, secondary). The NTD utilities per propulsion kWh of Portland, 0.195, is an upper bound. |
 
 The energy model inputs are also in the cable car blocks (they are the same at both price levels):
 
@@ -105,7 +105,7 @@ The energy model inputs are also in the cable car blocks (they are the same at b
 | `rollingResistancePerMps` | 0.0052 s/m | sourced | same |
 | `driveEfficiency` | 0.90 | sourced | same |
 | `airDragShareOfRolling` | 0.04 | sourced | same, after Zegg 2010 |
-| `paxMassKg` | 80 | sourced | same. The standard method of the Standardisierte Bewertung uses 16 kg per place at full load (A3 PDF p144), which is a different convention. |
+| `paxMassKg` | 80 | sourced | same. The standard method of the Standardisierte Bewertung uses 16 kg per place at full load (A3 pdf p144 / printed p121), which is a different convention. |
 | `regenEfficiency` | 0.80 | unsourced | No ropeway measurement was found. Regeneration is off by default. |
 | `stationAuxKw` | MDG 15; others 20 | unsourced | The German tables have no auxiliary term. Range 5 to 40 kW per station. |
 
@@ -115,9 +115,9 @@ The energy model inputs are also in the cable car blocks (they are the same at b
 |---|---|---|---|---|---|---|
 | `capexPerKmAllIn`, EU | 20 M | 30 M | 40 M | 40 M | MDG, TDG, TDG_TRI derived; BDG unsourced | USD 2025 per km, with stations, cabins, planning and contingency. MDG: median of Ajaccio 14.3, Berlin IGA 13.9, Cablebús 18.4 and 17.6, Câble C1 34.7, Mi Teleférico 31.8, Bonn 46.1 (range 10 to 45). TDG: Toulouse 39.9, Wuppertal 44.6, Koblenz 26.4, Burnaby 72.2 (range 25 to 70). BDG: interpolated, no bicable data (range 15 to 55). TDG_TRI: same as TDG (design call). No German standard value exists; Bonn's 66 M EUR over 3.8 km is 17.4 M EUR per km (price base 2019, including planning and a 30 % buffer, B3). |
 | `capexPerKmAllIn`, US | 50 M | 60 M | 70 M | 70 M | MDG, TDG, TDG_TRI derived (judgement); BDG unsourced | Median of the US urban proposals Austin 43, Branson 26, Burnaby 65, Georgetown-Rosslyn 107 is 54, rounded to 50 (range 25 to 110). TDG: Burnaby 58 to 72, Georgetown-Rosslyn 101 to 113, Portland 91 (reversible, upper check; range 45 to 120). BDG: interpolated (range 30 to 110). All are pre-construction estimates. |
-| `cabinMassKg` | 500 | 3,500 | 3,500 | 3,500 | MDG, TDG, TDG_TRI sourced; BDG unsourced | A2 Table B-14: guide values for the Einseilumlaufbahn (500 kg) and the 3S-Bahn (3,500 kg). No 2S row, so BDG takes the TDG value without scaling by cabin size. |
-| `ropeMassKgPerM` | 10 | 8 | 8 | 8 | same | A2 Table B-14: Förderseil 10 kg per m, Zugseil 8 kg per m. |
-| `kwhPerCabinHour` | 7.0 | 8.0 | 8.5 | 8.5 | MDG, TDG, TDG_TRI derived; BDG unsourced | MDG: Bonn 7.6, ski line 5.75. TDG: Wuppertal 8.6 (A8). BDG: interpolated. |
+| `cabinMassKg` | 500 | 3,500 | 3,500 | 3,500 | MDG, TDG, TDG_TRI sourced; BDG unsourced | A2 pdf p15 / printed p12, Table B-14: guide values for the Einseilumlaufbahn (500 kg) and the 3S-Bahn (3,500 kg). No 2S row, so BDG takes the TDG value without scaling by cabin size. |
+| `ropeMassKgPerM` | 10 | 8 | 8 | 8 | same | A2 pdf p15 / printed p12, Table B-14: Förderseil 10 kg per m, Zugseil 8 kg per m. |
+| `kwhPerCabinHour` | 7.0 | 8.0 | 8.5 | 8.5 | MDG, TDG, TDG_TRI derived; BDG unsourced | MDG: Bonn 7.6, ski line 5.75. TDG: Wuppertal 8.6 (A8a pdf p17 / printed p11). BDG: interpolated. |
 | `kwPerKmOfLine` | 150 | 140 | 137 | 137 | same | MDG: Doha 125 to 150, Bonn 191. TDG: Wuppertal 2.2 GWh a year over 16 h x 365 on 2.75 km. BDG: interpolated. |
 
 The cable car cost formulas are those of the design (section 12.2): capital is the sum over the three components of share x capex x AF(*i*, *n*) / 365, with AF(*i*, *n*) = *i* / (1 − (1 + *i*)^−*n*). With the default split and 1.7 % the blended factor is 0.0417 per year. The calibration factors of the energy model are added with the energy model.
@@ -131,27 +131,25 @@ The cable car cost formulas are those of the design (section 12.2): capital is t
 | `vehicleLifetimeYears` | 12 (sourced) | 12 (sourced) | 12 (sourced) | 12 (sourced) |
 | `spareRatio` | 0.20 (unsourced) | 0.20 (unsourced) | 0.20 (unsourced) | 0.20 (unsourced) |
 | `overheadShareOfDirectCosts` | 0.30 (derived) | 0.30 (derived) | 0.30 (unsourced) | 0.30 (unsourced) |
-| `vehicleOperationsPerRevenueHour` (USD) | 62.6 (derived) | 62.6 (unsourced) | 62.6 (unsourced) | 62.6 (unsourced) |
+| `vehicleOperationsPerRevenueHour` (USD) | 62.6 (derived) | 62.6 (unsourced) | none | none |
 | `vehicleMaintenancePerRevenueMile` (USD) | 2.47 (sourced) | 2.47 (unsourced) | | |
 | `facilityMaintenancePerRevenueMile` (USD) | 1.61 (sourced) | 1.61 (unsourced) | | |
-| `maintenancePerVehicleYear` (USD) | | | 12,469.9 (derived) | 16,626.6 (derived) |
-| `maintenancePerVehicleKm` (USD) | | | 0.579 (derived) | 0.5196 (derived) |
 | `fuelLitresPer100km` | 42.2 (derived) | | 32.0 (sourced) | |
 | `fuelPricePerLitre` (USD) | 0.957 (derived) | | 1.1134 (derived) | |
 | `kwhPerKm` | | 1.4 (unsourced) | | 1.96 (sourced) |
 | `electricityPricePerKWh` (USD) | | 0.13 (derived) | | 0.1781 (derived) |
 
-A bus type must give the five common parameters (`purchasePrice`, `vehicleLifetimeYears`, `spareRatio`, `overheadShareOfDirectCosts`, `vehicleOperationsPerRevenueHour`), one complete maintenance set (US: the two rates per revenue mile; German: the rate per vehicle-year and per vehicle-km) and one complete energy set (diesel: litres and price; battery: kWh and price). `chargingInfrastructurePerBus` is optional.
+A bus type must give four common parameters (`purchasePrice`, `vehicleLifetimeYears`, `spareRatio`, `overheadShareOfDirectCosts`) and one complete energy set (diesel: litres and price; battery: kWh and price). Its labour is optional: `vehicleOperationsPerRevenueHour` and one maintenance set (the two rates per revenue mile, or the rate per vehicle-year and per vehicle-km; a bus type that gives both sets is a `COSTS` problem). The German presets have no labour, because labour is never converted from Germany. `BusCosts.missingLabourParameters()` lists what a bus type lacks; a cost model reports a `COSTS` problem for a transit line that is mapped to such a bus type, so a German scenario supplies its own maintenance and operations in its cost file. `chargingInfrastructurePerBus` is optional.
 
 Sources and derivations:
 
 - **`purchasePrice`, US.** Diesel: the base price of 414,391 USD of the Arkansas joint contract (April 2022, C4) times the CPI factor 1.1001; options are extra, so it is a lower bound. Battery: 990,359 USD per bus (Rock Region 2022, C4) times 1.1001, and 700,000 USD of charging infrastructure per five buses, 154,000 per bus.
 - **`purchasePrice`, German.** 310,000 EUR (diesel) and 580,000 EUR (battery) for a 12 m solo bus, data year 2025 (PwC E-Bus-Radar, C2), times 1.1299. The Standardisierte Bewertung has no bus prices.
-- **`vehicleLifetimeYears`.** 12 years, annuity factor 0.0928 at 1.7 % (A2 Table B-15).
-- **`vehicleOperationsPerRevenueHour`, `...MaintenancePerRevenueMile`, `overheadShareOfDirectCosts`.** NTD Sioux Area Metro RY2025 (C1): vehicle operations 70.41 USD per revenue hour less 7.80 for fuel; vehicle maintenance 2.47 and facility maintenance 1.61 USD per revenue mile; administration 1,677,671 over direct costs 5,618,746 = 0.299. These rates reproduce the NTD operating expense of 7.30 M USD of Sioux Area Metro by construction, from 48,266 revenue hours and 543,914 revenue miles.
+- **`vehicleLifetimeYears`.** 12 years, annuity factor 0.0928 at 1.7 % (A2 pdf p15 / printed p12, Table B-15).
+- **`vehicleOperationsPerRevenueHour`, `...MaintenancePerRevenueMile`, `overheadShareOfDirectCosts`.** NTD Sioux Area Metro RY2025 (C1): vehicle operations 70.41 USD per revenue hour less 7.80 for fuel; vehicle maintenance 2.47 and facility maintenance 1.61 USD per revenue mile; administration 1,677,671 over direct costs 5,618,746 = 0.299. The shipped US values give 7,272,372 USD for 48,266 revenue hours and 543,914 revenue miles (operations 3,021,452; maintenance 2,219,169; fuel 353,511; overhead 30 %), against the NTD operating expense of 7.30 M USD (7,296,417): -0.33 %. The gap is the fuel, computed as litres times price here and as 7.80 USD per hour in the NTD split, and rounding of the rates. The cost model pins the figure.
 - **Fuel.** 5.57 miles per US gallon in RY2025 (C1) is 42.2 l per 100 km; the Midwest (PADD II) retail diesel price of 3.621 USD per gallon in 2025 (C12) is 0.957 USD per litre.
-- **German presets.** A2 Table B-12, Standardbus: diesel 8,400 EUR per vehicle-year and 0.39 EUR per vehicle-km, 0.32 l per km in the city; battery 11,200 EUR and 0.35 EUR, 1.96 kWh per km in the city (maximum 200 km a day); price base 2016, times 1.4845. Diesel 0.75 EUR per litre and electricity 0.12 EUR per kWh (Table B-18, net, 2016), times 1.4845. The articulated bus (Gelenkbus, 18 m) has other rows (9,600 + 0.45, 0.44 l per km; battery 12,800 + 0.40, 2.70 kWh per km) and is not a preset.
-- **The German presets reuse the US operations rate and overhead.** Wages are not converted from Germany, and no German overhead was found; both values are marked `unsourced` in the German presets. A German scenario should give its own.
+- **German presets.** A2 pdf p12-13 / printed p9-10, Table B-12, Standardbus: 0.32 l per km in the city (diesel); 1.96 kWh per km in the city (battery, maximum 200 km a day). The table's maintenance rates (diesel 8,400 EUR per vehicle-year and 0.39 EUR per vehicle-km; battery 11,200 EUR and 0.35 EUR, price base 2016) are labour and are not in the file. Diesel 0.75 EUR per litre and electricity 0.12 EUR per kWh (A2 pdf p16 / printed p13, Table B-18, net, 2016), times 1.4845. The articulated bus (Gelenkbus, 18 m) has other rows (0.44 l per km; battery 2.70 kWh per km) and is not a preset.
+- **The German presets have no labour.** Wages and maintenance labour are never converted from Germany (design section 12.1), so `diesel12m_DE` and `battery12m_DE` give no `vehicleOperationsPerRevenueHour` and no maintenance rates. A German scenario supplies them in its own cost file. The overhead share 0.30 of the German presets is the US NTD value reused (`unsourced`).
 
 ## Doubts
 
@@ -161,7 +159,7 @@ Sources and derivations:
 4. **The EU defaults changed against the design's Appendix A.** The Standardisierte Bewertung tables were read after Appendix A was written, and the tables win: one person per station (was 1.3), no overhead surcharge (was 10 %), the electricity price of Table B-18 (was 0.12 USD, unsourced), cabin and rope masses of Table B-14 (were unsourced), and the lifetimes. The Bonn check of the design (operating cost 4.72 M USD a year against Bonn's planning figure of 3.9 M EUR = 4.41 M USD, +7 %) used the old values. With the new EU values the same arithmetic gives about 4.22 M USD (-4 %); the cost model has to restate the check and pin the number.
 5. **Lifetimes.** The design's structures at 50 years rest on one NKU (Wuppertal) and sit between the German 30 (supports) and 60 (stations). The 15 years for cabins and ropes is a blend of unsourced weight: German rows are 25, 30 and 10. The German table has no row for foundations. The NTD useful-life flag for Telluride shows that US operators run cabins beyond 25 years (52 of 71 cabins after 29 years).
 6. **Maintenance.** One flat 1.2 % comes from a 2006 price-base NKU that is not comparable with the 2016+ tables. The German 2016+ rates are 0.9 to 1.5 % per part, and cabins 3.5 % of the cabin price. The Bonn NKU poster implies 0.71 % of 66 M EUR for the fixed infrastructure, on a different definition.
-7. **The German bus maintenance rates include labour**, and wages are never converted from Germany. They are converted anyway in the German presets, because the Standardisierte Bewertung gives them as one rate and the German scenarios (Braunschweig, later) are priced at German level. The owner may prefer the NTD rates.
+7. **The German presets are incomplete on purpose.** Labour (operations and maintenance) is never converted from Germany, so the German bus types lack it; a scenario that maps a line to such a type must supply the rates, and the cost model reports a `COSTS` problem otherwise. The Standardisierte Bewertung maintenance rates (Table B-12) are recorded in the research note `2026-10-30-v2-german-cost-tables.md` for a scenario author who wants to use them.
 8. **Insurance and overhead.** No German table has insurance. The US overhead of 0.21 comes from one contractor-run agency; the bus overhead of 0.30 from another.
 9. **Energy.** The sourced μ values come from ski ropeways at 3 to 5 m/s. Station auxiliaries, regeneration and (for BDG) masses have no source. The standard method of the Standardisierte Bewertung (A3 Formula 52) is a full-load figure and lies 25 % (Bonn) to 80 % (Wuppertal) above the planning figures; its fraction layout was garbled in the extraction, so it is not used. Bonn's 4.5 GWh a year is a planning basis; Wuppertal's 2.2 GWh a year is a derivation from Koblenz.
 10. **NTD operating cost includes the contractor.** RY2024 and RY2025 expenses of Sioux Area Metro are 97 % purchased transportation; the cost split by function is a contract allocation. The simulated Sioux Falls bus network runs much more service than the real one, so its simulated cost is higher than the NTD figure.
@@ -187,9 +185,14 @@ The register of the research notes has 60 entries; these are the ones the defaul
 | C1 | D | NTD, data.transportation.gov, Sioux Area Metro (NTD ID 80002): `ekg5-frzt`, `wwdp-t4re`, `dkxx-zjd6`, `j5uj-anzx`, `8ehq-7his`, `nimp-626k`, `uyv8-9jek`, filtered by `ntd_id=80002` | Bus operations, maintenance, fuel economy, overhead, wages |
 | C2 | D | PwC E-Bus-Radar via boerse-online.de (dpa, 15.03.2026) and electrive.net (02.04.2026) | German bus prices |
 | C4 | D | Arkansas Democrat-Gazette, 27.04.2022. https://www.nwaonline.com/news/2022/apr/27/rock-region-metro-approves-56m-purchase-of-its/ | US bus prices |
+| R1 | D, S | Research note `2026-10-29-v2-costs-energy.md`, section 1.2a: capex of the European projects (Ajaccio, Berlin IGA, Cablebús, Câble C1, Mi Teleférico, Bonn, Toulouse, Wuppertal, Koblenz, Burnaby) | Capex per km, EU |
+| R2 | D, S | Research note `2026-10-29-v2-costs-energy.md`, section 1.4b: observed energy (Bonn 7.6 kWh per cabin-hour, ski line 5.75, Doha 125-150 kW per km, Wuppertal) | Energy rates per cabin-hour and per km |
+| R3 | D (secondary) | Research note `2026-10-30-v2-us-cable-car-costs.md`, sections 2 and 3: US and Canadian capex per km and the proposed US parameter set | Capex per km, US |
+| B23 | S | Burnaby Mountain gondola transit feasibility study, TransLink 2018. https://www.translink.ca/-/media/translink/documents/plans-and-projects/rapid-transit/burnaby-mountain-gondola/2018-burnaby-mountain-gondola-transit-feasibility-study.pdf | Burnaby capex and insurance |
+| C6 | D | sustainable-bus.com, "Electric bus range: focus on electricity consumption". https://www.sustainable-bus.com/news/electric-bus-range-focus-on-electricity-consumption-a-sum-up/ | Battery bus kWh per km |
 | C12 | S | FRED GASDESMWA (Midwest diesel) and EIA state electricity profile | Diesel price |
 | D1, D2 | D | FRED: EXUSEU (annual USD per EUR) and CPIAUCNS (CPI-U annual average). https://fred.stlouisfed.org/graph/fredgraph.csv?id=EXUSEU and `id=CPIAUCNS` | Conversion factors |
-| N1 to N6 | D | NTD mode TR (aerial tramway), data.transportation.gov: `ekg5-frzt`, `wwdp-t4re`, `dkxx-zjd6`, `j5uj-anzx`, `8ehq-7his`, `nimp-626k`; Portland Streetcar (00058) and Town of Mountain Village (80256) | US cable car operating cost, insurance, overhead |
+| N1, N2, N3, N4, N5, N6 | D | NTD mode TR (aerial tramway), data.transportation.gov: `ekg5-frzt`, `wwdp-t4re`, `dkxx-zjd6`, `j5uj-anzx`, `8ehq-7his`, `nimp-626k`; Portland Streetcar (00058) and Town of Mountain Village (80256) | US cable car operating cost, insurance, overhead |
 | P1 | D (secondary) | LiftBlog, 2016-11-08, "Georgetown-Rosslyn gondola is viable". https://liftblog.com/2016/11/08/georgetown-rosslyn-gondola-is-viable-study-says/ | US capex |
 | P2 | D (secondary) | LiftBlog, 2016-11-07, "Telluride weighs future of Mountain Village gondola". https://liftblog.com/2016/11/07/telluride-weighs-future-of-mountain-village-gondola/ | Telluride capex, cabin price |
 | P3 | D (secondary) | KY3, "Plans for $260 million gondola project move forward in Branson". https://www.ky3.com/content/news/Plans-for-260-million-gondola-project-move-forward-in-Branson--485966931.html | Branson capex |
