@@ -199,9 +199,9 @@ class CablecarEvaluatorTest {
 		List<RouteStop> stops = List.of(
 				stop("A", areaAtA), stop("B", OptionalDouble.empty()), stop("C", OptionalDouble.empty()));
 		Route route = new Route(ROUTE, 0, 86400, headwaySeconds, stops);
-		Line line = new Line("cc_line", CABIN, List.of(), List.of(route));
+		Line line = new Line("cc_line", CABIN, Optional.empty(), List.of(), List.of(route));
 		return new CablecarSpecification(null, List.of(new CabinType(CABIN, capacity)), List.of(), List.of(),
-				List.of(), List.of(line));
+				List.of(), List.of(line), List.of());
 	}
 
 	private static RouteStop stop(String station, OptionalDouble area) {

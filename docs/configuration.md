@@ -2,16 +2,18 @@
 
 [← Documentation index](README.md)
 
-The `cablecar` config group has four parameters. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
+The `cablecar` config group has four parameters and the parameter set `fare`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
 
 ## Config group `cablecar`
 
 | Parameter | Type and default | Meaning |
 |---|---|---|
-| `cablecarFile` | string, required | Path to `cablecar.xml`, relative to the config file. |
+| `cablecarFile` | string, required for `CablecarSupplyBuilder.addCablecars` | Path to `cablecar.xml`, relative to the config file. A run without a cable car (only the fare) needs none. |
 | `writeAnalysisInterval` | int >= 0, 1 | Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (`cablecar_stats.csv` and others) are written in every iteration. Operation and events are not affected. |
 | `writeGeometry` | boolean, true | Write the geometry once at startup. A section with one point after removing repeated points is left out, with a warning, because a LineString needs two. |
 | `analysis` | boolean, true | Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off. |
+| `outsideWaitingUtilsPerHour` | double, 0 | Utility per hour of waiting outside a full waiting area. A disutility is negative, for example -1. Each walk-in throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` with this rate times the hours outside. One value for all stations; 0 switches it off. Must be finite: NaN or an infinite value stops the run with `WAITING_AREA`. See [Model](model.md#waiting-area-limit). |
+| `sampleSize` | double in [0.001, 1], 1 | The population sample *f*; at least 0.001, which brings 999 companions per agent. Below 1, every agent who joins a cable car queue brings 1/*f* − 1 companions, who queue, take seats, ride and alight like persons but are not MATSim agents. Set it to `qsim.flowCapacityFactor`; the validator warns if they differ. Not supported with capacity learning. See [Model](model.md#samples-below-100-). |
 
 In a config file the group looks like this:
 
@@ -24,9 +26,44 @@ In a config file the group looks like this:
 </module>
 ```
 
-The config check rejects a missing `cablecarFile` and a negative `writeAnalysisInterval`. The cabin trajectories are written in the same iterations as the per-iteration analysis files.
+The config check rejects a negative `writeAnalysisInterval`; `addCablecars` fails with `cablecar.cablecarFile is required` if the file is missing. The cabin trajectories are written in the same iterations as the per-iteration analysis files.
 
 The KPI files and charts add no parameters. They use three settings of other groups: `controller.createGraphsInterval` decides in which iterations the charts are drawn (0 switches them off), `global.defaultDelimiter` is the separator of every CSV file, and `controller.firstIteration` is the baseline of the mode before in `cablecar_mode_shift.csv`. The last iteration is the one the controller reports as last, so a run that a termination criterion ends early still writes its last iteration. The files and charts are in [Analysis](analysis.md).
+
+## Pt fare
+
+The parameter set `fare` of the `cablecar` group charges one pt fare per trip, with an optional surcharge for trips with a cable car ride. `Cablecar.install` always installs it, with or without a cable car; with the fare off (the default) it binds nothing and no money event is thrown.
+
+| Parameter | Type and default | Meaning |
+|---|---|---|
+| `fare` | number >= 0, 0 (off) | Money per pt trip. |
+| `cablecarSurcharge` | number >= 0, 0 | Extra money per pt trip with at least one cable car ride. |
+| `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge: it adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. |
+| `transactionPartner` | string, `pt operator` | Written into the money events. |
+| parameter set `fareClass` | none | A fare by age: `minAge`, `maxAge` (both inclusive) and `fare`. The age is the person attribute `age`. A person without the attribute, or outside all classes, pays `fare`. |
+
+```xml
+<module name="cablecar">
+	<parameterset type="fare">
+		<param name="fare" value="1.5" />
+		<param name="cablecarSurcharge" value="0.0" />
+		<parameterset type="fareClass">
+			<param name="minAge" value="65" />
+			<param name="maxAge" value="200" />
+			<param name="fare" value="0.75" />
+		</parameterset>
+	</parameterset>
+</module>
+```
+
+How it charges:
+
+- **One fare per trip.** A trip runs from one real activity to the next; stage activities such as `pt interaction` do not end it. Transfers inside a trip are free, bus to bus and bus to cable car. A trip with transit rides pays at its first boarding, a trip of walk legs only pays nothing, and the transit drivers never pay.
+- **Surcharge.** One surcharge per trip with a cable car ride, thrown at the first cable car boarding, however many cable car rides the trip has. It does not depend on the fare class: a person of a free class pays the surcharge too.
+- **Money events.** `PersonMoneyEvent` with a negative amount, the purpose `pt fare` or `cablecar surcharge`, the transaction partner, and the reference `trip n` (n counts the person's trips in the iteration from 1). An amount of 0 (a free fare class) throws no event. The score adds `marginalUtilityOfMoney` times the amount.
+- **Revenue by line.** `PtFareHandler.revenueByLine()` splits each fare over the rides of the trip by passenger-km: a cable car ride counts the lengths of the network links of its sections, a bus ride the lengths of the links of the transit route between the boarding and the alighting stop's link. The surcharge goes to the cable car line. A ride still on board at the time of asking counts up to the last facility its vehicle arrived at. A trip without any passenger-km splits equally; the log counts these trips.
+
+The validator reports the code `FARE` for a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, and two classes whose ages overlap. With the surcharge in routing and capacity learning on, it gives a warning with the code `FARE`, not a problem: The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. The money event stays, so the revenue is unchanged. `FareModule` checks it at install time too.
 
 ## Required settings
 
@@ -40,12 +77,12 @@ The existing groups stay in charge, and the cable car module never changes them 
 | `qsim.timeStepSize` = 1 | `TIME_STEP` |
 | `controller.mobsim` = `qsim` (no DSim, no Hermes) | `MOBSIM` |
 | `qsim.numberOfThreads` = 1 | `THREADS` |
-| `qsim.flowCapFactor` and `qsim.storageCapFactor` = 1 | `SAMPLE_SIZE` |
+| `cablecar.sampleSize` in [0.001, 1], and 1 while `swissRailRaptor.useCapacityConstraints` is on; a `cablecar.sampleSize` other than `qsim.flowCapFactor` is only a warning | `SAMPLE_SIZE` |
 | `transit.useTransit` and `transit.usingTransitInMobsim` true | `TRANSIT_OFF` |
 | `swissRailRaptor.transferCalculation` = `Initial` (the default); only then Raptor honours the boarding and alighting flags of the route stops | `TRANSFER_CALCULATION` |
 | a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that `TransformationFactory` can transform to WGS84 (a fictional CRS such as `Atlantis` cannot), while `writeGeometry` is on or `writeAnalysisInterval > 0` | `GEO_TRANSFORM` |
 
-The table names the QSim capacity settings as the validator does. In a config file they are the parameters `flowCapacityFactor` and `storageCapacityFactor` of the module `qsim`.
+The table names the QSim flow capacity as the validator does. In a config file it is the parameter `flowCapacityFactor` of the module `qsim`. A run at any sample size is allowed; the cable car keeps its full scale through the companions of `cablecar.sampleSize`.
 
 A message has one line per problem, for example:
 
@@ -118,6 +155,10 @@ Reading the example:
 - The file has no `geoAnchor` and no geometry. The coordinate system of the scenario can be transformed to WGS84, and the sections are drawn as straight lines.
 - The waiting area is given at the stops that board. It is the area of that station and direction, and areas of different directions are never added up.
 
+### Station access and egress times
+
+A `station` can take two optional attributes: `accessSeconds`, the time to walk from the street into the station, and `egressSeconds`, the time to walk out of it. Both are non-negative whole seconds. `accessSeconds` defaults to 0 and `egressSeconds` defaults to `accessSeconds`. For example, `<station id="S" name="South" x="681360" y="4822060" accessSeconds="60"/>` gives 60 s both ways. The writer leaves them out when they have the default values. See [Station access](model.md#station-access).
+
 ### Geometry, towers and the geo anchor
 
 The grid example, `src/test/resources/cablecar/grid-cablecar.xml`, has a `geoAnchor`, station heights and a section with geometry. These are the parts:
@@ -155,6 +196,7 @@ cablecar
 ├── serviceTimeProfile
 │   └── point
 ├── sharingRule
+├── technology
 ├── station
 └── line
     ├── section
@@ -165,7 +207,7 @@ cablecar
         └── stop
 ```
 
-The top-level elements come in the order of the tree: `geoAnchor` first, `line` last. Elements of one kind may repeat, except `geoAnchor`. The file needs at least one `cabinType`, `serviceTimeProfile`, `station` and `line`. Inside a `line`, sections and routes may come in any order; a route may precede the sections it uses.
+The top-level elements come in the order of the tree: `geoAnchor` first, `line` last. Elements of one kind may repeat, except `geoAnchor`. The file needs at least one `cabinType`, `serviceTimeProfile`, `station` and `line`; if every line names a [technology](#technologies), it needs no `cabinType`, and if any line does, no `serviceTimeProfile`. Inside a `line`, sections and routes may come in any order; a route may precede the sections it uses.
 
 The reader throws a `CablecarFormatException` with a message that names the element, for example `unknown station 'X' in route 'AC' of line 'L1'`. It rejects:
 
@@ -188,8 +230,9 @@ Route ids should be unique in the whole file. The generated ids start with `cc_`
 | `serviceTimeProfile` | `id`, `type`, the parameters of the type, optional `truncMin` and `truncMax` | See [Service time profiles](#service-time-profiles). |
 | `point` | `value`, `cumulativeProbability` | Both required. A point of the CDF of an empirical profile, and only allowed there. |
 | `sharingRule` | `id`, `partySize`, `aloneUpToQueue`, `fullFromQueue` | All required, all integers. See [Sharing rule element](#sharing-rule-element). |
+| `technology` | `id`, optional `basedOn`, `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile`, `ropeCouplingSeconds` | See [Technologies](#technologies). |
 | `station` | `id`, `x`, `y`, optional `name`, `z` | `x` and `y` are in the scenario's coordinate system. `name` defaults to the id. `z` is an absolute height. |
-| `line` | `id`, `cabinType` | Both required. `cabinType` is the id of a `cabinType`. |
+| `line` | `id`, `cabinType`, optional `technology`, `cabins` | `id` is required. `cabinType` is the id of a `cabinType` and is required unless the line names a `technology`. See [Technologies](#technologies). |
 | `section` | `id`, `from`, `to`, `travelTimeSeconds`, optional `distanceMeters` | `from` and `to` are station ids. `travelTimeSeconds` is the travel time in whole seconds. `distanceMeters` is the operational distance; without it the distance is the straight line between the two stations. A route may run a section in either direction. |
 | `geometry` | none | At most one per section. Holds the `vertex` elements, at least two. |
 | `vertex` | `station`, or `x` and `y` with an optional `z` | A station vertex names a station and takes no coordinates. A point vertex needs `x` and `y`; `z` is its absolute height. |
@@ -211,9 +254,61 @@ The ids of cabin types, profiles, sharing rules, stations and lines are unique i
 | `alightingProfile` | at every stop after the first | The service time profile of alighting. |
 | `boardingProfile` | at a stop that boards | The service time profile of boarding. |
 | `sharingRule` | no | A sharing rule. Only at a stop that boards. |
-| `waitingAreaSquareMeters` | no | The waiting area of this station and direction in m². Only at a stop that boards, and greater than 0. |
+| `waitingAreaSquareMeters` | no | The waiting area of this station and direction in m². Only at a stop that boards, and greater than 0. Without `waitingAreaCapacity` the area is used by the analysis only. |
+| `waitingAreaCapacity` | no, default no limit | The persons the waiting area holds; the others wait outside. A whole number of at least 1, or `auto`, which means ⌊`waitingAreaSquareMeters` / 0.30⌋, the LOS D bound (60 m² give 200 persons). `auto` needs `waitingAreaSquareMeters`. Only at a stop that boards. The expanded file (`output_cablecar.xml`) holds the number. See [Model](model.md#waiting-area-limit). |
+| `walkInSeconds` | no, default 10 | The time from taking a free place in the waiting area to the earliest boarding start. Finite and not negative. Used only with `waitingAreaCapacity`. |
 
 A stop boards if it gives a boarding attribute (`boardingOpen`, `boardingClose`, `ropeCoupling` or `boardingProfile`) and is not the last stop of its route. The last stop only alights. At a stop that boards, the offsets must obey `0 <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling`. [Model](model.md#timeline-of-a-cabin-visit) explains what the windows do.
+
+### Technologies
+
+A line may name a `technology`, which fills in what the file leaves out. The file is expanded before it is validated (`CablecarPresets.expand`), so the validator, the supply builder and the analysis only see explicit values. A file without technologies is read as before.
+
+```xml
+<line id="L1" technology="MDG">
+	<section id="SM" from="S" to="M" distanceMeters="1606"/>
+	<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00">
+		<stop station="S"/>
+		<stop station="M"/>
+		<stop station="N"/>
+	</route>
+</line>
+```
+
+**Built-in technologies.** All have a rope coupling of 4 s, the boarding profile `v1-board` and the alighting profile `v1-alight`.
+
+| Id | Capacity | Headway | Rope speed |
+|---|---|---|---|
+| `MDG` | 8 | 8 s | 6.0 m/s |
+| `BDG` | 15 | 12 s | 7.0 m/s |
+| `TDG` | 35 | 21 s | 7.5 m/s |
+| `TDG_TRI` | 20 | 9 s | 7.5 m/s |
+
+`v1-board` is triangular 1.0 / 1.4 / 2.0 s and `v1-alight` is triangular 0.6 / 0.9 / 1.2 s. They are added to the expanded specification only if a technology uses them and the file does not define profiles with these ids.
+
+**Own technologies.** A `technology` element has an `id` and any of `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile` and `ropeCouplingSeconds`. `basedOn` names another technology that supplies what this one leaves out. A technology of the file with the id of a built-in replaces it; if it names itself in `basedOn` (for example `<technology id="MDG" basedOn="MDG" capacity="6"/>`), it is based on the built-in with that id, and is not a cycle.
+
+**Precedence.** An explicit attribute beats the technology, and a technology beats its `basedOn`: the `cabinType` of the line, the `headwaySeconds` of a route, the `travelTimeSeconds` of a section, and the windows and profiles of a stop.
+
+**Cabin type.** A technology line without `cabinType` gets a cabin type named like the technology, with the capacity of the technology. If the file already has a cabin type with that id, the line uses it, and the log warns if its capacity differs from the technology's.
+
+**Windows.** They follow the effective capacity *C*, that is the capacity of the cabin type if the line gives one, else of the technology. With *B* = ceil(*C* x largest boarding duration) and *A* = ceil(*C* x largest alighting duration):
+
+| Stop | Alighting | Boarding | `ropeCoupling` |
+|---|---|---|---|
+| first | none | 0 to *B* | *B* + coupling |
+| middle | 0 to *A* | *A* to *A* + *B* | *A* + *B* + coupling |
+| last | 0 to *A* | none | none |
+
+For MDG (*C* = 8) the first stop boards 0 to 16 with the rope at 20, a middle stop alights 0 to 10 and boards 10 to 26 with the rope at 30. With a 6-seat cabin type on MDG, boarding is 12 s and alighting 8 s. The `ropeCoupling` of a stop is its boarding close plus the coupling, also when `boardingClose` is given. Every middle stop of a technology line boards and alights; a middle stop that only lets people out or in needs explicit attributes. Explicit stop attributes override the windows one by one. A technology whose profile has no finite maximum, or that gives no profile, cannot give windows (`TECHNOLOGY`).
+
+**Travel time.** `travelTimeSeconds` may be left out on a technology line. It is ceil(distance / rope speed), where the distance is `distanceMeters`, else the length of the geometry, else the straight line between the stations.
+
+**Cabins.** A line may give `cabins`, the number of cabins on the rope, instead of the headways of its routes. The round trip is the sum over the routes of the line of the arrival offset of the last stop. The dwell and rope coupling at the first stop of each route are already in that offset, and a cabin's arrival at the last stop of one route is its arrival at the first stop of the reverse route, so nothing is added for the turn. The headway is ceil(round trip / `cabins`) and is the same for all routes of the line. `cabins` is resolved into the headway and does not appear in `output_cablecar.xml`.
+
+**Output.** The run writes the expanded specification to the output directory as `output_cablecar.xml` at startup, whatever `cablecar.analysis` says. It keeps the `technology` of each line, lists the technologies that were used (the built-ins too), and gives every line its cabin type, so it documents what the run used and reads back to the same specification.
+
+The problems of an expansion have the code `TECHNOLOGY`, see [Validation codes](#validation-codes). A line without a technology keeps the v1 rules: a missing `cabinType`, `headwaySeconds` or `travelTimeSeconds` is a format error.
 
 ### Service time profiles
 
@@ -289,7 +384,8 @@ The validator reports every problem with a code and a location, for example `rou
 | `UNBOUNDED_PROFILE` | A gamma or lognormal profile has no truncation. |
 | `NON_POSITIVE_DURATION` | The smallest possible duration of a profile is <= 0. |
 | `SHARING_RULE` | `partySize < 1`, `aloneUpToQueue < 0` or `fullFromQueue <= aloneUpToQueue`; a stop references a rule with a `partySize` above the line's capacity; or a stop that does not board references a rule. |
-| `WAITING_AREA` | `waitingAreaSquareMeters <= 0`, or a stop that does not board gives an area. |
+| `WAITING_AREA` | `waitingAreaSquareMeters <= 0`; a stop that does not board gives an area or a `waitingAreaCapacity`; `waitingAreaCapacity` is below 1; `walkInSeconds` is negative or not finite; or `waitingAreaCapacity="auto"` comes without `waitingAreaSquareMeters`, which the expansion reports before the validator runs. Warning only, the run goes on: `waitingAreaCapacity` is below the cabin capacity, so a cabin can never fill; `CablecarScenarioValidator.warnings` reports it, and `CablecarSupplyBuilder.addCablecars` logs it. |
 | `START_TIME` | A defined `qsim.startTime` is after the earliest cabin arrival at the first stop of a route. The arrival is the first departure minus the boarding close (or alighting close) of that stop, as the cabins are scheduled. An undefined start time is accepted. |
 | `TRUNCATION` | The truncation leaves no probability: `F(truncMax) - F(truncMin) <= 0` for a triangular, gamma, lognormal or empirical profile. A constant profile has no truncation. |
+| `TECHNOLOGY` | The expansion of a technology fails: a technology or `basedOn` is unknown, `basedOn` forms a cycle, a value that is needed is missing (capacity, headway, rope speed, rope coupling, or a profile for a window), a profile has no finite maximum, `cabins` is below 1, or `cabins` comes with a `headwaySeconds` on a route of the line. All problems are reported together, and the same message only once (a missing profile is not repeated for every stop); the expansion runs before the validator. |
 | `PROFILE_PARAMETERS` | The parameters of a distribution cannot be used: a triangular profile needs finite values with `min < max` and `min <= mode <= max`; a gamma profile needs a positive, finite `shape` and `scale`; a lognormal profile needs a finite `mu` and a positive, finite `sigma`. The message names the parameter. The truncation check is skipped for that profile. |

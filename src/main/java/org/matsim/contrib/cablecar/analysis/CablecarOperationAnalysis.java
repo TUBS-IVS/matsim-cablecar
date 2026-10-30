@@ -61,7 +61,8 @@ import org.matsim.vehicles.Vehicle;
  * {@code CablecarIds.link(routeId, k + 1)}, which the supply builder sets to the section's distance. A cabin's arrival
  * at stop k + 1 after its last departure at stop k adds this length to the cabin-km. A cabin run is a cabin with at
  * least one departure, and its cabin-hours are the last arrival after the first departure minus the first departure. The
- * section loads and the close reasons come from the {@link CablecarStopVisitClosedEvent}s.
+ * section loads and the close reasons come from the {@link CablecarStopVisitClosedEvent}s. Their occupancy counts the
+ * companions of a sample below 100 % (§11.2), so the loads, the mean occupancy and the free seats have full scale.
  */
 public final class CablecarOperationAnalysis implements VehicleArrivesAtFacilityEventHandler,
 		VehicleDepartsAtFacilityEventHandler, CablecarStopVisitClosedEventHandler {

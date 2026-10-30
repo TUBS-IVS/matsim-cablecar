@@ -52,6 +52,29 @@ The boarding windows last 24 s, so a full cabin can board (10 seats at up to 2.0
 The buses run until 23:00; the cable car stops at 20:00 on purpose, so that the trips after 20:00 show how the network
 works without it.
 
+## Variants
+
+The line comes in five files of `scenarios/siouxfalls/`, all with the same stations, sections and routes. Every station
+has an access and an egress time of 60 s (`accessSeconds="60"`). Run one with `--cablecar <file>`; the default is
+`cablecar.xml`.
+
+| File | Technology | Cabin | Headway | Travel times S-M, M-N | Windows (s after the cabin's arrival) |
+|---|---|---|---|---|---|
+| `cablecar.xml` | none, explicit values | 10 seats | 12 s | 268, 374 | first stop boards 0 to 24, rope at 28; middle stop alights 0 to 12, boards 12 to 36, rope at 40 |
+| `cablecar-mdg.xml` | `MDG` | 8 seats | 8 s | 268, 374 | first stop boards 0 to 16, rope at 20; middle stop alights 0 to 10, boards 10 to 26, rope at 30 |
+| `cablecar-bdg.xml` | `BDG` | 15 seats | 12 s | 230, 321 | first stop boards 0 to 30, rope at 34; middle stop alights 0 to 18, boards 18 to 48, rope at 52 |
+| `cablecar-tdg.xml` | `TDG` | 35 seats | 21 s | 215, 299 | first stop boards 0 to 70, rope at 74; middle stop alights 0 to 42, boards 42 to 112, rope at 116 |
+| `cablecar-6seat.xml` | none, explicit values | 6 seats | 12 s | 268, 374 | first stop boards 0 to 12, rope at 16; middle stop alights 0 to 8, boards 8 to 20, rope at 24; last stop alights 0 to 8 |
+
+The three technology files name only the technology and the distances (`distanceMeters` 1,606 m and 2,241 m). The
+preset gives the cabin, the headway, the travel times (`ceil(distance / rope speed)`), the windows and the profiles, see
+[Technologies](configuration.md#technologies). The MDG travel times equal the v1 values of `cablecar.xml`.
+
+The 6-seat file keeps the 12 s headway of the reference, so only the cabin size differs: 1,800 persons per hour and
+direction instead of 3,000. Its windows follow the full-cabin rule (boarding 12 s, alighting 8 s). The reference keeps
+its 24 s windows (wider than the 20 s a full 10-seat cabin needs), and only the 6-seat file uses the full-cabin
+rule. The waiting areas are 60 m2 in every file.
+
 ## Setup and command
 
 `RunCablecarSiouxFalls` loads `scenarios/siouxfalls/config.xml`, adds the SBB and cable car groups
@@ -65,6 +88,30 @@ iterations and in the first and last iteration. MATSim 2026.0, JDK 25, full 100 
 MAVEN_OPTS=-Xmx8g ./mvnw -o exec:java -Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls \
 	-Dexec.args="--output output/siouxfalls-example --iterations 100"
 ```
+
+Command line, the protocol of the calibration scripts:
+
+```
+[run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
+      [--runId <id>] --iterations <n> [--config:<module>.<param>=<value> ...]
+```
+
+| Option | Meaning |
+|---|---|
+| `run` | A leading `run` is accepted and ignored. |
+| `--config <file>` | The MATSim config, default `scenarios/siouxfalls/config.xml`. |
+| `--cablecar <file>` | The cable car file, replaces `cablecarFile` of the `cablecar` module. |
+| `--no-cablecar` | Runs without a cable car. The fare of the config stays, so this is the base run of a calibration with prices but without the cable car. Not combinable with `--cablecar`. |
+| `--yaml <file>` | Sets the mode constants from `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`). |
+| `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
+| `--runId <id>` | Run id; it prefixes the output files. |
+| `--config:<module>.<param>=<value>` | Sets any config parameter, applied last. |
+
+The output is written as gzip. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+
+The prices of the config are the v2 prices of design section 9: car `monetaryDistanceRate` -0.00015, a pt fare of 1.5 per trip (`cablecar` module, parameter set `fare`), and the mode constants car -0.246 and pt 0.052. The constants are start values for the calibration (section 9.4), not calibrated ones. See [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
+
+The results below come from the run with the old prices (car `monetaryDistanceRate` -0.0004, no fare, calibrated constants); the config now carries the v2 prices.
 
 100 iterations (0 to 100) took about an hour (08:10-09:07) on the development machine, with no exception. The log has
 one harmless Guice warning (ASM cannot read the class file version of JDK 25) and the usual flow capacity warnings.

@@ -178,6 +178,17 @@ public final class CablecarCharts {
 					chart.addSeries(unique(used, stop.name(), stop.routeId()),
 							minutes.stream().mapToDouble(m -> m.minute() / 60.0).toArray(),
 							minutes.stream().mapToDouble(MinuteStats::maxWaiting).toArray());
+					// at a stop where people waited outside, the mean number inside and outside shows where the queue stood
+					boolean limited = evaluations.stream().map(StationEvaluation::measures)
+							.anyMatch(m -> m.routeId().equals(stop.routeId()) && m.stationId().equals(stop.stationId())
+									&& m.maxOutside() > 0);
+					if (limited) {
+						double[] hours = minutes.stream().mapToDouble(m -> m.minute() / 60.0).toArray();
+						chart.addSeries(unique(used, stop.name() + " inside", stop.routeId()), hours,
+								minutes.stream().mapToDouble(MinuteStats::waitingInside).toArray());
+						chart.addSeries(unique(used, stop.name() + " outside", stop.routeId()), hours,
+								minutes.stream().mapToDouble(MinuteStats::waitingOutside).toArray());
+					}
 				}
 				areaMarker(chart.getChart().getXYPlot(), spec, l);
 				saveDay(chart, iterationFile, "queue", l);

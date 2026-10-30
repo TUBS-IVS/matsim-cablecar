@@ -28,12 +28,15 @@ package org.matsim.contrib.cablecar.supply;
  */
 public record ValidationProblem(Code code, String location, String message) {
 
-	/** One code per rule. {@link #BOARDING_BUDGET} is only reported as a warning, all other codes as problems. */
+	/**
+	 * One code per rule. {@link #BOARDING_BUDGET} is only reported as a warning, {@link #WAITING_AREA} as a problem or,
+	 * for a capacity below the cabin capacity, as a warning, all other codes as problems.
+	 */
 	public enum Code {
 		MISSING_REFERENCE, WINDOW_ORDER, WHOLE_SECONDS, HEADWAY, TRAVEL_TIME, ALIGHTING_BUDGET, BOARDING_SUPPORT,
 		BOARDING_BUDGET, UNBOUNDED_PROFILE, NON_POSITIVE_DURATION, SHARING_RULE, WAITING_AREA, NOT_DETERMINISTIC,
 		PASSENGER_MODE, MAIN_MODE, TIME_STEP, MOBSIM, THREADS, SAMPLE_SIZE, TRANSIT_OFF, GEO_TRANSFORM, TRANSFER_CALCULATION,
-		START_TIME, TRUNCATION, PROFILE_PARAMETERS
+		START_TIME, TRUNCATION, PROFILE_PARAMETERS, FARE, ACCESS_TIME, TECHNOLOGY
 	}
 
 	@Override

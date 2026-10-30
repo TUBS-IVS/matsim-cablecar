@@ -27,6 +27,9 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 
@@ -41,12 +44,17 @@ import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.contrib.cablecar.testing.AnalysisFiles;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
+import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.TerminationCriterion;
+import org.matsim.core.events.EventsUtils;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.testcases.MatsimTestUtils;
@@ -84,6 +92,111 @@ class GridKpiTest {
 		assertThat(sumColumn(iterationFile("kpi", 1, "cablecar_od.csv"), "rides")).isEqualTo(boardings);
 		assertThat(events.ofType(TransitDriverStartsEvent.class))
 			.anySatisfy(e -> assertThat(e.getVehicleId().toString()).startsWith("cc_"));
+	}
+
+	/** C11: with a waiting area of one person at A, people wait outside, and every file reports them the same way. */
+	@Test
+	void kpiConsistencyRulesHoldWithAWaitingAreaLimit() throws IOException {
+		Config config = config("limit", "fixture-6seat.xml");
+		Path file = Path.of(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile());
+		String text = Files.readString(file, StandardCharsets.UTF_8);
+		assertThat(text).contains("boardingProfile=\"one\"/>");
+		Files.writeString(file, text.replace("boardingProfile=\"one\"/>",
+			"boardingProfile=\"one\" waitingAreaSquareMeters=\"60\" waitingAreaCapacity=\"1\" walkInSeconds=\"2\"/>"), StandardCharsets.UTF_8);
+		run("limit", config, 13);
+
+		String stations = iterationFile("limit", 0, "cablecar_stations.csv");
+		CSVRecord a = parse(stations, ";").stream().filter(r -> r.get("station").equals("A")).findFirst().orElseThrow();
+		int walkIns = Integer.parseInt(a.get("walkIns"));
+		assertThat(walkIns).isPositive();
+		// one place inside: everybody waiting beyond it is outside, so the most outside is one less than the most waiting
+		int maxWaiting = Integer.parseInt(a.get("maxWaiting"));
+		assertThat(Integer.parseInt(a.get("maxOutside"))).isBetween(maxWaiting - 1, maxWaiting);
+		// at most one person stands inside on the 60 m²
+		assertThat(Double.parseDouble(a.get("areaPerPersonAtPeak"))).isEqualTo(60.0);
+		assertThat(a.get("areaLos")).isEqualTo("A");
+		assertThat(Double.parseDouble(a.get("outsideWaitMean"))).isPositive()
+			.isLessThanOrEqualTo(Double.parseDouble(a.get("outsideWaitMax")));
+		// the stop at B has no queue: nobody waits outside there
+		CSVRecord b = parse(stations, ";").stream().filter(r -> r.get("station").equals("B")).findFirst().orElseThrow();
+		assertThat(b.get("walkIns")).isEqualTo("0");
+		assertThat(b.get("maxOutside")).isEqualTo("0");
+		assertThat(b.get("outsideWaitMean")).isEmpty();
+
+		// the line KPI is the largest station value, and the boardings do not change
+		List<CSVRecord> stats = parse(outputFile("limit", "cablecar_stats.csv"), ";");
+		assertThat(stats.getFirst().get("maxOutside")).isEqualTo(a.get("maxOutside"));
+		assertThat(stats.getFirst().get("rides")).isEqualTo(a.get("boardings"));
+
+		// per minute: inside and outside add up to the mean waiting, and somebody waits outside
+		List<CSVRecord> minutes = parse(iterationFile("limit", 0, "cablecar_queue_per_minute.csv"), ";").stream()
+			.filter(r -> r.get("station").equals("A")).toList();
+		assertThat(minutes).allSatisfy(r -> assertThat(Double.parseDouble(r.get("waitingInside"))
+			+ Double.parseDouble(r.get("waitingOutside"))).isCloseTo(Double.parseDouble(r.get("meanWaiting")),
+				org.assertj.core.api.Assertions.within(1e-9)));
+		assertThat(minutes).anySatisfy(r -> assertThat(Double.parseDouble(r.get("waitingOutside"))).isPositive());
+
+		// the operation file counts the cabins that left because a head was walking in
+		assertThat(parse(iterationFile("limit", 0, "cablecar_operation.csv"), ";").stream()
+			.mapToInt(r -> Integer.parseInt(r.get("walkIn"))).sum()).isEqualTo(2);
+		assertThat(new File(iterationFile("limit", 0, "cablecar_queue_L1.png"))).exists();
+	}
+
+	/**
+	 * A2 (§11.2): at a sample of 50 % each of the six agents brings one companion. Every file counts the companions as
+	 * persons, and the consistency rules of the KPI design (§9) hold with them; the pt trip share stays per agent.
+	 */
+	@Test
+	void kpiConsistencyRulesHoldWithCompanions() throws IOException {
+		Config config = config("sampled", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(0.5);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 6, 0.0, 0.0, "fixed_");
+		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
+
+		// KPI design §9: the rides equal the boardings, the transfer sides and the OD sum to the rides, and the
+		// mode-shift total equals the line's cable car trips
+		String stations = iterationFile("sampled", 0, "cablecar_stations.csv");
+		int boardings = AnalysisFiles.readStations(stations).stream().mapToInt(AnalysisFiles.StationRow::boardings).sum();
+		int alightings = AnalysisFiles.readStations(stations).stream().mapToInt(AnalysisFiles.StationRow::alightings).sum();
+		CSVRecord stats = parse(outputFile("sampled", "cablecar_stats.csv"), ";").getFirst();
+		int rides = Integer.parseInt(stats.get("rides"));
+		assertThat(rides).isEqualTo(boardings);
+		assertThat(sum(iterationFile("sampled", 0, "cablecar_transfers.csv"), "access")).isEqualTo(rides);
+		assertThat(sum(iterationFile("sampled", 0, "cablecar_transfers.csv"), "egress")).isEqualTo(alightings);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_od.csv"), "rides")).isEqualTo(rides);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_boardings.csv"), "boardings")).isEqualTo(boardings);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_boardings.csv"), "alightings")).isEqualTo(alightings);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "boarded")).isEqualTo(boardings);
+		int queueEntries = sumColumn(iterationFile("sampled", 0, "cablecar_queue_per_minute.csv"), "queueEntries");
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "queueEntries")).isEqualTo(queueEntries);
+		CablecarRideAnalysis rideAnalysis = new CablecarRideAnalysis(CablecarServiceIndex.build(
+			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
+			scenario.getTransitSchedule()), scenario);
+		rideAnalysis.startIteration(0);
+		EventsManager manager = EventsUtils.createEventsManager();
+		manager.addHandler(rideAnalysis);
+		manager.initProcessing();
+		events.iteration(0).forEach(manager::processEvent);
+		manager.finishProcessing();
+		CablecarRideAnalysis.LineRides line = rideAnalysis.finish().lines().getFirst();
+		assertThat(rideAnalysis.unmatchedCompanionEvents()).isZero();
+		assertThat(line.rides()).isEqualTo(rides);
+		assertThat(sumColumn(outputFile("sampled", "cablecar_mode_shift.csv"), "cablecarTrips"))
+			.isEqualTo(line.cablecarTrips());
+
+		// and the scale: six agents with one companion each, all served; the pt trip share stays per agent
+		int persons = 12;
+		assertThat(boardings).isEqualTo(persons);
+		assertThat(alightings).isEqualTo(persons);
+		assertThat(queueEntries).isEqualTo(persons);
+		assertThat(line.cablecarTrips()).isEqualTo(persons);
+		assertThat(line.agentCablecarTrips()).isEqualTo(persons / 2);
+		assertThat(stats.get("ptTripShare")).isEqualTo("1");
+		assertThat(stats.get("censored")).isEqualTo("0");
+		List<String> passengers = AnalysisFiles.readPassengerColumn(
+			iterationFile("sampled", 0, "cablecar_passengers.csv.gz"), "person");
+		assertThat(passengers).hasSize(persons).filteredOn(p -> p.endsWith("#c1")).hasSize(persons / 2);
 	}
 
 	/** grid-cablecar.xml with GridRoutingTest.t14's transferring travelers: 7 "xfer_" travelers come by bus F. */

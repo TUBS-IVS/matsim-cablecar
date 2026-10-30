@@ -16,7 +16,7 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 .\mvnw verify
 ```
 
-`verify` builds the project and runs the tests of the default build. The default build skips `CapacityLearningTest`, see [Known limitations](limitations.md#capacity-learning).
+`verify` builds the project and runs the tests of the default build. The default build includes `CapacityLearningTest`, which needs the workaround for matsim-org/matsim-libs#5236, see [Known limitations](limitations.md#capacity-learning).
 
 ## Use as a dependency
 
@@ -109,7 +109,7 @@ All generated ids start with `cc_`. If one of them exists already, or is generat
 `addCablecars` and `CablecarModule` check the other config groups. They fail with a list of problems, and they never change a setting silently. In short:
 
 - `SBBPt` is registered and lists `cablecar` in `deterministicServiceModes`. `cablecar` is neither a transit passenger mode (`transit.transitModes`) nor a QSim main mode (`qsim.mainModes`).
-- QSim runs with a 1 s time step, one thread and a 100 % sample (flow and storage capacity factor 1). The mobsim is `qsim`.
+- QSim runs with a 1 s time step and one thread. The mobsim is `qsim`. Any population sample is allowed; below 100 % set `cablecar.sampleSize` to the sample, see [Model](model.md#samples-below-100-).
 - Transit runs in the mobsim (`transit.useTransit` and `transit.usingTransitInMobsim`).
 - The outputs have a way to WGS84: a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that MATSim can transform. Otherwise switch the outputs off.
 
@@ -138,7 +138,7 @@ In a POSIX shell, use `./mvnw` instead of `.\mvnw`.
 | `routed` | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | 1 | SwissRailRaptor. |
 | `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | 11 (iterations 0 to 10), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
 
-The `learning` profile switches capacity learning on. See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
+The `learning` profile switches capacity learning on; `Cablecar.install` then also installs the workaround for matsim-org/matsim-libs#5236 (`cablecar.raptorOccupancyFix`, default true). See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
 
 ### Sioux Falls example
 
@@ -149,6 +149,29 @@ $env:MAVEN_OPTS = '-Xmx8g'
 .\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls" "-Dexec.args=--output output/siouxfalls-example --iterations 100"
 ```
 
+Command line, the protocol of the calibration scripts:
+
+```
+[run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
+      [--runId <id>] [--sample <f>] --iterations <n> [--config:<module>.<param>=<value> ...]
+```
+
+| Option | Meaning |
+|---|---|
+| `run` | A leading `run` is accepted and ignored. |
+| `--config <file>` | The MATSim config, default `scenarios/siouxfalls/config.xml`. |
+| `--cablecar <file>` | The cable car file, replaces `cablecarFile` of the `cablecar` module. |
+| `--no-cablecar` | Runs without a cable car. The fare of the config stays, so this is the base run of a calibration with prices but without the cable car. Not combinable with `--cablecar`. |
+| `--yaml <file>` | Sets the mode constants from `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`). |
+| `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
+| `--runId <id>` | Run id; it prefixes the output files. |
+| `--sample <f>` | Runs a population sample *f*, 0.001 to 1, for example `--sample 0.1`. See [Samples](samples.md). |
+| `--config:<module>.<param>=<value>` | Sets any config parameter, applied last. |
+
+The output is written as gzip. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+
+The prices of the config are the v2 prices of design section 9: car `monetaryDistanceRate` -0.00015, a pt fare of 1.5 per trip (`cablecar` module, parameter set `fare`), and the mode constants car -0.246 and pt 0.052. The constants are start values for the calibration (section 9.4), not calibrated ones. See [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
+
 The documented run used `MAVEN_OPTS=-Xmx8g` and took about 40 minutes for iterations 0 to 100 on the development machine. The [Sioux Falls example](siouxfalls-cablecar-first-line.md#setup-and-command) page has the command in POSIX form, which also uses Maven's offline mode (`-o`), and the results of the run.
 
 ## Where the outputs land
@@ -158,6 +181,7 @@ Everything goes to the directory given by `--output`, the controller output dire
 | File | Location | Written |
 |---|---|---|
 | `cablecar_geometry.geojson` | Output directory | Once at startup, if `cablecar.writeGeometry` is on (the default). |
+| `output_cablecar.xml` | Output directory | Once at startup. The expanded specification: technologies, cabins and defaults resolved. |
 | `cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv` and the charts `cablecar_stats_*_<line>.png` | Output directory | The files in every iteration. The charts in the last iteration and every `controller.createGraphsInterval`-th iteration, once the run has two iterations. See [Analysis](analysis.md#over-the-iterations). |
 | `N.cablecar_stations.csv`, `N.cablecar_queue_per_minute.csv`, `N.cablecar_passengers.csv.gz`, `N.cablecar_trajectories.json` | `ITERS/it.N/` | In the first iteration, in the last one as the controller reports it (also after an early end by a termination criterion) and every `cablecar.writeAnalysisInterval`-th iteration. Not at all if the interval is 0. |
 | `N.cablecar_boardings.csv`, `N.cablecar_waits.csv`, `N.cablecar_section_loads.csv`, `N.cablecar_transfers.csv`, `N.cablecar_od.csv`, `N.cablecar_operation.csv` and the charts `N.cablecar_*_<line>.png` | `ITERS/it.N/` | The files in the same iterations as the files above. The charts in those iterations that `controller.createGraphsInterval` also selects. See [Analysis](analysis.md#one-day-in-detail). |

@@ -103,6 +103,7 @@ public final class CablecarKpis {
 		int boardings = 0;
 		int waitsAtLeast20 = 0;
 		int maxQueue = 0;
+		int maxOutside = 0;
 		int cabinsLeft = 0;
 		int censored = 0;
 		Optional<Grade> worstArea = Optional.empty();
@@ -114,6 +115,7 @@ public final class CablecarKpis {
 			boardings += m.boardings();
 			waitsAtLeast20 += e.waitsAtLeast20Min();
 			maxQueue = Math.max(maxQueue, m.maxWaiting());
+			maxOutside = Math.max(maxOutside, m.maxOutside());
 			cabinsLeft += m.cabinsLeftWithFreeSeatsWhileWaiting();
 			censored += m.censoredMinimumWaits().size();
 			waits.addAll(m.waits());
@@ -143,7 +145,7 @@ public final class CablecarKpis {
 
 		double passengerKm = lineRides == null ? 0.0 : lineRides.passengerKm();
 		double transferShare = lineRides == null ? Double.NaN : ratio(lineRides.ridesWithTransfer(), lineRides.rides());
-		double ptTripShare = lineRides == null ? Double.NaN : ratio(lineRides.cablecarTrips(), ptTrips);
+		double ptTripShare = lineRides == null ? Double.NaN : ratio(lineRides.agentCablecarTrips(), ptTrips);
 		Map<String, Integer> modes = lineRides == null ? Map.of() : lineRides.tripsByModeBefore();
 
 		SectionHour peak = null;
@@ -171,7 +173,7 @@ public final class CablecarKpis {
 				ratio(passengerKm, seatKm), peak == null ? Double.NaN : (double) peak.passengers() / peak.capacity(),
 				named ? peak.routeId() : "", named ? peak.sectionId() : "",
 				named ? OptionalInt.of(peak.hour()) : OptionalInt.empty(), cabinsLeft, censored,
-				Map.copyOf(modes));
+				Map.copyOf(modes), maxOutside);
 	}
 
 	private static StationStats station(int iteration, CablecarSpecification spec, StationEvaluation e,
@@ -216,13 +218,27 @@ public final class CablecarKpis {
 	 * @param peakSection section of the busiest section hour, empty if the line has no section hours
 	 * @param peakHour clock hour of the busiest section hour
 	 * @param censored waits that are only known as a minimum
+	 * @param maxOutside the largest number waiting outside a full waiting area at one station, 0 without a limit
 	 */
 	public record LineStats(int iteration, String lineId, int rides, double passengerKm, double transferShare,
 			double ptTripShare, double waitMean, double waitMedian, double waitP95, double waitMax, double[] losShares,
 			int waitsAtLeast20Min, int maxQueue, Optional<Grade> worstAreaLos, int cabinRuns, double cabinKm,
 			double cabinHours, double seatKm, double loadFactor, double peakSectionLoad, String peakRoute,
 			String peakSection, OptionalInt peakHour, int cabinsLeftWithFreeSeatsWhileWaiting, int censored,
-			Map<String, Integer> tripsByModeBefore) {
+			Map<String, Integer> tripsByModeBefore, int maxOutside) {
+
+		/** For tests only: a line without a waiting area limit, nobody waits outside. */
+		public LineStats(int iteration, String lineId, int rides, double passengerKm, double transferShare,
+				double ptTripShare, double waitMean, double waitMedian, double waitP95, double waitMax, double[] losShares,
+				int waitsAtLeast20Min, int maxQueue, Optional<Grade> worstAreaLos, int cabinRuns, double cabinKm,
+				double cabinHours, double seatKm, double loadFactor, double peakSectionLoad, String peakRoute,
+				String peakSection, OptionalInt peakHour, int cabinsLeftWithFreeSeatsWhileWaiting, int censored,
+				Map<String, Integer> tripsByModeBefore) {
+			this(iteration, lineId, rides, passengerKm, transferShare, ptTripShare, waitMean, waitMedian, waitP95, waitMax,
+					losShares, waitsAtLeast20Min, maxQueue, worstAreaLos, cabinRuns, cabinKm, cabinHours, seatKm, loadFactor,
+					peakSectionLoad, peakRoute, peakSection, peakHour, cabinsLeftWithFreeSeatsWhileWaiting, censored,
+					tripsByModeBefore, 0);
+		}
 	}
 
 	/** The KPIs of one stop facility, that is one station and direction. */

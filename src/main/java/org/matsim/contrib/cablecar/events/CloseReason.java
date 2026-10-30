@@ -30,5 +30,10 @@ public enum CloseReason {
 	/** Nobody eligible was waiting when the window closed. */
 	QUEUE_EMPTY,
 	/** Boarding is off at this stop; only alighting happened. */
-	TERMINUS
+	TERMINUS,
+	/**
+	 * The queue head was still walking in from the outside queue (§10.1) and could not start in time, so nobody behind it
+	 * started and the cabin left with free seats.
+	 */
+	WALK_IN
 }

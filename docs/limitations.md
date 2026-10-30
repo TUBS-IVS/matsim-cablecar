@@ -6,11 +6,24 @@ What v1 cannot do on MATSim 2026.0, which setups it rejects, and which values ar
 
 ## Capacity learning
 
-`swissRailRaptor.useCapacityConstraints` is off by default. On MATSim 2026.0 the occupancy query cache of SwissRailRaptor skips the `latestWaitStart` normalization ([matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236)), so departures that left nobody behind look unavailable and the router finds no cable car route for late departures. The test `CapacityLearningTest` (T13, tag `capacity-learning`) checks this; the default build skips it and on 2026.0 it fails.
+`swissRailRaptor.useCapacityConstraints` is off by default. On MATSim 2026.0 the occupancy query cache of SwissRailRaptor skips the `latestWaitStart` normalization ([matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236)), so departures that left nobody behind look unavailable and the router finds no cable car route for late departures.
 
-To run it by hand: `.\mvnw test -Pcapacity-learning`; with a weekly build that contains the fix add `-Dmatsim.version=2027.0-2026wNN`.
+The extension carries a local workaround. `Cablecar.install` installs `RaptorOccupancyFixModule`, which binds `CablecarOccupancyNormalizer` as a controller listener. At the end of each iteration it runs the normalization that the cache skips, so the router builds its query cache from correct data in the next replanning. It acts only if `swissRailRaptor.useCapacityConstraints` is on and `cablecar.raptorOccupancyFix` is true (the default). Without capacity constraints nothing changes.
 
-The weekly CI job `capacity-learning` (Mondays 04:00 UTC and on every push) is switched off until the repository variable `MATSIM_FIXED_VERSION` is set. The owner switches it on once a weekly build contains the fix: `gh variable set MATSIM_FIXED_VERSION --body 2027.0-2026wNN`. T13 must then pass.
+The limit of the workaround: it works only if nothing asks the router between the end of an iteration and the next replanning. A query in between builds the cache from raw data, and the hook does nothing for that iteration. The supported flow has no such query. The hook lives in the package `ch.sbb.matsim.routing.pt.raptor` of this repository's jar, because it needs package-private access, and it uses no reflection.
+
+Two tests guard it. `CapacityLearningTest` (T13) runs a grid scenario with capacity learning and the hook, and runs in the default build. `RaptorOccupancyCanaryTest` runs the same scenario with `cablecar.raptorOccupancyFix=false` and asserts that the query at 07:29:55 still finds no cable car departure. It fails as soon as MATSim contains the fix; its message then says to delete the hook.
+
+The weekly CI job `matsim-weekly` (Mondays 04:00 UTC and on every push) is switched off until the repository variable `MATSIM_WEEKLY_VERSION` is set: `gh variable set MATSIM_WEEKLY_VERSION --body 2027.0-2026wNN`. It runs `./mvnw -B verify -Dmatsim.version=...`, so a weekly build with the fix turns the canary red. A weekly build that refactors `OccupancyData` makes the job fail at compile time, which is a signal as well. To try it by hand: `.\mvnw verify -Dmatsim.version=2027.0-2026wNN`.
+
+To remove the workaround once MATSim contains the fix:
+
+1. Set `matsim.version` in `pom.xml` to the first release or weekly build with the fix.
+2. Delete `src/main/java/ch/sbb/matsim/routing/pt/raptor/CablecarOccupancyNormalizer.java` and `routing/RaptorOccupancyFixModule.java` with its test.
+3. In `Cablecar.install`, remove the `RaptorOccupancyFixModule` line and its import. Remove `raptorOccupancyFix` from `CablecarConfigGroup` and its test.
+4. Delete `RaptorOccupancyCanaryTest`.
+5. Run `.\mvnw verify`. T13 must pass without the hook.
+6. Update this section, `README.md` and the design spec (section 6).
 
 What goes wrong, according to the design spec (section 6):
 
@@ -18,9 +31,9 @@ What goes wrong, according to the design spec (section 6):
 - A departure without boarders inherits the value of the previous departure.
 - After the last observed boarder of the day, no departure is available at all.
 
-At a 12 s headway most cabins leave without boarders off-peak, so the effect dominates the learning results rather than biasing them. No clean local workaround exists. The defect was confirmed on 2026-10-28 on MATSim 2026.0 and on the weekly build 2027.0-2026w44: arrivals at 06:59, 07:03 and 07:23 were routed to 07:20, 07:20 and no route, instead of 07:00, 07:10 and 07:30. It is reported upstream as matsim-org/matsim-libs#5236 with the test and a proposed fix. The owner decided on 2026-10-28 not to open a pull request for now.
+At a 12 s headway most cabins leave without boarders off-peak, so the effect dominates the learning results rather than biasing them. The defect was confirmed on 2026-10-28 on MATSim 2026.0 and on the weekly build 2027.0-2026w44: arrivals at 06:59, 07:03 and 07:23 were routed to 07:20, 07:20 and no route, instead of 07:00, 07:10 and 07:30. It is reported upstream as matsim-org/matsim-libs#5236 with the test and a proposed fix. The owner decided on 2026-10-28 not to open a pull request for now.
 
-v1 therefore builds on 2026.0 with capacity learning off. The Sioux Falls example runs without it. The `learning` profile of the grid example switches it on, see [Getting started](getting-started.md#grid-example).
+Capacity learning stays off by default. The Sioux Falls example runs without it. The `learning` profile of the grid example switches it on, see [Getting started](getting-started.md#grid-example).
 
 ## The Raptor timetable bound
 
@@ -30,7 +43,14 @@ A related caveat for the statistics: at stops with parallel boarding, `stillWait
 
 ## Call order at parallel boarding
 
-At stops with parallel boarding, a closing cabin chooses its queue head from the engine's candidate list. The engine cuts this list at the start of the call, so the cabin can miss a waiting person whom the earliest-start rule would give to it. The outcome then depends on the order in which the engine calls the cabins within that second. `ParallelBoardingTest.aClosingCabinCanMissTheHeadDependingOnTheCallOrder` pins the small case, and [Model](model.md#parallel-boarding) explains it. From v2 phase 3 (Task 28) on, the queue head comes from the full waiting list.
+At stops with parallel boarding, the queue head comes from the stop's full waiting list (since v2), so a closing cabin no longer misses a waiting person who lies beyond the engine's candidate list; `ParallelBoardingTest.aClosingCabinNeverMissesTheHeadInEitherCallOrder` pins the small case. This changes the boarding assignments of v1 in such cases; the grid defaults contain none (`DefaultsInvarianceTest`). One call-order dependence remains when the queue's virtual time lags behind the clock: in its closing call a cabin may find the head given to another cabin that the engine has not called yet in that second, and it leaves without the next person, whom it would have boarded had the engine called it after the other cabin. The randomized invariant test finds this in about 4 % of random stations (83 of 2,000 at 100 %; 27 to 35 of 500 with companions at 50 % to 10 %), most of them overloaded. Removing it would need one cabin's call to start services in another cabin. [Model](model.md#parallel-boarding) explains it.
+
+## Waiting area limit
+
+Two consequences of how the stop handler sees the waiting area limit, see [Model](model.md#waiting-area-limit):
+
+- **Walk-ins are reported at the boarding start.** The `WALKED_IN` event and the score for waiting outside (`cablecar.outsideWaitingUtilsPerHour`) are thrown in the engine call in which the person's boarding starts, with the exact virtual walk-in time. A person who is still waiting outside, or who walked in but has not started boarding, when the run ends gets neither, so the outside waits of the last minutes of a run are missing from the events and the scores.
+- **A burst seen at one cabin arrival.** The stop handler sees arrivals only when a cabin calls. People who arrive while no cabin is at the station are all first seen when the next cabin arrives. If that cabin starts its first boarding at once, the person *C* places behind it is inside from its first-seen time and gets no walk-in, although it waited outside before. Stations served without gaps (a boarding window at least as long as the headway, as in the grid and Sioux Falls examples) are not affected.
 
 ## Why the extension needs its own stop handler
 
@@ -48,7 +68,7 @@ These are checked before the run, see [Configuration](configuration.md#required-
 |---|---|---|
 | QSim time step of 1 s | `TIME_STEP` | The QSim clock adds the step size at every step. With a 0.1 s step the clock drifts, for example to 99.9999999999986 s after 1000 steps, and events scheduled at whole seconds are then handled one step late. With 1 s the clock stays exact. Service times below one second are handled inside the stop handler, see [Model](model.md#services-shorter-than-a-second). |
 | One QSim thread | `THREADS` | The station states and the registry of service time draws are shared by all cabins and are not thread-safe. |
-| 100 % population: flow and storage capacity factors 1 | `SAMPLE_SIZE` | Cabins with 6 to 10 seats cannot be scaled down. Samples below 100 % are later work. |
+| `cablecar.sampleSize` in [0.001, 1], and 1 with capacity learning | `SAMPLE_SIZE` | Cabins with 6 to 35 seats cannot be scaled down, so a sample below 100 % runs the cable car at full scale with companions, see [Model](model.md#samples-below-100-). SwissRailRaptor's occupancy tracker sees real riders only, so capacity learning does not work with companions. A `cablecar.sampleSize` other than `qsim.flowCapacityFactor` gives a warning. |
 | `qsim` as the mobsim | `MOBSIM` | DSim and Hermes are not supported. A cable car stop handler cannot be turned into a DSim message. |
 | Transit in the mobsim | `TRANSIT_OFF` | The cabins are transit vehicles of the mobsim. |
 | `cablecar` is deterministic, and neither a transit passenger mode nor a QSim main mode | `NOT_DETERMINISTIC`, `PASSENGER_MODE`, `MAIN_MODE` | The SBB engine needs deterministic modes to be neither passenger modes nor QSim main modes. |

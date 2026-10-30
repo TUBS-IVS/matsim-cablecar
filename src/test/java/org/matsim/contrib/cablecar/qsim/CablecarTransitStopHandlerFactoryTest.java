@@ -59,7 +59,8 @@ class CablecarTransitStopHandlerFactoryTest {
 		EventsManager events = EventsUtils.createEventsManager();
 		factory = new CablecarTransitStopHandlerFactory(new ComplexTransitStopHandlerFactory(),
 			CablecarServiceIndex.build(spec, scenario.getTransitSchedule()), new CablecarStationStates(),
-			new ServiceTimeRegistry(FixedDurationSource.of(Map.of(), 1.0)), events, new TransitStopAgentTracker(events));
+			new ServiceTimeRegistry(FixedDurationSource.of(Map.of(), 1.0)), events, new TransitStopAgentTracker(events),
+			scenario.getConfig());
 	}
 
 	@Test

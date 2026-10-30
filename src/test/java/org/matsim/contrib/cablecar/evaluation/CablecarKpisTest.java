@@ -135,8 +135,8 @@ class CablecarKpisTest {
 				measures("C", "CA", 2, 0, List.of(5.0, 5.0), 200, 0, List.of(), 420, new int[] {2, 0, 0, 0, 0, 0}, 0)),
 				spec);
 		CablecarRideAnalysis.Result rides = new CablecarRideAnalysis.Result(20,
-				List.of(new LineRides("L1", 6, 9.0, 3, 5, Map.of("car", 2, "cablecar", 3)),
-						new LineRides("L2", 0, 0, 0, 0, Map.of())),
+				List.of(new LineRides("L1", 6, 9.0, 3, 5, Map.of("car", 2, "cablecar", 3), 5),
+						new LineRides("L2", 0, 0, 0, 0, Map.of(), 0)),
 				List.of(facilityRides("A", "AC", 3, 0, 2, 0), facilityRides("B", "AC", 1, 1, 0, 1),
 						facilityRides("C", "CA", 2, 0, 0, 0)),
 				List.of());
@@ -175,13 +175,13 @@ class CablecarKpisTest {
 
 	/** The two-line spec: L1 with AC (A boards on 60 m2) and CA (C boards on 40 m2), L2 with DE. */
 	private static CablecarSpecification spec() {
-		Line l1 = new Line("L1", "cabin10", List.of(), List.of(
+		Line l1 = new Line("L1", "cabin10", Optional.empty(), List.of(), List.of(
 				new Route("AC", 0, 86400, 12, List.of(stop("A", true, 60), stop("B", true, 0), stop("C", false, 0))),
 				new Route("CA", 0, 86400, 12, List.of(stop("C", true, 40), stop("B", true, 0), stop("A", false, 0)))));
-		Line l2 = new Line("L2", "cabin6", List.of(), List.of(
+		Line l2 = new Line("L2", "cabin6", Optional.empty(), List.of(), List.of(
 				new Route("DE", 0, 86400, 10, List.of(stop("D", true, 0), stop("E", false, 0)))));
 		return new CablecarSpecification(null, List.of(new CabinType("cabin10", 10), new CabinType("cabin6", 6)),
-				List.of(), List.of(), List.of(), List.of(l1, l2));
+				List.of(), List.of(), List.of(), List.of(l1, l2), List.of());
 	}
 
 	private static RouteStop stop(String station, boolean boards, double area) {

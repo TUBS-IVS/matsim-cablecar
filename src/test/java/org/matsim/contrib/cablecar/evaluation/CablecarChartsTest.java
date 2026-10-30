@@ -159,13 +159,13 @@ class CablecarChartsTest {
 	}
 
 	private static CablecarSpecification spec() {
-		Line l1 = new Line("L1", "cabin10", List.of(), List.of(
+		Line l1 = new Line("L1", "cabin10", Optional.empty(), List.of(), List.of(
 				new Route("AC", 0, 86400, 12, List.of(stop("A", true, 60), stop("B", true, 0), stop("C", false, 0))),
 				new Route("CA", 0, 86400, 12, List.of(stop("C", true, 40), stop("B", true, 0), stop("A", false, 0)))));
-		Line l2 = new Line("L2", "cabin6", List.of(), List.of(
+		Line l2 = new Line("L2", "cabin6", Optional.empty(), List.of(), List.of(
 				new Route("DE", 0, 86400, 10, List.of(stop("D", true, 0), stop("E", false, 0)))));
 		return new CablecarSpecification(null, List.of(new CabinType("cabin10", 10), new CabinType("cabin6", 6)),
-				List.of(), List.of(), List.of(), List.of(l1, l2));
+				List.of(), List.of(), List.of(), List.of(l1, l2), List.of());
 	}
 
 	private static RouteStop stop(String station, boolean boards, double area) {

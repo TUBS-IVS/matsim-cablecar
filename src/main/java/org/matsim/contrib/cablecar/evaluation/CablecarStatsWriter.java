@@ -46,7 +46,7 @@ public final class CablecarStatsWriter {
 	static final String[] STATS_COLUMNS = { "iteration", "line", "rides", "passengerKm", "transferShare", "ptTripShare",
 			"waitMean", "waitMedian", "waitP95", "waitMax", "losA", "losB", "losC", "losD", "losE", "losF",
 			"waitsAtLeast20Min", "maxQueue", "worstAreaLos", "cabinRuns", "cabinKm", "cabinHours", "seatKm", "loadFactor",
-			"peakSectionLoad", "peakRoute", "peakSection", "peakHour", "cabinsLeftWithFreeSeatsWhileWaiting", "censored" };
+			"peakSectionLoad", "peakRoute", "peakSection", "peakHour", "cabinsLeftWithFreeSeatsWhileWaiting", "censored", "maxOutside" };
 
 	static final String[] STATION_STATS_COLUMNS = { "iteration", "line", "route", "station", "stopFacility", "boardings",
 			"alightings", "transferShare", "waitMean", "waitMedian", "waitP95", "waitMax", "losA", "losB", "losC", "losD",
@@ -110,6 +110,7 @@ public final class CablecarStatsWriter {
 					row.add(l.peakHour().isPresent() ? Csv.time(l.peakHour().getAsInt() * 3600.0) : "");
 					row.add(l.cabinsLeftWithFreeSeatsWhileWaiting());
 					row.add(l.censored());
+					row.add(l.maxOutside());
 					out.printRecord(row);
 				}
 			}

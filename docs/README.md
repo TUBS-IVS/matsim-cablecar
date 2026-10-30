@@ -17,6 +17,7 @@ A cable car runs as a regular public transport line with many small vehicles. Th
 | [Model](model.md) | How a station works: offsets relative to the cabin's arrival, alighting and boarding, serial service, close reasons, parallel boarding, the sharing rule, departure time and SwissRailRaptor, and the two custom events. |
 | [Analysis](analysis.md) | The three analysis files with every column, how a passenger is measured, the Flesser level of service, and how to read the charts of the Sioux Falls example. |
 | [Visualization](visualization.md) | The GeoJSON geometry export, the cabin trajectories, loading both in kepler.gl and QGIS, and regenerating the figures. |
+| [Samples](samples.md) | Running Sioux Falls and the grid as a population sample: what `--sample` changes, how the companions make up the rest, and what it cannot do. |
 | [Known limitations](limitations.md) | Capacity learning and matsim-org/matsim-libs#5236, the Raptor timetable bound, why the extension needs its own stop handler, the hard QSim requirements, and the placeholders in the examples. |
 | [Sioux Falls example](siouxfalls-cablecar-first-line.md) | The first line on the calibrated Sioux Falls scenario: placement, setup, command and the results of one run. |
 
@@ -31,9 +32,9 @@ Test ids such as T13 or T19 in these pages refer to the acceptance tests in sect
 
 v1 is complete.
 
-- Target: MATSim 2026.0, Java 25; 187 tests
+- Target: MATSim 2026.0, Java 25
 - Examples: a small grid scenario and one run on the calibrated Sioux Falls scenario
-- Capacity learning stays off until MATSim contains the fix for matsim-org/matsim-libs#5236, see [Known limitations](limitations.md)
+- Capacity learning is off by default; with it on, a local workaround covers matsim-org/matsim-libs#5236, see [Known limitations](limitations.md)
 
 ## License and reference
 

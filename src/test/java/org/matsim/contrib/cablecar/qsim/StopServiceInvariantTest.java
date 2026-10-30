@@ -23,22 +23,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.SplittableRandom;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.service.ServiceKey;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 
 /**
  * K6 (a): random stations, run through {@link CablecarStopService} and {@link CablecarStationState} with the fake
- * engine, keep the invariants of the stop service (§5.2–§5.5).
+ * engine, keep the invariants of the stop service (§5.2–§5.5), at the sample sizes 1, 0.5, 0.25 and 0.1 with
+ * companions (§11.2).
  */
 class StopServiceInvariantTest {
 
 	private static final int SCENARIOS = 2_000;
+	private static final String STATION = "S";
 
 	enum Kind {
 		/** Boarding only. */
@@ -70,10 +79,13 @@ class StopServiceInvariantTest {
 	 * A random station: cabins every {@code headway} seconds from {@code firstArrival} on, windows by the full-cabin
 	 * rule (a full cabin can board and everyone can get off, §7.2) plus {@code slack} on the boarding window,
 	 * triangular profiles, and Poisson arrivals at the stop. Every draw follows from {@code seed}; a service duration
-	 * depends only on the seed and the service key, so every run of the scenario draws the same durations.
+	 * depends only on the seed and the service key, so every run of the scenario draws the same durations. A third of
+	 * the scenarios have no waiting area limit; the others hold 1 to twice the cabin capacity, with a walk-in of 0 to
+	 * 15 s (§10.1). At a sample size below 1 ({@link #sampled}) the agents bring companions (§11.2).
 	 */
 	record Scenario(long seed, Kind kind, int capacity, int headway, int firstArrival, int slack, Triangular boarding,
-			Triangular alighting, List<Integer> through, List<Integer> alightingHere, List<Double> arrivals) {
+			Triangular alighting, List<Integer> through, List<Integer> alightingHere, List<Double> arrivals,
+			OptionalInt waitingArea, double walkIn, double sampleSize) {
 
 		static Scenario random(long seed) {
 			SplittableRandom r = new SplittableRandom(seed);
@@ -100,8 +112,59 @@ class StopServiceInvariantTest {
 			for (double t = exponential(r, perSecond); t < horizon; t += exponential(r, perSecond)) {
 				arrivals.add(t);
 			}
+			// drawn last, so the scenarios without a limit are those of before
+			OptionalInt waitingArea = r.nextInt(3) == 0 ? OptionalInt.empty()
+					: OptionalInt.of(r.nextInt(1, 2 * capacity + 1));
+			double walkIn = r.nextDouble(0, 15);
 			return new Scenario(seed, kind, capacity, headway, firstArrival, slack, boarding, alighting,
-					List.copyOf(through), List.copyOf(alightingHere), List.copyOf(arrivals));
+					List.copyOf(through), List.copyOf(alightingHere), List.copyOf(arrivals), waitingArea, walkIn, 1.0);
+		}
+
+		/**
+		 * The scenario as a sample of {@code f}: each arrival stays an agent with probability f, and the agents bring
+		 * companions, so the persons in the queue are about as many as at 100 %. Every alighting passenger brings up to
+		 * round(1/f - 1) companions, as far as the seats allow.
+		 */
+		Scenario sampled(double f) {
+			if (f == 1.0) {
+				return this;
+			}
+			SplittableRandom r = new SplittableRandom(seed ^ 0x9E3779B97F4A7C15L);
+			List<Double> agents = arrivals.stream().filter(t -> r.nextDouble() < f).toList();
+			return new Scenario(seed, kind, capacity, headway, firstArrival, slack, boarding, alighting, through,
+					alightingHere, agents, waitingArea, walkIn, f);
+		}
+
+		/** The companions of each alighting passenger of cabin k. */
+		int companionsPerAlighting(int k) {
+			int alight = alightingHere.get(k);
+			if (sampleSize == 1.0 || alight == 0) {
+				return 0;
+			}
+			int free = capacity - through.get(k) - alight;
+			return Math.min((int) Math.round(1 / sampleSize - 1), free / alight);
+		}
+
+		/**
+		 * The place in the merged queue of every waiting person and companion, by id (§11.2): the agents p1, p2, … in
+		 * arrival order, each agent's group with companions 1 to its keyed position before it and the others after it.
+		 */
+		Map<Id<Person>, Integer> queuePositions() {
+			Map<Id<Person>, Integer> positions = new HashMap<>();
+			for (int i = 1; i <= arrivals.size(); i++) {
+				Id<Person> agent = Id.createPersonId("p" + i);
+				int companions = Companions.count(sampleSize, seed, agent, 0, STATION);
+				int position = Companions.agentPosition(companions + 1, seed, agent, 0, STATION);
+				List<Id<Person>> group = new ArrayList<>();
+				for (int k = 1; k <= companions; k++) {
+					group.add(new PassengerRef(agent, 0, k).id());
+				}
+				group.add(position, agent);
+				for (Id<Person> member : group) {
+					positions.put(member, positions.size() + 1);
+				}
+			}
+			return positions;
 		}
 
 		private static double exponential(SplittableRandom r, double rate) {
@@ -128,7 +191,8 @@ class StopServiceInvariantTest {
 
 		/** The duration of a service: a draw from the process's profile that depends only on the seed and the key. */
 		double duration(ServiceKey key) {
-			long h = seed * 31 + key.personId().toString().hashCode() * 7L + key.process().ordinal();
+			long h = seed * 31 + key.personId().toString().hashCode() * 7L + key.process().ordinal()
+					+ key.companion() * 1_000_003L;
 			double u = new SplittableRandom(h).nextDouble();
 			return (key.process() == ServiceProcess.BOARDING ? boarding : alighting).sample(u);
 		}
@@ -138,11 +202,12 @@ class StopServiceInvariantTest {
 			return (int) Math.ceil(windows(cabins() - 1).departure()) + 1;
 		}
 
-		/** A fresh fake engine with the scenario's cabins and arrivals; the queue is p1, p2, … in arrival order. */
+		/** A fresh fake engine with the scenario's cabins and arrivals; the agents are p1, p2, … in arrival order. */
 		FakeStopEngine engine() {
-			FakeStopEngine e = FakeStopEngine.at("S", capacity, (key, model) -> duration(key));
+			FakeStopEngine e = FakeStopEngine.at(STATION, capacity, (key, model) -> duration(key))
+					.withWaitingArea(waitingArea, walkIn).withSampleSize(sampleSize, seed);
 			for (int k = 0; k < cabins(); k++) {
-				e.cabin(vehicle(k), windows(k), through.get(k), alightingHere.get(k));
+				e.cabin(vehicle(k), windows(k), through.get(k), alightingHere.get(k), companionsPerAlighting(k));
 			}
 			for (double t : arrivals) {
 				e.waiting(1, t);
@@ -152,43 +217,104 @@ class StopServiceInvariantTest {
 	}
 
 	/**
-	 * Invariants (1) to (4) of K6, each under two random call orders of the cabins within every second.
+	 * Invariants (1) to (4) of K6, each under two random call orders of the cabins within every second, and (6), the
+	 * eligibility rule of the waiting area limit (§10.1), in every scenario. Invariant (5), both call orders give each
+	 * cabin the same service records, is counted and bounded.
 	 *
-	 * <p>Invariant (5), "two call orders within the same second give identical service records", does not hold and is
-	 * not asserted (task-6-report.md, "Invariant (5) fails"). It fails in 98 of the 2,000 scenarios, for example
-	 * scenario 1343 (seed 5711534516387395678: FIRST, capacity 20, headway 4). The smallest case found: capacity 3,
-	 * p1 to p4 waiting at 0, every boarding 0.6 s, cabin X boarding 0 to 2 and cabin Y 1 to 6. Called in vehicle-id
-	 * order, X boards p1, p2 and Y boards p3 (1.0) and p4 (1.6); called in reverse order, X boards p1, p2 and p4 (1.2)
-	 * and Y boards p3. In its closing call at 2, X completes p2 but its candidate list, cut to its free seats at the
-	 * start of the call, still holds p2 and p3 and not p4; whether p4 goes to X then depends on whether Y was called
-	 * before X in that second. {@code ParallelBoardingTest.aClosingCabinCanMissTheHeadDependingOnTheCallOrder} pins
-	 * this case.
+	 * <p>Invariant (5) failed in 98 of the 2,000 scenarios at f = 1 while the queue head came from the engine's
+	 * candidate list (task-6-report.md, "Invariant (5) fails"): in its closing call a cabin could miss a waiting person
+	 * beyond the list, cut to its free seats at the start of the call. The head now comes from the station's queue, built
+	 * from the full waiting list (§11.2); {@code ParallelBoardingTest.aClosingCabinNeverMissesTheHeadInEitherCallOrder}
+	 * pins that case. A second cause remains, in 83 of the 2,000 scenarios at f = 1: when the queue's virtual time lags
+	 * behind the clock, a cabin in its closing call may find the head given to another cabin that the engine has not
+	 * called yet in that second, and nobody behind the head starts. Called after that cabin, it would have taken the
+	 * next person. {@link #theTracedScenarioShowsTheResidualCallOrderDependence} pins one case; see docs/limitations.md,
+	 * "Call order at parallel boarding". The sample sizes below 1 run 500 scenarios each.
 	 */
-	@Test
-	void randomStationsKeepTheInvariants() {
+	@ParameterizedTest
+	@ValueSource(doubles = { 1.0, 0.5, 0.25, 0.1 })
+	void randomStationsKeepTheInvariants(double sampleSize) {
 		SplittableRandom seeds = new SplittableRandom(20261029);
 		List<String> failures = new ArrayList<>();
 		int boardings = 0;
+		int companionBoardings = 0;
 		int parallel = 0;
-		for (int i = 0; i < SCENARIOS; i++) {
-			Scenario s = Scenario.random(seeds.nextLong());
+		int walkIns = 0;
+		int callOrderDependent = 0;
+		// all scenarios at 100 %; a quarter of them with companions, which keeps the run short
+		int scenarios = sampleSize == 1.0 ? SCENARIOS : SCENARIOS / 4;
+		for (int i = 0; i < scenarios; i++) {
+			Scenario s = Scenario.random(seeds.nextLong()).sampled(sampleSize);
+			Map<String, List<ServiceRecord>> firstOrder = null;
 			for (long orderSeed : new long[] { s.seed() ^ 0x5DEECE66DL, s.seed() ^ 0xB5AD4ECEDA1CE2A9L }) {
 				try {
 					FakeStopEngine e = s.engine();
 					e.run(0, s.lastSecond(), new SplittableRandom(orderSeed));
 					checkInvariants(s, e);
+					// (5) the call order within a second does not change any cabin's service records
+					Map<String, List<ServiceRecord>> byCabin = recordsByCabin(s, e);
+					if (firstOrder == null) {
+						firstOrder = byCabin;
+					} else if (!byCabin.equals(firstOrder)) {
+						callOrderDependent++;
+					}
 					boardings += e.boardingRecords().size();
+					companionBoardings += (int) e.boardingRecords().stream().filter(r -> r.passenger().isCompanion())
+							.count();
 					parallel += overlappingBoardings(e.boardingRecords());
+					walkIns += e.walkIns().size();
 				} catch (AssertionError | RuntimeException ex) {
 					failures.add("scenario " + i + " (seed " + s.seed() + ", call order " + orderSeed + "): "
 							+ ex.getMessage());
 				}
 			}
 		}
+		if (sampleSize < 1.0) {
+			assertThat(companionBoardings).as("companions board").isGreaterThan(boardings / 3);
+		} else {
+			assertThat(companionBoardings).isZero();
+		}
 		assertThat(failures).as("failing scenarios").isEmpty();
+		// (5) the residual call-order dependence stays near the measured rate: 83 of 2,000 at f = 1; 27, 27 and 35 of
+		// 500 at f = 0.5, 0.25 and 0.1. The bounds are about 10 % above.
+		double maxRate = sampleSize == 1.0 ? 90 / 2_000.0 : sampleSize == 0.1 ? 0.078 : 0.06;
+		assertThat(callOrderDependent).as("(5) scenarios whose records depend on the call order")
+				.isLessThanOrEqualTo((int) Math.floor(maxRate * scenarios));
 		// guards against a vacuous run: the scenarios board many people, and cabins do board side by side
-		assertThat(boardings).isGreaterThan(SCENARIOS * 10);
-		assertThat(parallel).isGreaterThan(SCENARIOS);
+		assertThat(boardings).isGreaterThan(scenarios * 10);
+		assertThat(parallel).isGreaterThan(scenarios);
+		assertThat(walkIns).isGreaterThan(scenarios);
+	}
+
+	/**
+	 * Pins the residual call-order dependence of (5) on the traced scenario (seed 8601838624757811895: FIRST, capacity
+	 * 26, headway 5, no waiting area limit). The queue's virtual time lags behind the clock. In its closing call at 78,
+	 * c03 finds the heads p128 and p129 given to c05 and c07. Under the first call order the engine has called them
+	 * before c03 in that second, so c03 boards p130 at 41.67; under the second it has not, c03 leaves, and c04 boards
+	 * p130 at 41.93. Both outcomes keep the queue order and every other invariant.
+	 */
+	@Test
+	void theTracedScenarioShowsTheResidualCallOrderDependence() {
+		long seed = 8601838624757811895L;
+		Scenario s = Scenario.random(seed);
+		assertThat(s.kind()).isEqualTo(Kind.FIRST);
+		assertThat(s.capacity()).isEqualTo(26);
+		assertThat(s.headway()).isEqualTo(5);
+
+		FakeStopEngine first = s.engine();
+		first.run(0, s.lastSecond(), new SplittableRandom(seed ^ 0x5DEECE66DL));
+		checkInvariants(s, first);
+		assertThat(first.closeSecond("c03")).isEqualTo(78);
+		assertThat(first.record("p130")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.containsExactly("c03", 41.67412123790003);
+
+		FakeStopEngine second = s.engine();
+		second.run(0, s.lastSecond(), new SplittableRandom(seed ^ 0xB5AD4ECEDA1CE2A9L));
+		checkInvariants(s, second);
+		assertThat(second.closeSecond("c03")).isEqualTo(78);
+		assertThat(second.boardedBy("c03")).doesNotContain("p130").endsWith("p123");
+		assertThat(second.record("p130")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.containsExactly("c04", 41.92953682490111);
 	}
 
 	private static void checkInvariants(Scenario s, FakeStopEngine e) {
@@ -197,11 +323,12 @@ class StopServiceInvariantTest {
 		}
 
 		// (1) virtual boarding starts are non-decreasing in queue order across cabins
+		Map<Id<Person>, Integer> positions = s.queuePositions();
 		List<ServiceRecord> inQueueOrder = e.boardingRecords().stream()
-				.sorted(Comparator.comparingInt(r -> queuePosition(r.passenger()))).toList();
+				.sorted(Comparator.comparingInt(r -> positions.get(r.passenger().id()))).toList();
 		for (int j = 1; j < inQueueOrder.size(); j++) {
 			assertThat(inQueueOrder.get(j).virtualStart()).as("(1) start of %s after %s",
-					inQueueOrder.get(j).passenger().personId(), inQueueOrder.get(j - 1).passenger().personId())
+					inQueueOrder.get(j).passenger().id(), inQueueOrder.get(j - 1).passenger().id())
 					.isGreaterThanOrEqualTo(inQueueOrder.get(j - 1).virtualStart());
 		}
 
@@ -209,7 +336,7 @@ class StopServiceInvariantTest {
 		assertThat(e.occupanciesAfterCompletions()).as("(2) occupancy").allMatch(n -> n <= s.capacity());
 
 		// (3) nobody boards twice, and nobody alights anywhere but at the exit
-		assertThat(e.boardingRecords()).extracting(r -> r.passenger().personId())
+		assertThat(e.boardingRecords()).extracting(r -> r.passenger().id())
 				.as("(3) boardings").doesNotHaveDuplicates();
 		List<String> allBoarded = new ArrayList<>();
 		for (int k = 0; k < s.cabins(); k++) {
@@ -221,9 +348,10 @@ class StopServiceInvariantTest {
 			String v = Scenario.vehicle(k);
 			List<String> alightedHere = e.records().stream()
 					.filter(r -> r.process() == ServiceProcess.ALIGHTING && r.vehicleId().toString().equals(v))
-					.map(r -> r.passenger().personId().toString()).toList();
+					.map(r -> r.passenger().id().toString()).toList();
 			assertThat(alightedHere).as("(3) alightings from %s", v).doesNotHaveDuplicates()
-					.hasSize(s.alightingHere().get(k)).allMatch(p -> p.startsWith(v + "_a"));
+					.hasSize(s.alightingHere().get(k) * (1 + s.companionsPerAlighting(k)))
+					.allMatch(p -> p.startsWith(v + "_a"));
 			assertThat(e.onBoardIds(v)).as("(3) on board of %s", v).noneMatch(p -> p.startsWith(v + "_a"))
 					.filteredOn(p -> p.startsWith(v + "_t")).hasSize(s.through().get(k));
 			alightings += alightedHere.size();
@@ -242,11 +370,49 @@ class StopServiceInvariantTest {
 			assertThat(r.virtualEnd()).as("(4) end of %s", r)
 					.isLessThanOrEqualTo(close + CablecarStopService.END_TOLERANCE);
 		}
+
+		// (6) with a waiting area of C persons, person j is inside from max(firstSeen(j), start(j - C)) and starts no
+		// earlier than 10.1's eligibility; a walk-in is reported exactly for those inside after their first-seen time,
+		// with outsideSince = firstSeen(j) and virtualTime = inside(j)
+		if (s.waitingArea().isPresent()) {
+			int c = s.waitingArea().getAsInt();
+			Map<Integer, Double> startByPosition = new HashMap<>();
+			for (ServiceRecord r : e.boardingRecords()) {
+				startByPosition.put(positions.get(r.passenger().id()), r.virtualStart());
+			}
+			Map<String, List<Double>> expectedWalkIns = new HashMap<>();
+			for (ServiceRecord r : e.boardingRecords()) {
+				int j = positions.get(r.passenger().id());
+				double firstSeen = e.firstSeenAtBoardingStart().get(r.passenger().id().toString());
+				double inside = firstSeen;
+				if (j - c >= 1) {
+					assertThat(startByPosition).as("(6) p%d boarded before p%d", j - c, j).containsKey(j - c);
+					inside = Math.max(firstSeen, startByPosition.get(j - c));
+				}
+				double eligible = inside > firstSeen ? inside + s.walkIn() : firstSeen;
+				if (inside > firstSeen) {
+					expectedWalkIns.put(r.passenger().id().toString(), List.of(firstSeen, inside));
+				}
+				assertThat(r.virtualStart()).as("(6) start of %s", r).isGreaterThanOrEqualTo(eligible);
+			}
+			assertThat(e.walkInTimes()).as("(6) walk-ins").isEqualTo(expectedWalkIns);
+			assertThat(e.walkIns()).as("(6) one walk-in per person").hasSameSizeAs(expectedWalkIns.keySet());
+		} else {
+			assertThat(e.walkIns()).as("(6) no walk-ins without a limit").isEmpty();
+		}
 	}
 
-	/** The person's place in the queue: p1, p2, … join in this order. */
-	private static int queuePosition(PassengerRef p) {
-		return Integer.parseInt(p.personId().toString().substring(1));
+	/**
+	 * Each cabin's service records in start order. Records of different cabins in one second are appended in call
+	 * order, so only the lists per cabin can be compared across call orders.
+	 */
+	private static Map<String, List<ServiceRecord>> recordsByCabin(Scenario s, FakeStopEngine e) {
+		Map<String, List<ServiceRecord>> byCabin = new HashMap<>();
+		for (int k = 0; k < s.cabins(); k++) {
+			String v = Scenario.vehicle(k);
+			byCabin.put(v, e.records().stream().filter(r -> r.vehicleId().toString().equals(v)).toList());
+		}
+		return byCabin;
 	}
 
 	/** Boardings whose service overlaps a boarding service of another cabin. */

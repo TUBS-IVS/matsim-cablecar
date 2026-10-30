@@ -37,7 +37,7 @@ import org.matsim.core.events.algorithms.EventWriterXML;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
 
-/** The two custom event types survive a write and read cycle (K2). */
+/** The two custom event types survive a write and read cycle (K2), the walk-in of §10 included. */
 class CablecarEventsTest {
 
 	@TempDir
@@ -94,5 +94,94 @@ class CablecarEventsTest {
 		assertThat(closed.getOccupancy()).isEqualTo(6);
 		assertThat(closed.getStillWaiting()).isEqualTo(3);
 		assertThat(closed.getReason()).isEqualTo(CloseReason.HEAD_DID_NOT_FIT);
+		// a run at 100 % writes no companionsOnBoard, and reading gives 0
+		assertThat(closed.getAttributes()).doesNotContainKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD);
+		assertThat(closed.getCompanionsOnBoard()).isZero();
+	}
+
+	@Test
+	void aWalkInAndTheWalkInCloseReasonSurviveAWriteAndReadCycle() {
+		Id<Person> person = Id.createPersonId("p3");
+		Id<Vehicle> vehicle = Id.createVehicleId("cc_2");
+		Id<TransitStopFacility> stop = Id.create("cc_AB_A", TransitStopFacility.class);
+		List<Event> read = writeAndRead(List.of(
+				CablecarPassengerServiceEvent.walkedIn(40.0, person, vehicle, stop, 12.5, 33.25),
+				new CablecarStopVisitClosedEvent(52.0, vehicle, stop, 1, 0, 1, 2, CloseReason.WALK_IN)), "walk-in.xml");
+
+		assertThat(read).hasSize(2);
+		CablecarPassengerServiceEvent walkedIn = (CablecarPassengerServiceEvent) read.get(0);
+		assertThat(walkedIn.getTime()).isEqualTo(40.0);
+		assertThat(walkedIn.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.WALKED_IN);
+		assertThat(walkedIn.getPersonId()).isEqualTo(person);
+		assertThat(walkedIn.getVehicleId()).isEqualTo(vehicle);
+		assertThat(walkedIn.getStopId()).isEqualTo(stop);
+		assertThat(walkedIn.getProcess()).isEqualTo(ServiceProcess.BOARDING);
+		assertThat(walkedIn.getOutsideSince()).isEqualTo(12.5);
+		assertThat(walkedIn.getVirtualTime()).isEqualTo(33.25);
+		assertThat(walkedIn.getVirtualStart()).isNaN();
+		assertThat(walkedIn.getDuration()).isNaN();
+		assertThat(walkedIn.getAttributes()).doesNotContainKeys(CablecarPassengerServiceEvent.ATTRIBUTE_DURATION,
+				CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_START);
+		assertThat(((CablecarStopVisitClosedEvent) read.get(1)).getReason()).isEqualTo(CloseReason.WALK_IN);
+	}
+
+	/**
+	 * §11.2: the group event, a companion's service with {@code companionOf} and {@code leg}, and
+	 * {@code companionsOnBoard}. An event without a leg reads back without one.
+	 */
+	@Test
+	void companionEventsSurviveAWriteAndReadCycle() {
+		Id<Person> agent = Id.createPersonId("p4");
+		Id<Person> companion = Id.createPersonId("p4#c2");
+		Id<Vehicle> vehicle = Id.createVehicleId("cc_3");
+		Id<TransitStopFacility> stop = Id.create("cc_AB_A", TransitStopFacility.class);
+		List<Event> read = writeAndRead(List.of(
+				CablecarPassengerServiceEvent.companionsJoined(10.0, agent, vehicle, stop, 9, 3, 7),
+				new CablecarPassengerServiceEvent(20.5, CablecarPassengerServiceEvent.Kind.SERVICE_STARTED, companion,
+						vehicle, stop, ServiceProcess.BOARDING, 21.25, 22.0, 0.75).withCompanionOf(agent, 7),
+				CablecarPassengerServiceEvent.walkedIn(21.0, companion, vehicle, stop, 10.0, 15.0).withCompanionOf(agent),
+				new CablecarStopVisitClosedEvent(52.0, vehicle, stop, 6, 0, 6, 4, CloseReason.FULL, 5)), "companions.xml");
+
+		assertThat(read).hasSize(4);
+		CablecarPassengerServiceEvent joined = (CablecarPassengerServiceEvent) read.get(0);
+		assertThat(joined.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.COMPANIONS_JOINED);
+		assertThat(joined.getPersonId()).isEqualTo(agent);
+		assertThat(joined.getCount()).isEqualTo(9);
+		assertThat(joined.getPosition()).isEqualTo(3);
+		assertThat(joined.getCompanionOf()).isNull();
+		assertThat(joined.getLeg()).isEqualTo(7);
+		assertThat(joined.getAttributes()).doesNotContainKeys(CablecarPassengerServiceEvent.ATTRIBUTE_DURATION,
+				CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF);
+		CablecarPassengerServiceEvent started = (CablecarPassengerServiceEvent) read.get(1);
+		assertThat(started.getPersonId()).isEqualTo(companion);
+		assertThat(started.getCompanionOf()).isEqualTo(agent);
+		assertThat(started.getVirtualStart()).isEqualTo(21.25);
+		assertThat(started.getLeg()).isEqualTo(7);
+		assertThat(started.getAttributes()).containsEntry(CablecarPassengerServiceEvent.ATTRIBUTE_LEG, "7");
+		CablecarPassengerServiceEvent walkedIn = (CablecarPassengerServiceEvent) read.get(2);
+		assertThat(walkedIn.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.WALKED_IN);
+		assertThat(walkedIn.getCompanionOf()).isEqualTo(agent);
+		assertThat(walkedIn.getLeg()).isEqualTo(-1);
+		assertThat(walkedIn.getAttributes()).doesNotContainKey(CablecarPassengerServiceEvent.ATTRIBUTE_LEG);
+		CablecarStopVisitClosedEvent closed = (CablecarStopVisitClosedEvent) read.get(3);
+		assertThat(closed.getCompanionsOnBoard()).isEqualTo(5);
+		assertThat(closed.getOccupancy()).isEqualTo(6);
+	}
+
+	private List<Event> writeAndRead(List<Event> written, String name) {
+		String file = directory.resolve(name).toString();
+		EventWriterXML writer = new EventWriterXML(file);
+		written.forEach(writer::handleEvent);
+		writer.closeFile();
+
+		List<Event> read = new ArrayList<>();
+		EventsManager manager = EventsUtils.createEventsManager();
+		manager.addHandler((org.matsim.core.events.handler.BasicEventHandler) read::add);
+		manager.initProcessing();
+		MatsimEventsReader reader = new MatsimEventsReader(manager);
+		CablecarEvents.registerMappers(reader);
+		reader.readFile(file);
+		manager.finishProcessing();
+		return read;
 	}
 }

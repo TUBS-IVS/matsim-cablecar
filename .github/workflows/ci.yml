@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '0 4 * * 1'
 
+# MATSim loads DTDs from matsim.org first; when that site answers with an HTML page the parse fails.
+# The DTDs ship in the MATSim jar, so CI reads them from there.
+env:
+  JAVA_TOOL_OPTIONS: -Dmatsim.preferLocalDtds=true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,8 +24,8 @@ jobs:
           cache: maven
       - run: ./mvnw -B verify
 
-  capacity-learning:
-    if: ${{ vars.MATSIM_FIXED_VERSION != '' }}
+  matsim-weekly:
+    if: ${{ vars.MATSIM_WEEKLY_VERSION != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,10 +34,10 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - run: ./mvnw -B verify -Pcapacity-learning -Dmatsim.version=${{ vars.MATSIM_FIXED_VERSION }}
+      - run: ./mvnw -B verify -Dmatsim.version=${{ vars.MATSIM_WEEKLY_VERSION }}
 
   siouxfalls-smoke:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,5 +47,9 @@ jobs:
           java-version: '25'
           cache: maven
       - run: ./mvnw -B -Prunner -DskipTests package
-      - run: java -Xmx6g -jar target/cablecar-*-runner.jar --config scenarios/siouxfalls/config.xml --output out --iterations 1
+      - run: java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out --iterations 1
       - run: scripts/ci/check-siouxfalls-smoke.sh out
+      - run: |
+          java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out-sample --iterations 1 --sample 0.1 2>&1 | tee out-sample.log
+          grep -q "Sample 0.1: kept" out-sample.log || { echo "the sample was not applied: no 'Sample 0.1: kept' line in the log" >&2; exit 1; }
+      - run: scripts/ci/check-siouxfalls-smoke.sh out-sample

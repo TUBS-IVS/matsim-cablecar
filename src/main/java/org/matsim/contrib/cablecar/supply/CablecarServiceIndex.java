@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -65,12 +66,14 @@ public final class CablecarServiceIndex {
 	 *
 	 * @param arrivalOffset arrival of the cabin
 	 * @param alightingCloseOffset end of the alighting window
+	 * @param waitingAreaCapacity persons the waiting area holds; empty for no limit (design section 10.1)
+	 * @param walkInSeconds time from taking a free place in the waiting area to the earliest boarding start
 	 */
 	public record StopTemplate(int index, String stationId, String routeId, Id<TransitStopFacility> facilityId,
 			double arrivalOffset, double alightingCloseOffset, OptionalDouble boardingOpenOffset,
 			OptionalDouble boardingCloseOffset, Optional<ProfileSpec> alightingProfile,
 			Optional<ProfileSpec> boardingProfile, Optional<SharingRule> sharingRule,
-			OptionalDouble waitingAreaSquareMeters) {
+			OptionalDouble waitingAreaSquareMeters, OptionalInt waitingAreaCapacity, double walkInSeconds) {
 	}
 
 	private final Map<Id<Vehicle>, CablecarService> services;
@@ -119,7 +122,8 @@ public final class CablecarServiceIndex {
 					StopTemplate template = new StopTemplate(i, stop.stationId(), route.id(),
 							scheduled.getStopFacility().getId(), arrival, arrival + stop.alightingClose(), open, close,
 							stop.alightingProfile().map(spec::profile), stop.boardingProfile().map(spec::profile),
-							stop.sharingRule().map(spec::sharingRule), stop.waitingAreaSquareMeters());
+							stop.sharingRule().map(spec::sharingRule), stop.waitingAreaSquareMeters(),
+							stop.waitingAreaCapacity(), stop.walkInSeconds());
 					stopTemplates.add(template);
 					stops.put(template.facilityId(), template);
 				}

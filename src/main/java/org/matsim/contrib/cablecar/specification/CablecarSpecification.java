@@ -23,15 +23,17 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 /**
  * The cable car specification of one scenario, as read from {@code cablecar.xml}. The records only hold data and
  * keep the order of the file. Semantic checks belong to the validator.
  *
  * @param geoAnchor geographic position of the coordinate origin, or {@code null} if the file gives none
+ * @param technologies the technologies the file defines; empty for a file that defines none
  */
 public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTypes, List<ProfileSpec> profiles,
-		List<SharingRule> sharingRules, List<Station> stations, List<Line> lines) {
+		List<SharingRule> sharingRules, List<Station> stations, List<Line> lines, List<Technology> technologies) {
 
 	/** Key of the specification as a scenario element. */
 	public static final String ELEMENT_NAME = "cablecarSpecification";
@@ -42,6 +44,7 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 		sharingRules = List.copyOf(sharingRules);
 		stations = List.copyOf(stations);
 		lines = List.copyOf(lines);
+		technologies = List.copyOf(technologies);
 	}
 
 	public Station station(String id) {
@@ -74,10 +77,26 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 	public record SharingRule(String id, int partySize, int aloneUpToQueue, int fullFromQueue) {
 	}
 
-	public record Station(String id, String name, double x, double y, OptionalDouble z) {
+	/**
+	 * A station. {@code accessSeconds} and {@code egressSeconds} are the times to walk from the street into the station and
+	 * out of it; they are added to the access and egress walks of every route that serves the station.
+	 */
+	public record Station(String id, String name, double x, double y, OptionalDouble z, double accessSeconds,
+			double egressSeconds) {
 	}
 
-	public record Line(String id, String cabinTypeId, List<Section> sections, List<Route> routes) {
+	/**
+	 * A technology of the file (design section 7): the operation values a line takes over when the file leaves them out.
+	 * Every value is optional; {@code basedOn} names the technology that supplies what this one leaves out.
+	 */
+	public record Technology(String id, Optional<String> basedOn, OptionalInt capacity, OptionalDouble headwaySeconds,
+			OptionalDouble ropeSpeedMps, Optional<String> boardingProfile, Optional<String> alightingProfile,
+			OptionalDouble ropeCouplingSeconds) {
+	}
+
+	/** A line; {@code technology} is the technology it names, if any. */
+	public record Line(String id, String cabinTypeId, Optional<String> technology, List<Section> sections,
+			List<Route> routes) {
 		public Line {
 			sections = List.copyOf(sections);
 			routes = List.copyOf(routes);
@@ -114,10 +133,25 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 	 * A stop of a route. All offsets are seconds relative to the cabin's arrival at the station.
 	 *
 	 * @param waitingAreaSquareMeters area of this station and direction (design section 7.3)
+	 * @param waitingAreaCapacity persons the waiting area holds; empty for no limit (design section 10.1). The
+	 *        expansion has resolved {@code auto} into a number.
+	 * @param walkInSeconds time from taking a free place in the waiting area to the earliest boarding start
 	 */
 	public record RouteStop(String stationId, double alightingClose, OptionalDouble boardingOpen,
 			OptionalDouble boardingClose, OptionalDouble ropeCoupling, Optional<String> alightingProfile,
-			Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters) {
+			Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters,
+			OptionalInt waitingAreaCapacity, double walkInSeconds) {
+
+		/** The walk-in time of a stop that does not give one. */
+		public static final double DEFAULT_WALK_IN_SECONDS = 10.0;
+
+		/** A stop without a waiting area limit, as in v1. */
+		public RouteStop(String stationId, double alightingClose, OptionalDouble boardingOpen,
+				OptionalDouble boardingClose, OptionalDouble ropeCoupling, Optional<String> alightingProfile,
+				Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters) {
+			this(stationId, alightingClose, boardingOpen, boardingClose, ropeCoupling, alightingProfile,
+					boardingProfile, sharingRule, waitingAreaSquareMeters, OptionalInt.empty(), DEFAULT_WALK_IN_SECONDS);
+		}
 	}
 
 	public sealed interface ProfileSpec permits Constant, Triangular, Gamma, LogNormal, Empirical {

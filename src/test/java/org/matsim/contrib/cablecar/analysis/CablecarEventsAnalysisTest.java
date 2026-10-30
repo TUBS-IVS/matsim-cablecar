@@ -25,6 +25,11 @@ import static org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Passen
 import static org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State.IN_SERVICE_AT_END;
 import static org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State.WAITING_AT_END;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -55,7 +60,10 @@ import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
 import org.matsim.core.events.EventsUtils;
@@ -332,6 +340,138 @@ class CablecarEventsAnalysisTest {
 		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
 		analysis.startIteration(0, rows::add);
 		return analysis;
+	}
+
+	/** Capacity 1 at A: p1 starts at 10, p2 waited outside from 0 to 10, walked in and starts at 20. */
+	@Test
+	void walkInsAreCountedWithTheirOutsideWait() {
+		limitAtA(1, 1.2);
+		Result result = run(30,
+			waits(0, "p1"), waits(0, "p2"),
+			boarding(10, "p1", 10, 11), enters(11, "p1"),
+			walkedIn(20, "p2", 0, 10), boarding(20, "p2", 20, 21));
+
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.walkIns()).isEqualTo(1);
+		assertThat(a.outsideWaits()).containsExactly(10.0);
+		assertThat(a.maxOutside()).isEqualTo(1);
+		assertThat(a.maxWaiting()).isEqualTo(2);
+		assertThat(a.maxInside()).isEqualTo(1);
+		MinuteStats minute = a.minutes().get(0);
+		// waiting is 2 for 10 s and 1 for 10 s; p2 is outside for 10 s, then walks in (10 s, still outside the area)
+		assertThat(minute.meanWaiting() * 60).isEqualTo(30.0);
+		assertThat(minute.waitingOutside() * 60).isEqualTo(20.0);
+		assertThat(minute.waitingInside() * 60).isEqualTo(10.0);
+	}
+
+	/** Three people wait from 0 on and nobody boards: two are outside to the end, and none has a WALKED_IN event. */
+	@Test
+	void peopleStillOutsideAtTheEndCountAsOutside() {
+		limitAtA(1, 1.2);
+		Result result = run(60, waits(0, "p1"), waits(0, "p2"), waits(0, "p3"));
+
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.walkIns()).isZero();
+		assertThat(a.outsideWaits()).isEmpty();
+		assertThat(a.maxWaiting()).isEqualTo(3);
+		assertThat(a.maxOutside()).isEqualTo(2);
+		assertThat(a.maxInside()).isEqualTo(1);
+		MinuteStats minute = a.minutes().get(0);
+		assertThat(minute.waitingOutside()).isEqualTo(2.0);
+		assertThat(minute.waitingInside()).isEqualTo(1.0);
+	}
+
+	/** A boarding that starts at 12, before the walk-in from 10 to 20 ends: inside is cut at 0 and the case is counted. */
+	@Test
+	void aBoardingBeforeTheWalkInEndsIsCountedAndInsideStaysNonNegative() {
+		limitAtA(1, 1.2);
+		CablecarEventsAnalysis analysis = started();
+		process(eventsFor(analysis), waits(0, "p1"), waits(0, "p2"), boarding(10, "p1", 10, 11), enters(11, "p1"),
+			walkedIn(12, "p2", 0, 10), boarding(12, "p2", 12, 13));
+		Result result = analysis.finish(30);
+
+		assertThat(analysis.unmatchedEvents()).isPositive();
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.maxInside()).isNotNegative();
+		assertThat(a.minutes()).allSatisfy(m -> {
+			assertThat(m.waitingInside()).isNotNegative();
+			assertThat(m.waitingOutside()).isLessThanOrEqualTo(m.meanWaiting() + 1e-9);
+		});
+	}
+
+	/** p2 walks in from 55 to 65: its walk-in and the wait outside before it are split at the minute edge. */
+	@Test
+	void aWalkInThatSpansAMinuteBoundaryIsSplit() {
+		limitAtA(1, 1.2);
+		Result result = run(70,
+			waits(0, "p1"), waits(0, "p2"),
+			boarding(55, "p1", 55, 56), enters(56, "p1"),
+			walkedIn(65, "p2", 0, 55), boarding(65, "p2", 65, 66));
+
+		StationMeasures a = result.measures().get(0);
+		// minute 0: waiting 2 for 55 s and 1 for 5 s; outside 1 for 55 s (excess) and 1 for 5 s (walking in)
+		MinuteStats first = a.minutes().get(0);
+		assertThat(first.meanWaiting() * 60).isEqualTo(115.0);
+		assertThat(first.waitingOutside() * 60).isEqualTo(60.0);
+		assertThat(first.waitingInside() * 60).isEqualTo(55.0);
+		// minute 1: p2 waits 5 s more and is outside, walking in, for all of it
+		MinuteStats second = a.minutes().get(1);
+		assertThat(second.meanWaiting() * 60).isEqualTo(5.0);
+		assertThat(second.waitingOutside() * 60).isEqualTo(5.0);
+		assertThat(second.waitingInside()).isZero();
+		assertThat(a.outsideWaits()).containsExactly(55.0);
+		assertThat(a.maxOutside()).isEqualTo(1);
+	}
+
+	@Test
+	void areaLosUsesThePeopleInside() {
+		limitAtA(1, 1.2);
+		Result result = run(30,
+			waits(0, "p1"), waits(0, "p2"),
+			boarding(10, "p1", 10, 11), enters(11, "p1"),
+			walkedIn(20, "p2", 0, 10), boarding(20, "p2", 20, 21));
+
+		StationEvaluation a = CablecarEvaluator.evaluate(result.measures(), spec).get(0);
+		// 1.2 m^2 for the one person inside is grade A; for both of them it would be 0.6 m^2, grade D
+		assertThat(a.areaPerPersonAtPeak().getAsDouble()).isEqualTo(1.2);
+		assertThat(a.areaGrade()).contains(Grade.A);
+		assertThat(a.measures().maxWaiting()).isEqualTo(2);
+	}
+
+	@Test
+	void withoutALimitNobodyIsOutside() {
+		Result result = run(12, waits(0, "p1"), waits(5, "p2"), boarding(10, "p1", 10, 11), enters(11, "p1"));
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.walkIns()).isZero();
+		assertThat(a.maxOutside()).isZero();
+		assertThat(a.maxInside()).isEqualTo(a.maxWaiting());
+		assertThat(a.minutes()).allSatisfy(m -> {
+			assertThat(m.waitingOutside()).isZero();
+			assertThat(m.waitingInside()).isEqualTo(m.meanWaiting());
+		});
+	}
+
+	/** Gives the stop at A a waiting area of {@code squareMeters} that holds {@code capacity} persons. */
+	private void limitAtA(int capacity, double squareMeters) {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "limited", "fixture-6seat.xml");
+		Path file = Path.of(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile());
+		try {
+			String text = Files.readString(file, StandardCharsets.UTF_8);
+			String stop = "boardingProfile=\"one\"/>";
+			assertThat(text).contains(stop);
+			Files.writeString(file, text.replace(stop, "boardingProfile=\"one\" waitingAreaSquareMeters=\"" + squareMeters
+				+ "\" waitingAreaCapacity=\"" + capacity + "\"/>"), StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
+	}
+
+	private static CablecarPassengerServiceEvent walkedIn(double time, String person, double outsideSince, double virtualTime) {
+		return CablecarPassengerServiceEvent.walkedIn(time, Id.createPersonId(person), Id.createVehicleId(CABIN), A,
+			outsideSince, virtualTime);
 	}
 
 	// --- helpers -----------------------------------------------------------------------------------------------

@@ -25,6 +25,13 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 - The wait is the service start minus the queue entry.
 - A trip runs from the end of the last activity that is not a stage activity (`pt interaction`) to the start of the next such activity.
 
+**Samples below 100 %.** At `cablecar.sampleSize` below 1, every companion (see [Model](model.md#samples-below-100-)) is measured as a person, so all station figures have full scale: queues, queue entries, waits, boardings, alightings, LOS, the waiting area and the occupancy. A companion differs from an agent in four points:
+
+- **Queue entry.** The analysis learns of a group from `COMPANIONS_JOINED`, which the first cabin call that sees the agent in the queue writes. Each companion gets the queue entry of its agent's `AgentWaitingForPtEvent`. That entry can lie minutes before the report. The queue curve of a facility is therefore integrated only up to the earliest queue entry whose group is not known yet. A group is known at its `COMPANIONS_JOINED`, at the agent's own service start, or when a visit at the facility closes after the entry: that visit saw the agent, and an agent without companions gets no report. At a sample size of 1 this hold only delays the integration and changes no figure.
+- **Boarded.** A companion has no `PersonEntersVehicleEvent`. It counts as boarded when the visit of the cabin in which its boarding started closes. Its `boarded` time in `cablecar_passengers.csv.gz` is its virtual service end.
+- **Trip.** A companion's trip starts and ends with its agent's trip. If the agent's trip ends before the companion boards (the group was split over two cabins), the companion's trip ends there too.
+- **Id.** A companion's row in `cablecar_passengers.csv.gz` has its own id `<agentId>#c<k>`. The id carries no leg, so an agent that comes back to a station while a companion of its earlier leg still waits there has two companions with one id. The companion events and `COMPANIONS_JOINED` therefore carry the attribute `leg`, the agent's leg index, and the analyses match companions by id and `leg`. Events without `leg` (written before it existed) are matched by id alone.
+
 A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
 
 ## `cablecar_stations.csv`
@@ -47,7 +54,7 @@ One row per stop facility:
 | `longTrips` | Waits of trips of 60 min or more; they are left out of the LOS shares. |
 | `openTrips` | Waits of trips still open at the end, or whose start is unknown; they are left out of the LOS shares. |
 | `requiredArea` | 0.30 m² × `maxWaiting`. |
-| `areaPerPersonAtPeak` | `waitingAreaSquareMeters` of the route stop divided by `maxWaiting`. |
+| `areaPerPersonAtPeak` | `waitingAreaSquareMeters` of the route stop divided by the most people waiting inside at once (`maxWaiting` without a waiting area limit). |
 | `areaLos` | Flesser grade of `areaPerPersonAtPeak`. |
 | `nominalMu` | 60 × capacity / headway, persons per minute. |
 | `achievedPeakMu` | Largest number of boardings started in one minute. |
@@ -58,8 +65,17 @@ One row per stop facility:
 | `queueAtPeakHourEnd` | People waiting at the end of the last peak-hour minute; empty without a queue. |
 | `drainMinutes` | Minutes from that minute to the first minute that ends with nobody waiting; empty if the queue never empties or there is no queue. |
 | `censored` | People still waiting or in service at the end. |
+| `maxOutside` | Most people waiting outside a full waiting area at once; 0 without a `waitingAreaCapacity`. |
+| `walkIns` | People who waited outside and walked in; 0 without a limit. |
+| `outsideWaitMean`, `outsideWaitMax` | Mean and maximum time of the walk-ins outside, in seconds (`virtualTime` − `outsideSince` of the `WALKED_IN` event); empty without a walk-in. |
 
 `areaPerPersonAtPeak` and `areaLos` stay empty if the route stop has no `waitingAreaSquareMeters` or if nobody waited. A share is empty if there are no waits to share. A facility that only alights has no queue, so its peak-hour columns are empty.
+
+### Waiting area limit
+
+With a `waitingAreaCapacity` the analysis splits the people who wait into those inside the waiting area and those outside, see [Waiting area limit](model.md#waiting-area-limit). At a stop with capacity *C*, the number outside at time *t* is `max(waiting(t) − C, 0) + walkingIn(t)`, and the number inside is the rest of those waiting. `walkingIn(t)` counts the people in their walk-in, the `walkInSeconds` after the `virtualTime` of their `WALKED_IN` event: they hold a place but are not in the area yet. This is the physical bound. `walkIns`, `outsideWaitMean` and `outsideWaitMax` describe the people who walked in and stay on the `WALKED_IN` events. `maxWaiting` and `meanWaiting` stay the total of both. The area LOS (`areaPerPersonAtPeak`, `areaLos`, `worstAreaLos`) uses the people inside, because only they stand on the area; `requiredArea` stays 0.30 m² × `maxWaiting`, the area needed if all of them stood inside.
+
+Because the counts follow the physical bound, people who are still outside at the end of the run count as outside, although they have no `WALKED_IN` event. During the first-cabin burst described in [Limitations](limitations.md#waiting-area-limit) the engine lets more people in than the analysis shows inside, because it sees everyone only when the first cabin arrives. The queue chart of one day shows, at a stop where somebody waited outside, two more series with the mean number inside and outside.
 
 ## `cablecar_queue_per_minute.csv`
 
@@ -77,6 +93,7 @@ One row per facility and clock minute, from the facility's first to its last cha
 | `meanWait`, `maxWait` | Mean wait of the people who entered the queue in this minute and boarded; the maximum wait of these people and of the censored ones of the minute (minimum waits). |
 | `waitsAtLeast20Min` | Of these, waits of 20 min or more. |
 | `losA` … `losF` | Of these, counts per Flesser grade, over trips under 60 min and the censored people of the minute. |
+| `waitingInside`, `waitingOutside` | Time-weighted mean number of people waiting inside and outside the waiting area in this minute; they add up to `meanWaiting`. Without a waiting area limit `waitingOutside` is 0. |
 
 The queue counts change at the queue entry (+1 waiting), at the virtual service start (−1 waiting, +1 in service) and at the virtual service end (−1 in service). They are integrated piecewise constant. A virtual time can lie before or after the event that reports it (a boarding can start virtually after the reporting call when alighting finished early); the analysis assumes at most one boarding window before it, so the analysis buffers these change points briefly and integrates them in time order. The curve ends at the end of the mobsim.
 
@@ -89,7 +106,7 @@ One row per completed or censored boarding:
 | `person`, `station`, `route`, `stopFacility` | Passenger and facility. |
 | `vehicle` | Cabin; empty while waiting. |
 | `queueEntry`, `serviceStart`, `serviceEnd` | Queue entry and virtual service times. |
-| `boarded` | Time of the `PersonEntersVehicleEvent`. |
+| `boarded` | Time of the `PersonEntersVehicleEvent`; for a companion its virtual service end. |
 | `cabinDeparture` | Time the cabin left the facility; empty if it never left. |
 | `wait` | Service start − queue entry; for `WAITING_AT_END` the minimum wait, end − queue entry. |
 | `tripDuration` | Duration of the trip; empty if the trip was still open at the end. |
@@ -121,6 +138,7 @@ Three files in the output directory hold one record per iteration, so you can fo
 - **Nominal capacity of a route.** 3600 / headway × cabin capacity, persons per hour and direction.
 - **Section load ratio.** The section load divided by the nominal capacity of the route. It does not use the seats offered, because an hour at the end of service can hold a single cabin, and a ratio against its seats would reach 1 and fake a peak.
 - **Peak section load.** The highest section load ratio of the line over its sections, both directions and all hours. Ties go to the earliest hour.
+- **Companions.** Below a sample size of 100 %, a companion's ride is a ride. It counts in the rides, passenger-km, transfers, OD, boardings and alightings, and in the section loads and occupancy. It has the access and egress category of its agent's ride on the same leg. It begins at the companion's virtual boarding end and ends at the stop and virtual end of its alighting service. Companions are drawn per leg, so a companion trip is defined by the first cable car leg of the agent's trip: an agent's cable car trip of a line counts 1 + the companions of that leg, with the agent's mode before. This weight applies to every trip count, so the total of `cablecarTrips` in `cablecar_mode_shift.csv` equals the line's cable car trips. The pt trip share stays per agent: it divides the agents' cable car trips by the agents' pt trips, because the other pt riders have no companions and a share is a ratio of the sample. The mode of an agent's trip ignores its companions. If only the companions rode, because the agent never boarded, their rides count but the trip does not, so the rides can exceed the cable car trips.
 
 ### `cablecar_stats.csv`
 
@@ -143,6 +161,7 @@ One row per iteration and line:
 | `peakSectionLoad`, `peakRoute`, `peakSection`, `peakHour` | The peak section load ratio, its route (the direction), its section id and the start of its hour (`HH:MM:SS`). If every section load of the line is 0, the ratio is 0 and route, section and hour are empty. |
 | `cabinsLeftWithFreeSeatsWhileWaiting` | Sum over the line's facilities, as in `cablecar_stations.csv`. |
 | `censored` | People still waiting or in service at the end. |
+| `maxOutside` | Highest `maxOutside` of the line's facilities; 0 without a waiting area limit. |
 
 ### `cablecar_station_stats.csv`
 
@@ -261,6 +280,7 @@ One row per facility. It has no chart.
 | `full`, `headDidNotFit`, `sharingLimit`, `queueEmpty`, `terminus` | Visits per close reason. |
 | `leftWithFreeSeatsWhileWaiting` | Visits that closed with people waiting and free seats. |
 | `meanOccupancyAtDeparture` | Mean occupancy of the visit-closed events. |
+| `walkIn` | Visits closed with the close reason `WALK_IN`: the queue head was still walking in from the outside queue of a full waiting area, see [Model](model.md#waiting-area-limit). Always 0 without a `waitingAreaCapacity`. |
 
 ### The `unknown` categories
 

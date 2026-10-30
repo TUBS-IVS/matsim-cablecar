@@ -25,8 +25,11 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareClassParameterSet;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.qsim.CablecarStopService;
+import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
@@ -39,10 +42,12 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.utils.misc.OptionalTime;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
@@ -158,10 +163,12 @@ public final class CablecarScenarioValidator {
 			problems.add(new ValidationProblem(Code.THREADS, "config qsim",
 					"qsim.numberOfThreads must be 1, but is " + config.qsim().getNumberOfThreads()));
 		}
-		if (config.qsim().getFlowCapFactor() != 1.0 || config.qsim().getStorageCapFactor() != 1.0) {
-			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config qsim",
-					"qsim.flowCapFactor and qsim.storageCapFactor must be 1 (100 % population), but are "
-							+ config.qsim().getFlowCapFactor() + " and " + config.qsim().getStorageCapFactor()));
+		checkSampleSize(config, problems);
+		if (config.getModules().get(CablecarConfigGroup.GROUP_NAME) instanceof CablecarConfigGroup cablecar
+				&& !Double.isFinite(cablecar.getOutsideWaitingUtilsPerHour())) {
+			// §10.2: the rate scores every walk-in, so NaN or infinity would poison the scores
+			problems.add(new ValidationProblem(Code.WAITING_AREA, "config cablecar",
+					"cablecar.outsideWaitingUtilsPerHour must be finite, but is " + cablecar.getOutsideWaitingUtilsPerHour()));
 		}
 		if (!config.transit().isUseTransit() || !config.transit().isUsingTransitInMobsim()) {
 			problems.add(new ValidationProblem(Code.TRANSIT_OFF, "config transit",
@@ -178,7 +185,131 @@ public final class CablecarScenarioValidator {
 					"swissRailRaptor.transferCalculation must be Initial, because only then Raptor honours the boarding and "
 							+ "alighting flags of the route stops, but is " + transfers));
 		}
+		problems.addAll(validateFare(config));
 		return problems;
+	}
+
+	/**
+	 * Checks the {@code fare} parameter set of the {@code cablecar} group: no negative money, fare classes with
+	 * {@code minAge <= maxAge} and no two classes that share an age.
+	 */
+	public static List<ValidationProblem> validateFare(Config config) {
+		List<ValidationProblem> problems = new ArrayList<>();
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		if (!(group instanceof CablecarConfigGroup cablecar)) {
+			return problems;
+		}
+		FareParameterSet fare = cablecar.getFareParameters();
+		String where = "config cablecar, parameter set fare";
+		if (fare.getFare() < 0 || Double.isNaN(fare.getFare())) {
+			problems.add(new ValidationProblem(Code.FARE, where, "fare must not be negative, but is " + fare.getFare()));
+		}
+		if (fare.getCablecarSurcharge() < 0 || Double.isNaN(fare.getCablecarSurcharge())) {
+			problems.add(new ValidationProblem(Code.FARE, where,
+					"cablecarSurcharge must not be negative, but is " + fare.getCablecarSurcharge()));
+		}
+		List<FareClassParameterSet> classes = fare.getFareClasses();
+		for (int i = 0; i < classes.size(); i++) {
+			FareClassParameterSet c = classes.get(i);
+			String classWhere = where + ", fareClass " + (i + 1);
+			if (c.getFare() < 0 || Double.isNaN(c.getFare())) {
+				problems.add(new ValidationProblem(Code.FARE, classWhere, "fare must not be negative, but is " + c.getFare()));
+			}
+			if (c.getMinAge() > c.getMaxAge()) {
+				problems.add(new ValidationProblem(Code.FARE, classWhere,
+						"minAge (" + c.getMinAge() + ") must not be above maxAge (" + c.getMaxAge() + ")"));
+			}
+			for (int j = i + 1; j < classes.size(); j++) {
+				FareClassParameterSet other = classes.get(j);
+				if (c.getMinAge() <= other.getMaxAge() && other.getMinAge() <= c.getMaxAge()) {
+					problems.add(new ValidationProblem(Code.FARE, classWhere, "the ages " + c.getMinAge() + " to " + c.getMaxAge()
+							+ " overlap fareClass " + (j + 1) + " with the ages " + other.getMinAge() + " to " + other.getMaxAge()));
+				}
+			}
+		}
+		return problems;
+	}
+
+	/**
+	 * §11.2: a run is allowed at any sample size, but {@code cablecar.sampleSize} must lie in
+	 * [{@value Companions#MIN_SAMPLE_SIZE}, 1], and capacity learning is refused below 1, because SwissRailRaptor's
+	 * OccupancyTracker sees real riders only. Groups read from a file without their registered classes are plain
+	 * {@link ConfigGroup}s; their parameters are read by name.
+	 */
+	private static void checkSampleSize(Config config, List<ValidationProblem> problems) {
+		double f = sampleSize(config);
+		if (!Companions.isValidSampleSize(f)) {
+			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize must lie in ["
+					+ Companions.MIN_SAMPLE_SIZE + ", 1], but is " + f));
+			return;
+		}
+		if (f < 1 && useCapacityConstraints(config)) {
+			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize " + f
+					+ " is below 1 while swissRailRaptor.useCapacityConstraints is on; capacity learning sees real riders "
+					+ "only and does not support companions"));
+		}
+	}
+
+	/** {@code cablecar.sampleSize}, from a typed or a plain group; 1 without one, NaN if it cannot be read. */
+	private static double sampleSize(Config config) {
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		if (group instanceof CablecarConfigGroup cablecar) {
+			return cablecar.getSampleSize();
+		}
+		String value = group == null ? null : group.getParams().get("sampleSize");
+		if (value == null) {
+			return 1.0;
+		}
+		try {
+			return Double.parseDouble(value.trim());
+		} catch (NumberFormatException e) {
+			return Double.NaN;
+		}
+	}
+
+	/** {@code swissRailRaptor.useCapacityConstraints}, from a typed or a plain group; false without one. */
+	private static boolean useCapacityConstraints(Config config) {
+		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
+		if (raptor instanceof SwissRailRaptorConfigGroup rr) {
+			return rr.isUseCapacityConstraints();
+		}
+		return raptor != null && Boolean.parseBoolean(raptor.getParams().get("useCapacityConstraints"));
+	}
+
+	/**
+	 * Advice about the sample size that never stops a run: {@link Code#SAMPLE_SIZE} if {@code cablecar.sampleSize}
+	 * differs from {@code qsim.flowCapFactor} (§11.2). The cable car then runs at another scale than the roads.
+	 */
+	public static List<ValidationProblem> sampleSizeWarnings(Config config) {
+		List<ValidationProblem> warnings = new ArrayList<>();
+		double f = sampleSize(config);
+		if (f != config.qsim().getFlowCapFactor()) {
+			warnings.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize " + f
+					+ " differs from qsim.flowCapFactor " + config.qsim().getFlowCapFactor()));
+		}
+		return warnings;
+	}
+
+	/**
+	 * Advice about the fare that never stops a run: {@link Code#FARE} if the surcharge is above 0 and
+	 * {@code surchargeInRouting} is on while {@code swissRailRaptor.useCapacityConstraints} is on. The surcharge then
+	 * stays out of routing, because OccupancyTracker would charge it into the score a second time; the money event stays,
+	 * so the revenue is unchanged. {@link #validateFare} does not count it as a problem.
+	 */
+	public static List<ValidationProblem> fareWarnings(Config config) {
+		List<ValidationProblem> warnings = new ArrayList<>();
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
+		if (group instanceof CablecarConfigGroup cablecar) {
+			FareParameterSet fare = cablecar.getFareParameters();
+			if (fare.getCablecarSurcharge() > 0 && fare.isSurchargeInRouting()
+					&& raptor instanceof SwissRailRaptorConfigGroup rr && rr.isUseCapacityConstraints()) {
+				warnings.add(new ValidationProblem(Code.FARE, "config cablecar, parameter set fare",
+						"the cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker "
+								+ "would charge it into the score a second time"));
+			}
+		}
+		return warnings;
 	}
 
 	/** Checks the specification alone. */
@@ -190,6 +321,9 @@ public final class CablecarScenarioValidator {
 		for (SharingRule rule : spec.sharingRules()) {
 			checkSharingRule(rule, problems);
 		}
+		for (Station station : spec.stations()) {
+			checkStationTimes(station, problems);
+		}
 		for (Line line : spec.lines()) {
 			checkLine(spec, line, problems);
 		}
@@ -199,8 +333,9 @@ public final class CablecarScenarioValidator {
 	/**
 	 * Advice that never stops a run: a station is normally built so that a full cabin can board, so the boarding
 	 * window of a stop should last at least the capacity times the longest boarding duration. Reports
-	 * {@link Code#BOARDING_BUDGET} for every stop that boards (not the last stop of a route) and has a shorter window.
-	 * {@link #validate} does not count these as problems.
+	 * {@link Code#BOARDING_BUDGET} for every stop that boards (not the last stop of a route) and has a shorter window,
+	 * and {@link Code#WAITING_AREA} for every such stop whose waiting area holds fewer persons than a cabin, because a
+	 * cabin could then never fill (§10.3). {@link #validate} does not count these as problems.
 	 */
 	public static List<ValidationProblem> warnings(CablecarSpecification spec) {
 		List<ValidationProblem> warnings = new ArrayList<>();
@@ -212,8 +347,15 @@ public final class CablecarScenarioValidator {
 			for (Route route : line.routes()) {
 				List<RouteStop> stops = route.stops();
 				for (RouteStop stop : stops.subList(0, Math.max(0, stops.size() - 1))) {
-					checkBoardingBudget(spec, cabin.get().capacity(), stop, "route " + route.id() + ", stop " + stop.stationId(),
-							warnings);
+					String where = "route " + route.id() + ", stop " + stop.stationId();
+					checkBoardingBudget(spec, cabin.get().capacity(), stop, where, warnings);
+					int capacity = cabin.get().capacity();
+					stop.waitingAreaCapacity().ifPresent(persons -> {
+						if (persons >= 1 && persons < capacity) {
+							warnings.add(new ValidationProblem(Code.WAITING_AREA, where, "waitingAreaCapacity " + persons
+									+ " is below the cabin capacity " + capacity + ", so a cabin can never fill"));
+						}
+					});
 				}
 			}
 		}
@@ -296,6 +438,19 @@ public final class CablecarScenarioValidator {
 
 	private static boolean isPositiveFinite(double value) {
 		return value > 0 && Double.isFinite(value);
+	}
+
+	private static void checkStationTimes(Station station, List<ValidationProblem> problems) {
+		String where = "station " + station.id();
+		checkStationTime("accessSeconds", station.accessSeconds(), where, problems);
+		checkStationTime("egressSeconds", station.egressSeconds(), where, problems);
+	}
+
+	private static void checkStationTime(String name, double value, String where, List<ValidationProblem> problems) {
+		if (!(value >= 0) || !isWhole(value)) {
+			problems.add(new ValidationProblem(Code.ACCESS_TIME, where,
+					name + " must be a non-negative whole second, but is " + value));
+		}
 	}
 
 	private static void checkSharingRule(SharingRule rule, List<ValidationProblem> problems) {
@@ -449,6 +604,18 @@ public final class CablecarScenarioValidator {
 			} else if (!(area > 0)) {
 				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "waitingAreaSquareMeters must be positive, but is " + area));
 			}
+		}
+		if (stop.waitingAreaCapacity().isPresent()) {
+			int persons = stop.waitingAreaCapacity().getAsInt();
+			if (!boards) {
+				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "a waiting area capacity is given, but the stop does not board"));
+			} else if (persons < 1) {
+				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "waitingAreaCapacity must be at least 1, but is " + persons));
+			}
+		}
+		if (!(stop.walkInSeconds() >= 0) || Double.isInfinite(stop.walkInSeconds())) {
+			problems.add(new ValidationProblem(Code.WAITING_AREA, where,
+					"walkInSeconds must be finite and not negative, but is " + stop.walkInSeconds()));
 		}
 	}
 

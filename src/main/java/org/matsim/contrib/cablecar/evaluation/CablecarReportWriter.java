@@ -46,11 +46,12 @@ public final class CablecarReportWriter {
 			"peakLosD", "peakLosE", "peakLosF", "waitsAtLeast20Min", "longTrips", "openTrips", "requiredArea",
 			"areaPerPersonAtPeak", "areaLos", "nominalMu", "achievedPeakMu", "seatUtilisation",
 			"cabinsLeftWithFreeSeatsWhileWaiting", "closedBySharingLimit", "meanOccupancyAtDeparture",
-			"queueAtPeakHourEnd", "drainMinutes", "censored" };
+			"queueAtPeakHourEnd", "drainMinutes", "censored", "maxOutside", "walkIns", "outsideWaitMean",
+			"outsideWaitMax" };
 
 	static final String[] MINUTE_COLUMNS = { "station", "route", "minute", "queueEntries", "servicesStarted", "rho",
 			"meanWaiting", "maxWaiting", "waitingAtEnd", "meanInService", "meanWait", "maxWait", "waitsAtLeast20Min",
-			"losA", "losB", "losC", "losD", "losE", "losF" };
+			"losA", "losB", "losC", "losD", "losE", "losF", "waitingInside", "waitingOutside" };
 
 	static final String[] PASSENGER_COLUMNS = { "person", "station", "route", "stopFacility", "vehicle", "queueEntry",
 			"serviceStart", "serviceEnd", "boarded", "cabinDeparture", "wait", "tripDuration", "los", "state", "censored" };
@@ -100,6 +101,10 @@ public final class CablecarReportWriter {
 				row.add(hasQueue ? e.queueAtPeakHourEnd() : "");
 				row.add(hasQueue && e.drainMinutesAfterPeakHour().isPresent() ? e.drainMinutesAfterPeakHour().getAsInt() : "");
 				row.add(m.censoredMinimumWaits().size());
+				row.add(m.maxOutside());
+				row.add(m.walkIns());
+				row.add(Csv.number(mean(m.outsideWaits())));
+				row.add(Csv.number(m.outsideWaits().stream().mapToDouble(Double::doubleValue).max().orElse(Double.NaN)));
 				out.printRecord(row);
 			}
 		} catch (IOException ex) {
@@ -133,6 +138,8 @@ public final class CablecarReportWriter {
 					for (int count : ms.entriesByGrade()) {
 						row.add(count);
 					}
+					row.add(Csv.number(ms.waitingInside()));
+					row.add(Csv.number(ms.waitingOutside()));
 					out.printRecord(row);
 				}
 			}

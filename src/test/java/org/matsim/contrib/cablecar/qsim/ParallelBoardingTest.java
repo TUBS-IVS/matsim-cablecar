@@ -167,32 +167,24 @@ class ParallelBoardingTest {
 	}
 
 	/**
-	 * Pins a known call-order dependence (task-6 report, "Invariant (5) fails"). In its closing call at 2, X completes
-	 * p2, but the engine cut X's candidate list to its free seats at the start of the call: [p2, p3]. p3 is in service
-	 * in Y, and p4 is not in the list, so X closes without a head. Called after Y in that second, X starts p4 at 1.2,
-	 * as the earliest-start rule asks. Task 28 takes the queue head from the full waiting list and flips this test to
-	 * the single outcome of the reverse order.
+	 * The former call-order dependence (task-6 report, "Invariant (5) fails"). In its closing call at 2, X completes
+	 * p2, while the engine cut X's candidate list to its free seats at the start of the call: [p2, p3]. p3 is in service
+	 * in Y and p4 is not in that list. The head comes from the station's queue, built from the full waiting list (§11.2),
+	 * so X starts p4 at 1.2, as the earliest-start rule asks, whichever cabin the engine calls first.
 	 */
 	@ParameterizedTest
 	@EnumSource(CallOrder.class)
-	void aClosingCabinCanMissTheHeadDependingOnTheCallOrder(CallOrder order) {
+	void aClosingCabinNeverMissesTheHeadInEitherCallOrder(CallOrder order) {
 		FakeStopEngine e = FakeStopEngine.at("A", 3, (key, model) -> 0.6)
 				.cabin("X", firstStation(0, 2), 0, 0).cabin("Y", firstStation(1, 6), 0, 0)
 				.waiting(4, 0.0);
 		e.run(0, 8, order);
 		assertThat(e.record("p3")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
 				.containsExactly("Y", 1.0);
-		if (order == BY_VEHICLE_ID) {
-			assertThat(e.boardedBy("X")).containsExactly("p1", "p2");
-			assertThat(e.boardedBy("Y")).containsExactly("p3", "p4");
-			assertThat(e.record("p4")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
-					.containsExactly("Y", 1.6);
-		} else {
-			assertThat(e.boardedBy("X")).containsExactly("p1", "p2", "p4");
-			assertThat(e.boardedBy("Y")).containsExactly("p3");
-			assertThat(e.record("p4")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
-					.containsExactly("X", 1.2);
-		}
+		assertThat(e.boardedBy("X")).containsExactly("p1", "p2", "p4");
+		assertThat(e.boardedBy("Y")).containsExactly("p3");
+		assertThat(e.record("p4")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.containsExactly("X", 1.2);
 	}
 
 	@Test

@@ -33,11 +33,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.fare.FareModule;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarWriter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.testcases.MatsimTestUtils;
 
@@ -60,6 +63,42 @@ class CablecarReanalysisTest {
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+	}
+
+	/**
+	 * A2: at a sample of 50 % the companions are in the events only, through {@code COMPANIONS_JOINED} and their own
+	 * service events, so the re-analysed files must still equal the live files.
+	 */
+	@Test
+	void reanalysisEqualsLiveWithCompanions() throws IOException {
+		Path run = liveRun("sampled", null, ";", 6, 0, 0.5);
+		assertThat(eventsText(run.resolve("ITERS/it.1/1.events.xml.zst"))).contains("COMPANIONS_JOINED");
+		Path out = Path.of(utils.getOutputDirectory(), "re-sampled");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+		assertThat(Files.readString(run.resolve("ITERS/it.1/1.cablecar_stations.csv"))).contains(";12;");
+	}
+
+	/** The reanalysis binds no fare handler: the money events of the run are not thrown again, and no file holds them. */
+	@Test
+	void theReanalysisAddsNoMoneyEvents() throws IOException {
+		Path run = liveRun("fare", null, ";", 13, 1.5);
+		assertThat(eventsText(run.resolve("ITERS/it.1/1.events.xml.zst"))).contains("type=\"personMoney\"");
+		Path out = Path.of(utils.getOutputDirectory(), "re-fare");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+		try (Stream<Path> files = Files.walk(out)) {
+			assertThat(files.filter(Files::isRegularFile).map(p -> p.getFileName().toString().toLowerCase()))
+				.noneMatch(n -> n.contains("event") || n.contains("money"));
+		}
+	}
+
+	private static String eventsText(Path file) throws IOException {
+		try (InputStream in = IOUtils.getInputStream(file.toUri().toURL())) {
+			return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+		}
 	}
 
 	/** A qsim.endTime before the last event cannot end the iteration: the last event does, as in the live run. */
@@ -131,14 +170,31 @@ class CablecarReanalysisTest {
 
 	/** As above with {@code travelers} travelers; the fixture serves 13, so more of them are left waiting. */
 	private Path liveRun(String name, String runId, String delimiter, int travelers) throws IOException {
+		return liveRun(name, runId, delimiter, travelers, 0);
+	}
+
+	/** As above; with a {@code fare} above 0 the run has the fare module, so its events file holds money events. */
+	private Path liveRun(String name, String runId, String delimiter, int travelers, double fare) throws IOException {
+		return liveRun(name, runId, delimiter, travelers, fare, 1.0);
+	}
+
+	/** As above at the sample size {@code sampleSize} (§11.2). */
+	private Path liveRun(String name, String runId, String delimiter, int travelers, double fare, double sampleSize)
+			throws IOException {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
+		if (fare > 0) {
+			CablecarConfigGroup.FareParameterSet fareSet = new CablecarConfigGroup.FareParameterSet();
+			fareSet.setFare(fare);
+			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fareSet);
+		}
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(sampleSize);
 		config.controller().setLastIteration(1);
 		config.controller().setWriteEventsInterval(1);
 		config.controller().setRunId(runId);
 		config.global().setDefaultDelimiter(delimiter);
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", travelers, 0.0, 0.0, "fixed_");
-		SimulationRun.run(scenario, new CablecarModule());
+		SimulationRun.run(scenario, new CablecarModule(), new FareModule());
 		Path run = Path.of(utils.getOutputDirectory(), name);
 		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml
 		CablecarWriter.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),

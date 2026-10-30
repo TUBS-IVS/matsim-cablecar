@@ -21,13 +21,10 @@ package org.matsim.contrib.cablecar.qsim;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.events.CloseReason;
 import org.matsim.contrib.cablecar.service.PassengerServiceTimeModel;
 import org.matsim.contrib.cablecar.service.ServiceKey;
@@ -41,7 +38,14 @@ import org.matsim.vehicles.Vehicle;
  * seconds; services run on a continuous virtual clock ({@code channelFreeAt}) and are completed through the port
  * at the first call at or after their virtual end. While its boarding window is open, the cabin is registered at
  * the station, and the station assigns each queue head to the boarding cabin where it can start first (§5.5). An
- * optional sharing rule limits how far the cabin fills while the queue is short (§5.7).
+ * optional sharing rule limits how far the cabin fills while the queue is short (§5.7), and an optional waiting area
+ * limit lets a head who walks in from the outside queue start no earlier than its walk-in ends (§10.1).
+ *
+ * <p>The queue head is the first member of the station's queue who is not in service. The station builds that queue
+ * from the facility's full waiting list, so a cabin in its closing call cannot miss a waiting person whom the engine's
+ * candidate list, cut to the free seats at the start of the call, leaves out. At a sample size below 1 the queue holds
+ * the agents' companions (§11.2). They board, take seats, ride and alight like persons, with their own keyed draws;
+ * the engine's candidate list is only observed for first-seen times.
  */
 public final class CablecarStopService implements BoardingCabin {
 
@@ -54,7 +58,11 @@ public final class CablecarStopService implements BoardingCabin {
 	private record InService(PassengerRef passenger, ServiceProcess process, double start, double end) {
 	}
 
-	private record Deferred(PassengerRef head, double duration) {
+	/**
+	 * A head that waits for a later cabin, because it does not fit or the sharing rule holds it; {@code walkingIn} if its
+	 * walk-in alone keeps it out of this cabin (§10.1), which makes the close reason {@code WALK_IN} in either case.
+	 */
+	private record Deferred(PassengerRef head, double duration, boolean walkingIn) {
 	}
 
 	private final Id<Vehicle> vehicleId;
@@ -70,8 +78,6 @@ public final class CablecarStopService implements BoardingCabin {
 	private final StopServicePort port;
 
 	private final Deque<PassengerRef> alightQueue = new ArrayDeque<>();
-	/** Persons who completed boarding in this visit; the engine's candidate list may still hold them in the same call. */
-	private final Set<Id<Person>> boardedHere = new HashSet<>();
 	private boolean started;
 	private boolean closed;
 	private double channelFreeAt;
@@ -112,9 +118,12 @@ public final class CablecarStopService implements BoardingCabin {
 					+ " instead of the arrival " + windows.arrival());
 		}
 		station.observe(candidates, now);
-		station.observeWaitingList(port.waitingList(), now);
+		for (CablecarStationState.CompanionGroup g : station.observeWaitingList(port.waitingList(), now)) {
+			port.companionsJoined(g.agent(), g.count(), g.position());
+		}
 		if (!started) {
 			alightQueue.addAll(leaving);
+			alightQueue.addAll(port.companionsLeaving());
 			started = true;
 			if (windows.boards()) {
 				station.register(this);
@@ -136,7 +145,7 @@ public final class CablecarStopService implements BoardingCabin {
 			if (!windows.boards()) {
 				break;
 			}
-			PassengerRef head = queueHead(candidates);
+			PassengerRef head = station.queueHead();
 			if (head == null || !hasFreeSeat()) {
 				break;
 			}
@@ -144,11 +153,11 @@ public final class CablecarStopService implements BoardingCabin {
 			double earliest = earliestStart(head);
 			if (earliest == Double.POSITIVE_INFINITY) {
 				// the head declines this cabin for now under the sharing rule (§5.7)
-				held = new Deferred(head, d);
+				held = new Deferred(head, d, stillWalkingIn(head, d));
 				deferred = null;
 			} else if (earliest + d > windows.boardingClose() + END_TOLERANCE) {
 				// full fit (§5.3): the head does not fit this cabin
-				deferred = new Deferred(head, d);
+				deferred = new Deferred(head, d, stillWalkingIn(head, d));
 				held = null;
 			}
 			Optional<BoardingCabin> chosen = station.chooseCabin(head, d);
@@ -159,10 +168,15 @@ public final class CablecarStopService implements BoardingCabin {
 			double s = earliestStart(head);
 			deferred = null;
 			held = null;
+			double inside = station.insideFrom(head);
+			double seen = station.firstSeen(head);
+			if (inside > seen) {
+				port.walkedIn(head, seen, inside);
+			}
 			start(head, ServiceProcess.BOARDING, s, d);
 			boardedThisVisit++;
-			station.markInService(head.personId(), vehicleId);
-			station.recordBoardingStart(s);
+			station.markInService(head, vehicleId);
+			station.recordBoardingStart(head, s);
 		}
 
 		if (now >= windows.departure() && inService == null) {
@@ -171,15 +185,16 @@ public final class CablecarStopService implements BoardingCabin {
 			// Defensive for a deferred head: it is decided in this call, and nobody starts it later in this call.
 			// A held head may stem from an earlier call and may since have boarded another cabin; there the guard
 			// matters.
-			if (waitsWithDraw != null && candidates.contains(waitsWithDraw.head())
-					&& !station.isInService(waitsWithDraw.head().personId())) {
+			if (waitsWithDraw != null && station.isQueued(waitsWithDraw.head())
+					&& !station.isInService(waitsWithDraw.head())) {
 				port.durationAssigned(waitsWithDraw.head(), ServiceProcess.BOARDING, waitsWithDraw.duration());
 			}
 			if (windows.boards()) {
 				station.deregister(this);
 			}
-			port.visitClosed(new VisitSummary(vehicleId, boarded, alighted, port.onBoard(), port.waitingAtStop(),
-					reason(deferred)));
+			int companions = port.companionsOnBoard();
+			port.visitClosed(new VisitSummary(vehicleId, boarded, alighted, port.onBoard() + companions,
+					port.waitingAtStop() + station.waitingCompanions(), reason(deferred), companions));
 			closed = true;
 			return 0.0;
 		}
@@ -199,8 +214,7 @@ public final class CablecarStopService implements BoardingCabin {
 				throw new IllegalStateException("engine refused the boarding of " + p.personId() + " into "
 						+ vehicleId + " at " + stationId + " at " + now);
 			}
-			station.release(p.personId());
-			boardedHere.add(p.personId());
+			station.release(p);
 			boarded++;
 		}
 		registry.complete(key(p, inService.process()));
@@ -220,15 +234,6 @@ public final class CablecarStopService implements BoardingCabin {
 		start(p, ServiceProcess.ALIGHTING, s, d);
 	}
 
-	private PassengerRef queueHead(List<PassengerRef> candidates) {
-		for (PassengerRef c : candidates) {
-			if (!station.isInService(c.personId()) && !boardedHere.contains(c.personId())) {
-				return c;
-			}
-		}
-		return null;
-	}
-
 	@Override
 	public Id<Vehicle> vehicleId() {
 		return vehicleId;
@@ -244,22 +249,26 @@ public final class CablecarStopService implements BoardingCabin {
 		return capacity - occupancy() > 0;
 	}
 
-	/** Everyone on board, through passengers included, plus a boarding in progress (§5.7). */
+	/**
+	 * Everyone on board, through passengers and companions included, plus a boarding in progress (§5.7, §11.2). The
+	 * engine counts real passengers only, so the companions come from the port.
+	 */
 	private int occupancy() {
 		int reserved = inService != null && inService.process() == ServiceProcess.BOARDING ? 1 : 0;
-		return port.onBoard() + reserved;
+		return port.onBoard() + port.companionsOnBoard() + reserved;
 	}
 
 	/**
-	 * No start before the channel is free, the window opens or the head was first seen (§5.3, §5.4), and none
-	 * before the station's previous boarding start, so virtual starts follow queue order across cabins (§5.5).
-	 * Under a sharing rule the start is also no earlier than the first observed time at which the occupancy is
-	 * below the fill limit of the queue pressure (§5.7); positive infinity while the rule keeps the head out.
+	 * No start before the channel is free, the window opens or the head may start by the waiting area, which without a
+	 * limit is the time the head was first seen (§5.3, §5.4, §10.1), and none before the station's previous boarding
+	 * start, so virtual starts follow queue order across cabins (§5.5). Under a sharing rule the start is also no
+	 * earlier than the first observed time at which the occupancy is below the fill limit of the queue pressure (§5.7);
+	 * positive infinity while the rule keeps the head out.
 	 */
 	@Override
 	public double earliestStart(PassengerRef head) {
 		double s = Math.max(Math.max(channelFreeAt, windows.boardingOpen()),
-				Math.max(station.firstSeen(head.personId()), station.lastBoardingStart()));
+				Math.max(station.eligibleFrom(head), station.lastBoardingStart()));
 		if (sharingRule == null || belowFillLimit(s)) {
 			return s;
 		}
@@ -277,6 +286,13 @@ public final class CablecarStopService implements BoardingCabin {
 		return occupancy() < FillLimit.of(sharingRule, queuePressure, capacity);
 	}
 
+	/** Whether the head walks in (§10.1) and the end of its walk-in alone leaves too little time for its service. */
+	private boolean stillWalkingIn(PassengerRef head, double d) {
+		double eligible = station.eligibleFrom(head);
+		return eligible > station.firstSeen(head)
+				&& eligible + d > windows.boardingClose() + END_TOLERANCE;
+	}
+
 	private void start(PassengerRef p, ServiceProcess process, double s, double d) {
 		double e = s + d;
 		inService = new InService(p, process, s, e);
@@ -285,15 +301,18 @@ public final class CablecarStopService implements BoardingCabin {
 	}
 
 	private ServiceKey key(PassengerRef p, ServiceProcess process) {
-		return new ServiceKey(p.personId(), p.legIndex(), stationId, process);
+		return new ServiceKey(p.personId(), p.legIndex(), stationId, process, p.companion());
 	}
 
 	private CloseReason reason(Deferred deferred) {
 		if (!windows.boards()) {
 			return CloseReason.TERMINUS;
 		}
-		if (port.onBoard() == capacity) {
+		if (port.onBoard() + port.companionsOnBoard() == capacity) {
 			return CloseReason.FULL;
+		}
+		if (deferred != null && deferred.walkingIn() || deferred == null && held != null && held.walkingIn()) {
+			return CloseReason.WALK_IN;
 		}
 		if (deferred != null) {
 			return CloseReason.HEAD_DID_NOT_FIT;
