@@ -100,15 +100,9 @@ public final class RunCablecarSiouxFalls {
 			overrides = List.copyOf(overrides);
 		}
 
-		/** Options without a sample. */
-		public Options(String configFile, String cablecarFile, boolean noCablecar, String yaml, String plans, String output,
-					   String runId, int iterations, List<String> overrides) {
-			this(configFile, cablecarFile, noCablecar, yaml, plans, output, runId, iterations, overrides, null);
-		}
-
 		/** The defaults of {@link RunCablecarSiouxFalls}: the Sioux Falls config, the cable car of the config, no overrides. */
 		public static Options of(String output, int iterations) {
-			return new Options(CONFIG.toString(), null, false, null, null, output, null, iterations, List.of());
+			return new Options(CONFIG.toString(), null, false, null, null, output, null, iterations, List.of(), null);
 		}
 	}
 
@@ -190,7 +184,7 @@ public final class RunCablecarSiouxFalls {
 
 	/** As {@link #createConfig(String, int)}, but with the config file given. */
 	public static Config createConfig(String configFile, String output, int iterations) {
-		return createConfig(new Options(configFile, null, false, null, null, output, null, iterations, List.of()));
+		return createConfig(new Options(configFile, null, false, null, null, output, null, iterations, List.of(), null));
 	}
 
 	/**
@@ -274,13 +268,8 @@ public final class RunCablecarSiouxFalls {
 		}
 	}
 
-	/** Loads the scenario of the config; with {@code noCablecar} it gets no cable car supply. */
-	static Scenario loadScenario(Config config, boolean noCablecar) {
-		return loadScenario(config, noCablecar, null);
-	}
-
 	/**
-	 * As {@link #loadScenario(Config, boolean)}; with a {@code sample} it keeps the share of the persons of {@link #keepSample} and scales
+	 * Loads the scenario of the config; with {@code noCablecar} it gets no cable car supply. With a {@code sample} it keeps the share of the persons of {@link #keepSample} and scales
 	 * the transit vehicle types of the schedule by it, before the cable car supply adds the cable car types, which keep their capacity.
 	 */
 	static Scenario loadScenario(Config config, boolean noCablecar, Double sample) {
@@ -324,6 +313,9 @@ public final class RunCablecarSiouxFalls {
 			int standing = scaled(capacity.getStandingRoom(), f);
 			LOG.info("Sample {}: vehicle type {} seats {} -> {}, standing room {} -> {}", f, type.getId(), capacity.getSeats(), seats,
 				capacity.getStandingRoom(), standing);
+			if (seats == 0 && standing == 0) {
+				LOG.warn("Sample {}: vehicle type {} has no seats and no standing room left", f, type.getId());
+			}
 			capacity.setSeats(seats);
 			capacity.setStandingRoom(standing);
 		}
@@ -338,7 +330,7 @@ public final class RunCablecarSiouxFalls {
 	}
 
 	public static void run(String configFile, String output, int iterations) {
-		run(new Options(configFile, null, false, null, null, output, null, iterations, List.of()));
+		run(new Options(configFile, null, false, null, null, output, null, iterations, List.of(), null));
 	}
 
 	public static void run(Options options) {

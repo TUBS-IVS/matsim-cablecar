@@ -87,7 +87,7 @@ class RunCablecarSiouxFallsTest {
 			"    - mode: walk",
 			"      constant: 0.0", ""));
 		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
-			false, yaml.toString(), null, tmp.resolve("out").toString(), null, 0, List.of()));
+			false, yaml.toString(), null, tmp.resolve("out").toString(), null, 0, List.of(), null));
 
 		assertThat(config.scoring().getModes().get("car").getConstant()).isEqualTo(-0.19211930109292855);
 		assertThat(config.scoring().getModes().get("pt").getConstant()).isEqualTo(-0.04074454530231969);
@@ -97,9 +97,9 @@ class RunCablecarSiouxFallsTest {
 	@Test
 	void noCablecarSkipsTheSupplyAndTheModule() {
 		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
-			true, null, null, tmp.resolve("out").toString(), null, 0, List.of()));
+			true, null, null, tmp.resolve("out").toString(), null, 0, List.of(), null));
 		config.plans().setInputFile(null);
-		Scenario scenario = RunCablecarSiouxFalls.loadScenario(config, true);
+		Scenario scenario = RunCablecarSiouxFalls.loadScenario(config, true, null);
 
 		assertThat(scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME)).isNull();
 	}
@@ -108,7 +108,7 @@ class RunCablecarSiouxFallsTest {
 	void configOverridesApply() {
 		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
 			false, null, null, tmp.resolve("out").toString(), null, 0,
-			List.of("--config:global.numberOfThreads=8", "--config:qsim.numberOfThreads=1")));
+			List.of("--config:global.numberOfThreads=8", "--config:qsim.numberOfThreads=1"), null));
 
 		assertThat(config.global().getNumberOfThreads()).isEqualTo(8);
 		assertThat(config.qsim().getNumberOfThreads()).isEqualTo(1);
@@ -117,7 +117,7 @@ class RunCablecarSiouxFallsTest {
 	@Test
 	void outputIsGzipAndPrefixedByTheRunId() {
 		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
-			false, null, "plans.xml.gz", tmp.resolve("out").toString(), "007", 3, List.of()));
+			false, null, "plans.xml.gz", tmp.resolve("out").toString(), "007", 3, List.of(), null));
 
 		assertThat(config.controller().getCompressionType()).isEqualTo(CompressionType.gzip);
 		assertThat(config.controller().getRunId()).isEqualTo("007");
@@ -173,7 +173,7 @@ class RunCablecarSiouxFallsTest {
 		assertThat(Path.of(options.yaml())).isAbsolute();
 		assertThat(Path.of(options.cablecarFile())).isAbsolute();
 		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(options.configFile(), options.cablecarFile(), false,
-			null, options.plans(), "o", null, 1, List.of()));
+			null, options.plans(), "o", null, 1, List.of(), null));
 		assertThat(Path.of(config.plans().getInputFile())).isAbsolute();
 	}
 

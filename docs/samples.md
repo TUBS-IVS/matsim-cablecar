@@ -20,6 +20,8 @@ The option changes five things:
 | Cable car | `cablecar.sampleSize` is *f*. The cable car vehicle types are not touched: their capacity stays the real cabin capacity, and the companions fill it. |
 | Capacity learning | Below 1, `swissRailRaptor.useCapacityConstraints` is set to false and the run logs it, because capacity learning does not support scaled vehicles and companions. The calibration passes `--config:swissRailRaptor.useCapacityConstraints=true`; this wins over the sample, and the validator then stops the run with the code `SAMPLE_SIZE`. |
 
+Only persons are sampled. Households and per-person vehicles stay in the files; this is harmless for Sioux Falls.
+
 With `--no-cablecar` there is no cable car group, so only the persons, the factors and the buses change. `--sample 1` keeps everybody.
 
 ## What the cable car does with it
