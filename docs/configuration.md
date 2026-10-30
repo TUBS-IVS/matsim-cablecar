@@ -36,7 +36,7 @@ The parameter set `fare` of the `cablecar` group charges one pt fare per trip, w
 |---|---|---|
 | `fare` | number >= 0, 0 (off) | Money per pt trip. |
 | `cablecarSurcharge` | number >= 0, 0 | Extra money per pt trip with at least one cable car ride. |
-| `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge. The parameter is read here; the routing cost follows in a later step. |
+| `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge: it adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. |
 | `transactionPartner` | string, `pt operator` | Written into the money events. |
 | parameter set `fareClass` | none | A fare by age: `minAge`, `maxAge` (both inclusive) and `fare`. The age is the person attribute `age`. A person without the attribute, or outside all classes, pays `fare`. |
 
@@ -61,7 +61,7 @@ How it charges:
 - **Money events.** `PersonMoneyEvent` with a negative amount, the purpose `pt fare` or `cablecar surcharge`, the transaction partner, and the reference `trip n` (n counts the person's trips in the iteration from 1). An amount of 0 (a free fare class) throws no event. The score adds `marginalUtilityOfMoney` times the amount.
 - **Revenue by line.** `PtFareHandler.revenueByLine()` splits each fare over the rides of the trip by passenger-km: a cable car ride counts the lengths of the network links of its sections, a bus ride the lengths of the links of the transit route between the boarding and the alighting stop's link. The surcharge goes to the cable car line. A ride still on board at the time of asking counts up to the last facility its vehicle arrived at. A trip without any passenger-km splits equally; the log counts these trips.
 
-The validator reports the code `FARE` for a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, and two classes whose ages overlap. `FareModule` checks it at install time too.
+The validator reports the code `FARE` for a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, and two classes whose ages overlap. With the surcharge in routing and capacity learning on, it gives a warning with the code `FARE`, not a problem: The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. The money event stays, so the revenue is unchanged. `FareModule` checks it at install time too.
 
 ## Required settings
 

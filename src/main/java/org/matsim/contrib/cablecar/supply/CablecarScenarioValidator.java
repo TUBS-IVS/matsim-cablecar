@@ -45,6 +45,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangula
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.utils.misc.OptionalTime;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
@@ -223,6 +224,27 @@ public final class CablecarScenarioValidator {
 			}
 		}
 		return problems;
+	}
+
+	/**
+	 * Advice about the fare that never stops a run: {@link Code#FARE} if the surcharge is above 0 and
+	 * {@code surchargeInRouting} is on while {@code swissRailRaptor.useCapacityConstraints} is on. The surcharge then
+	 * stays out of routing, because OccupancyTracker would charge it into the score a second time; the money event stays,
+	 * so the revenue is unchanged. {@link #validateFare} does not count it as a problem.
+	 */
+	public static List<ValidationProblem> fareWarnings(Config config) {
+		List<ValidationProblem> warnings = new ArrayList<>();
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		if (group instanceof CablecarConfigGroup cablecar) {
+			FareParameterSet fare = cablecar.getFareParameters();
+			if (fare.getCablecarSurcharge() > 0 && fare.isSurchargeInRouting()
+					&& ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).isUseCapacityConstraints()) {
+				warnings.add(new ValidationProblem(Code.FARE, "config cablecar, parameter set fare",
+						"the cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker "
+								+ "would charge it into the score a second time"));
+			}
+		}
+		return warnings;
 	}
 
 	/** Checks the specification alone. */

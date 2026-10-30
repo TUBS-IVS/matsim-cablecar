@@ -23,6 +23,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 
+import com.google.inject.Key;
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
+import ch.sbb.matsim.routing.pt.raptor.RaptorInVehicleCostCalculator;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Coord;
@@ -33,6 +37,12 @@ import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.contrib.cablecar.supply.ValidationProblem;
+import org.matsim.core.controler.AbstractModule;
+import org.matsim.core.scenario.ScenarioByInstanceModule;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.Controler;
@@ -61,6 +71,47 @@ class SurchargeRoutingTest {
 	@Test
 	void theSurchargeStaysOutOfRoutingWhenSwitchedOff() {
 		assertThat(lineIds(20, false, "off")).contains("cc_L1").doesNotContain("direct");
+	}
+
+	/** With capacity learning on, the surcharge stays out of routing and the validator warns under FARE. */
+	@Test
+	void capacityLearningKeepsTheSurchargeOutOfRoutingAndWarns() {
+		assertThat(bindsCalculator(false)).isTrue();
+		assertThat(bindsCalculator(true)).isFalse();
+		Config config = surchargeConfig("warn", 20, true, true);
+		assertThat(CablecarScenarioValidator.validateFare(config)).isEmpty();
+		assertThat(CablecarScenarioValidator.fareWarnings(config)).singleElement().satisfies(w -> {
+			assertThat(w.code()).isEqualTo(ValidationProblem.Code.FARE);
+			assertThat(w.message()).contains("stays out of routing while capacity learning is on");
+		});
+		assertThat(CablecarScenarioValidator.fareWarnings(surchargeConfig("nowarn", 20, true, false))).isEmpty();
+	}
+
+	private Config surchargeConfig(String name, double surcharge, boolean inRouting, boolean capacityConstraints) {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name + "/", "grid-cablecar.xml");
+		FareParameterSet fare = new FareParameterSet();
+		fare.setCablecarSurcharge(surcharge);
+		fare.setSurchargeInRouting(inRouting);
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fare);
+		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(capacityConstraints);
+		return config;
+	}
+
+	private boolean bindsCalculator(boolean capacityConstraints) {
+		Config config = surchargeConfig("binds" + capacityConstraints, 20, true, capacityConstraints);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CablecarServiceIndex index = CablecarServiceIndex.build(
+			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME), scenario.getTransitSchedule());
+		com.google.inject.Injector injector = org.matsim.core.controler.Injector.createInjector(config, new AbstractModule() {
+			@Override
+			public void install() {
+				install(new ScenarioByInstanceModule(scenario));
+				install(new org.matsim.core.events.EventsManagerModule());
+				bind(CablecarServiceIndex.class).toInstance(index);
+				install(new FareModule(true));
+			}
+		});
+		return injector.getAllBindings().containsKey(Key.get(RaptorInVehicleCostCalculator.class));
 	}
 
 	/** The pt lines of the routed plan of one traveller who leaves at 07:30 from the cable car's valley station to the hill. */

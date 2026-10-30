@@ -38,7 +38,8 @@ public final class Cablecar {
 	 * Installs SBB's transit module, switches the QSim from MATSim's {@code TransitQSimEngine} to SBB's deterministic
 	 * transit engine, installs {@link CablecarModule}, but only if the scenario holds a {@link CablecarSpecification}
 	 * (without a cable car there is nothing to operate or analyse), {@link FareModule} (it binds nothing with the fare
-	 * off) and {@link RaptorOccupancyFixModule} (the workaround for matsim-org/matsim-libs#5236, active with capacity
+	 * off; with a cable car and a surcharge it also puts the surcharge into SwissRailRaptor's costs, except while capacity
+	 * learning is on) and {@link RaptorOccupancyFixModule} (the workaround for matsim-org/matsim-libs#5236, active with capacity
 	 * constraints only). SwissRailRaptor is MATSim's default pt router and needs no
 	 * step of its own. Call it after {@link CablecarSupplyBuilder#addCablecars} and before {@code controler.run()}; the
 	 * config needs the {@code SBBPt} and {@code cablecar} groups.

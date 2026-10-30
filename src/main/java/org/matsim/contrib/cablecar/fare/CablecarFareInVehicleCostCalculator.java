@@ -38,10 +38,11 @@ import org.matsim.vehicles.Vehicle;
  * routing threads. {@link FareModule} binds it only if the surcharge is above 0 and {@code surchargeInRouting} is on.
  * <p>
  * Capacity learning: with {@code SwissRailRaptor.useCapacityConstraints} on, SwissRailRaptor's {@code OccupancyTracker}
- * also calls this calculator, because it is not the default one. At every alighting it turns the difference between this
- * cost and the default cost into a {@code PersonScoreEvent} of the kind {@code pt-occupancy}. The surcharge therefore
- * enters the score a second time, next to the money event of {@link PtFareHandler} (read from the bytecode of MATSim
- * 2026.0, not run). Do not combine the two without checking the scores.
+ * would call this calculator too, because it is not the default one, and turn the difference to the default cost into a
+ * {@code PersonScoreEvent} of the kind {@code pt-occupancy} (read from the bytecode of MATSim 2026.0). The surcharge would
+ * enter the score a second time, next to the money event of {@link PtFareHandler}. The cable car surcharge therefore stays
+ * out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time:
+ * {@link FareModule} does not bind this calculator then and warns under the code {@code FARE}.
  */
 public final class CablecarFareInVehicleCostCalculator implements RaptorInVehicleCostCalculator {
 
