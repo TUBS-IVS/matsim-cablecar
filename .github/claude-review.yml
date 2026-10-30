@@ -64,20 +64,15 @@ rereview:
 # A critical path touched with fewer lines than full_min_lines_critical gets the light tier.
 # max_budget_usd is a hard per-run cap (claude -p --max-budget-usd); ASSUMPTION, re-tune
 # from the cost records.
-#
-# TEMPORARY, 2026-10-30 only (the owner's choice: spend the month's leftover API credits): both
-# tiers run on Claude Fable 5.1 (10/50 USD per million tokens, 2.5x Opus 5.5) with more turns
-# and a cap of 100 USD per run. On 2026-10-31 restore the values in the comments (git revert of
-# this commit).
 tiers:
   light:
-    model: claude-fable-5-1     # normally claude-sonnet-5-5
-    max_turns: 25               # normally 15
-    max_budget_usd: 100.0       # normally 1.0
+    model: claude-sonnet-5-5
+    max_turns: 15
+    max_budget_usd: 1.0
   full:
-    model: claude-fable-5-1     # normally claude-opus-5-5
-    max_turns: 50               # normally 30
-    max_budget_usd: 100.0       # normally 5.0
+    model: claude-opus-5-5
+    max_turns: 30
+    max_budget_usd: 5.0
 
 # The review run (.github/scripts/claude_review.py review). The model only reads; posting
 # is done by the script, which also writes the PR diff to a file the model reads (no shell
