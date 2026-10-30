@@ -25,12 +25,12 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -322,6 +322,33 @@ class CostModelTest {
 		line.addRoute(route);
 		scenario.getTransitSchedule().addTransitLine(line);
 		return scenario;
+	}
+
+	/** The effective parameters a run writes read back to the same parameters: every value, unit, status and source. */
+	@Test
+	void writtenParametersReadBackEqual() throws IOException {
+		CostParameters original = CostParametersReader.readDefaults();
+		Path dir = Path.of(utils.getOutputDirectory());
+		Files.createDirectories(dir);
+		Path written = dir.resolve("effective-costs.xml");
+		CostParametersWriter.write(original, written.toString());
+
+		CostParameters back = CostParametersReader.read(written.toUri().toURL());
+
+		assertThat(back.currency()).isEqualTo(original.currency());
+		assertThat(back.priceYear()).isEqualTo(original.priceYear());
+		assertThat(back.finance()).isEqualTo(original.finance());
+		assertThat(back.cablecarPriceLevel()).isEqualTo(original.cablecarPriceLevel());
+		assertThat(back.lineTypes()).isEqualTo(original.lineTypes());
+		assertThat(back.cablecarBlocks()).hasSameSizeAs(original.cablecarBlocks()).isNotEmpty();
+		for (CablecarCosts block : original.cablecarBlocks()) {
+			CablecarCosts other = back.cablecar(block.technology(), block.level());
+			assertThat(other.params()).as(block.technology() + "/" + block.level()).isEqualTo(block.params());
+		}
+		assertThat(back.busTypeIds()).isEqualTo(original.busTypeIds());
+		for (String id : original.busTypeIds()) {
+			assertThat(back.busType(id).params()).as(id).isEqualTo(original.busType(id).params());
+		}
 	}
 
 	@Test
