@@ -211,6 +211,9 @@ class GridRoutingTest {
 		assertThat(legs("routed_0").getLast().getTravelTime().seconds()).isGreaterThanOrEqualTo(60);
 		assertThat(activityStarts("routed_0", "w").getFirst().getTime() - routedArrival("routed_0")).isBetween(0.0, 2.0);
 
+		// No end-to-end arrival check for xfer_0: bus F runs ahead of its schedule on the grid network. Fixing its
+		// schedule would change the defaults fingerprint and many tests, so it stays; the per-walk equality above
+		// covers the requirement that the mobsim spends the station times as routed.
 		assertThat(legs("xfer_0")).extracting(Leg::getMode).containsExactly("walk", "pt", "walk", "pt", "walk");
 		Leg transfer = legs("xfer_0").get(2);
 		double pair = scenario.getTransitSchedule().getMinimalTransferTimes()

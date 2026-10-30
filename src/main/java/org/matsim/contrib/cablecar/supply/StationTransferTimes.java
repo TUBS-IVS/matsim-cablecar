@@ -116,6 +116,10 @@ public final class StationTransferTimes {
 				if (other == facility) {
 					continue;
 				}
+				if (written.contains(facility.getId() + ">" + other.getId())) {
+					// a pair between two timed stations, or two lines of one station, is written from its first end only
+					continue;
+				}
 				double beeline = CoordUtils.calcEuclideanDistance(facility.getCoord(), other.getCoord());
 				if (beeline > radius) {
 					continue;

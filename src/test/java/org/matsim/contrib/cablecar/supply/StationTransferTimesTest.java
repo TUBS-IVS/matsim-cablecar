@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.supply;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 
 import java.util.ArrayList;
@@ -123,6 +124,42 @@ class StationTransferTimesTest {
 				line("L1", route("AB", "A", "B")), line("L2", route("CD", "C", "D"))));
 
 		assertThat(pairs(s)).containsOnly(entry("cc_AB_A>cc_CD_C", 52.0 + 30 + 10), entry("cc_CD_C>cc_AB_A", 52.0 + 20 + 60));
+	}
+
+	/** A timed station (access 60, egress 30) 40 m from a 0/0 station: 52 s walk plus the timed station's own time. */
+	@Test
+	void aTimedStationNextToAZeroStationAddsOnlyItsOwnTime() {
+		Scenario s = scenario();
+		CablecarSupplyBuilder.build(s, spec(
+				List.of(station("A", 0, 0, 60, 30), station("B", 2000, 0, 0, 0), station("Z", 40, 0, 0, 0),
+						station("Y", 40, 2000, 0, 0)),
+				line("L1", route("AB", "A", "B")), line("L2", route("ZY", "Z", "Y"))));
+
+		assertThat(pairs(s)).containsOnly(entry("cc_AB_A>cc_ZY_Z", 52.0 + 30), entry("cc_ZY_Z>cc_AB_A", 52.0 + 60));
+	}
+
+	@Test
+	void withoutAWalkModeTheBuildFails() {
+		Scenario s = scenario();
+		s.getConfig().routing().clearTeleportedModeParams();
+		CablecarSpecification spec = spec(List.of(station("S", 0, 0, 60, 60), station("T", 2000, 0, 0, 0)),
+				line("L1", route("ST", "S", "T")));
+
+		assertThatThrownBy(() -> CablecarSupplyBuilder.build(s, spec)).isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("transit_walk, non_network_walk, walk");
+	}
+
+	@Test
+	void aWalkModeWithoutSpeedMakesTheBuildFail() {
+		Scenario s = scenario();
+		TeleportedModeParams params = new TeleportedModeParams(TransportMode.transit_walk);
+		params.setTeleportedModeFreespeedFactor(1.5);
+		s.getConfig().routing().addTeleportedModeParams(params);
+		CablecarSpecification spec = spec(List.of(station("S", 0, 0, 60, 60), station("T", 2000, 0, 0, 0)),
+				line("L1", route("ST", "S", "T")));
+
+		assertThatThrownBy(() -> CablecarSupplyBuilder.build(s, spec)).isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("transit_walk need a speed and a beeline distance factor");
 	}
 
 	@Test
