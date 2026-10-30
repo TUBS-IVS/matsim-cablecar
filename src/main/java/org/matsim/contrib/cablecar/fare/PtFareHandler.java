@@ -56,6 +56,7 @@ import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.core.router.TripStructureUtils;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
 
@@ -72,9 +73,9 @@ import org.matsim.vehicles.Vehicle;
  * without a transit vehicle (walk legs routed as pt) pay nothing, and so do the transit drivers.
  *
  * <p>The revenue of the fare is split over the rides of the trip by passenger-km, the surcharge goes to the line of the
- * ride on which it was charged. A ride's passenger-km is the sum of the link lengths of the transit route's network
+ * ride on which it was charged. The surcharge does not depend on the fare class: a person of a free class pays it. A ride's passenger-km is the sum of the link lengths of the transit route's network
  * route from the link of the boarding stop (excluded) to the link of the alighting stop (included), for cable cars as
- * for buses; for a cable car these are the section links. A trip without any passenger-km splits its fare equally. The
+ * for buses; for a cable car these are the section links. A ride still on board counts up to the last facility its vehicle arrived at. A trip without any passenger-km splits its fare equally. The
  * counts of both are logged at the next {@link #reset}. State is cleared by {@link #reset}.
  */
 public final class PtFareHandler implements TransitDriverStartsEventHandler, PersonEntersVehicleEventHandler,
@@ -201,7 +202,9 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 		if (trip.rides.isEmpty()) {
 			trip.fare = fareOf(person);
 			charge(event.getTime(), person, trip.fare, PURPOSE_FARE, tripIndex);
-			chargedTrips++;
+			if (trip.fare > 0) {
+				chargedTrips++;
+			}
 		}
 		trip.rides.add(new Ride(run, event.getVehicleId(), lastArrival.get(event.getVehicleId())));
 		if (cablecarLines.contains(run.line) && trip.surchargeLine == null) {
@@ -220,7 +223,7 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 		for (Ride ride : trip.rides) {
 			if (ride.open && ride.vehicle.equals(event.getVehicleId())) {
 				ride.open = false;
-				ride.meters = metersOf(ride, lastArrival.get(ride.vehicle));
+				ride.meters = metersOf(ride, lastArrival.get(ride.vehicle), true);
 			}
 		}
 	}
@@ -280,38 +283,68 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 		return null;
 	}
 
-	/** The meters from the boarding stop's link (excluded) to the alighting stop's link (included) along the route. */
-	private double metersOf(Ride ride, Id<TransitStopFacility> alighting) {
+	/**
+	 * The meters from the boarding stop's link (excluded) to the alighting stop's link (included) along the route. The
+	 * stops of the route are placed on the links in order, so a route that passes a link twice is read correctly: the
+	 * boarding stop is the first stop at the boarding facility, the alighting stop the first one after it at the
+	 * alighting facility. {@code count} says whether a ride without a length is counted for the log.
+	 */
+	private double metersOf(Ride ride, Id<TransitStopFacility> alighting, boolean count) {
+		double meters = routeMeters(ride, alighting);
+		if (meters < 0) {
+			if (count) {
+				ridesWithoutLength++;
+			}
+			return 0;
+		}
+		return meters;
+	}
+
+	/** The meters of the ride, or -1 if the route, a stop or a link is missing. */
+	private double routeMeters(Ride ride, Id<TransitStopFacility> alighting) {
 		TransitLine line = scenario.getTransitSchedule().getTransitLines().get(ride.line);
 		TransitRoute route = line == null ? null : line.getRoutes().get(ride.route);
-		TransitStopFacility from = ride.boarding == null ? null : scenario.getTransitSchedule().getFacilities().get(ride.boarding);
-		TransitStopFacility to = alighting == null ? null : scenario.getTransitSchedule().getFacilities().get(alighting);
-		if (route == null || route.getRoute() == null || from == null || to == null || from.getLinkId() == null
-				|| to.getLinkId() == null) {
-			ridesWithoutLength++;
-			return 0;
+		if (route == null || route.getRoute() == null || ride.boarding == null || alighting == null) {
+			return -1;
 		}
 		NetworkRoute networkRoute = route.getRoute();
 		List<Id<Link>> links = new ArrayList<>();
 		links.add(networkRoute.getStartLinkId());
 		links.addAll(networkRoute.getLinkIds());
 		links.add(networkRoute.getEndLinkId());
-		int fromIndex = links.indexOf(from.getLinkId());
-		int toIndex = fromIndex < 0 ? -1 : links.subList(fromIndex, links.size()).indexOf(to.getLinkId());
-		if (toIndex < 0) {
-			ridesWithoutLength++;
-			return 0;
-		}
-		double meters = 0;
-		for (int i = fromIndex + 1; i <= fromIndex + toIndex; i++) {
-			Link link = scenario.getNetwork().getLinks().get(links.get(i));
-			if (link == null) {
-				ridesWithoutLength++;
-				return 0;
+		// the position of every stop on the links, each searched from the position of the stop before
+		int position = 0;
+		int boardingPosition = -1;
+		for (TransitRouteStop stop : route.getStops()) {
+			Id<Link> stopLink = stop.getStopFacility().getLinkId();
+			int at = stopLink == null ? -1 : indexFrom(links, stopLink, position);
+			if (at < 0) {
+				continue;
 			}
-			meters += link.getLength();
+			position = at;
+			Id<TransitStopFacility> facility = stop.getStopFacility().getId();
+			if (boardingPosition < 0) {
+				if (facility.equals(ride.boarding)) {
+					boardingPosition = at;
+				}
+			} else if (facility.equals(alighting)) {
+				double meters = 0;
+				for (int i = boardingPosition + 1; i <= at; i++) {
+					Link link = scenario.getNetwork().getLinks().get(links.get(i));
+					if (link == null) {
+						return -1;
+					}
+					meters += link.getLength();
+				}
+				return meters;
+			}
 		}
-		return meters;
+		return -1;
+	}
+
+	private static int indexFrom(List<Id<Link>> links, Id<Link> link, int from) {
+		int i = links.subList(from, links.size()).indexOf(link);
+		return i < 0 ? -1 : from + i;
 	}
 
 	/** Adds the revenue of a trip to the lines; {@code count} says whether the split statistics count it. */
@@ -319,7 +352,14 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 		if (trip.rides.isEmpty()) {
 			return;
 		}
-		double total = trip.rides.stream().mapToDouble(r -> r.meters).sum();
+		// a ride still on board counts up to the last facility its vehicle arrived at
+		double[] meters = new double[trip.rides.size()];
+		double total = 0;
+		for (int i = 0; i < meters.length; i++) {
+			Ride ride = trip.rides.get(i);
+			meters[i] = ride.open ? metersOf(ride, lastArrival.get(ride.vehicle), false) : ride.meters;
+			total += meters[i];
+		}
 		boolean byKm = total > 0;
 		if (count) {
 			if (byKm) {
@@ -328,9 +368,9 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 				splitEqually++;
 			}
 		}
-		for (Ride ride : trip.rides) {
-			double share = byKm ? ride.meters / total : 1.0 / trip.rides.size();
-			revenue.merge(ride.line.toString(), trip.fare * share, Double::sum);
+		for (int i = 0; i < meters.length; i++) {
+			double share = byKm ? meters[i] / total : 1.0 / meters.length;
+			revenue.merge(trip.rides.get(i).line.toString(), trip.fare * share, Double::sum);
 		}
 		if (trip.surchargeLine != null) {
 			revenue.merge(trip.surchargeLine.toString(), trip.surcharge, Double::sum);

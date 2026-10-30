@@ -294,6 +294,35 @@ class PtFareHandlerTest {
 	}
 
 	@Test
+	void aRideStillOnBoardCountsItsKmUpToTheLastArrival() {
+		init(1.5, 0);
+		busRide("p", 100);
+		arrive(299, CABIN, "cc_AB_A");
+		handler.handleEvent(new PersonEntersVehicleEvent(300, person("p"), Id.createVehicleId(CABIN)));
+		arrive(360, CABIN, "cc_AB_B");
+
+		double bus = busMeters();
+		double cabin = cabinMeters();
+		Map<String, Double> revenue = handler.revenueByLine();
+		assertThat(revenue.get("feeder")).isCloseTo(1.5 * bus / (bus + cabin), within(1e-9));
+		assertThat(revenue.get("cc_L1")).isCloseTo(1.5 * cabin / (bus + cabin), within(1e-9));
+	}
+
+	@Test
+	void theSurchargeAppliesWhateverTheFareClass() {
+		FareParameterSet fare = fareSet(1.5, 0.5);
+		addClass(fare, 11, 18, 0);
+		init(fare);
+		addPerson("teen", 15);
+		cabinRide("teen", 100);
+		activity("teen", 200, "w");
+
+		assertThat(money).extracting(PersonMoneyEvent::getAmount, PersonMoneyEvent::getPurpose)
+				.containsExactly(tuple(-0.5, "cablecar surcharge"));
+		assertThat(handler.revenueByLine().get("cc_L1")).isCloseTo(0.5, within(1e-9));
+	}
+
+	@Test
 	void aTripStillOpenCountsInTheRevenueAndAskingChangesNothing() {
 		init(1.5, 0);
 		busRide("p", 100);
@@ -368,11 +397,42 @@ class PtFareHandlerTest {
 				addEventHandlerBinding().toInstance(events);
 			}
 		});
+		Map<String, Double> revenue = new java.util.TreeMap<>();
+		if (fare != null) {
+			RevenueCapture capture = new RevenueCapture(revenue);
+			controler.addOverridingModule(new AbstractModule() {
+				@Override
+				public void install() {
+					addControllerListenerBinding().toInstance(capture);
+				}
+			});
+		}
 		controler.run();
 
 		assertThat(events.ofType(PersonMoneyEvent.class)).hasSize(fare == null ? 0 : 1);
+		if (fare != null) {
+			double paid = -events.ofType(PersonMoneyEvent.class).stream().mapToDouble(PersonMoneyEvent::getAmount).sum();
+			assertThat(revenue.values().stream().mapToDouble(Double::doubleValue).sum()).isCloseTo(paid, within(1e-9));
+			assertThat(revenue.get("cc_L1")).isPositive();
+		}
 		Double score = s.getPopulation().getPersons().get(person("fixed_0")).getSelectedPlan().getScore();
 		assertThat(score).isNotNull();
 		return score;
+	}
+
+	/** Reads the handler's revenue when the run shuts down; Guice injects the handler. */
+	private static final class RevenueCapture implements org.matsim.core.controler.listener.ShutdownListener {
+		@com.google.inject.Inject
+		PtFareHandler handler;
+		private final Map<String, Double> into;
+
+		RevenueCapture(Map<String, Double> into) {
+			this.into = into;
+		}
+
+		@Override
+		public void notifyShutdown(org.matsim.core.controler.events.ShutdownEvent event) {
+			into.putAll(handler.revenueByLine());
+		}
 	}
 }
