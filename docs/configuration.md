@@ -153,6 +153,10 @@ Reading the example:
 - The file has no `geoAnchor` and no geometry. The coordinate system of the scenario can be transformed to WGS84, and the sections are drawn as straight lines.
 - The waiting area is given at the stops that board. It is the area of that station and direction, and areas of different directions are never added up.
 
+### Station access and egress times
+
+A `station` can take two optional attributes: `accessSeconds`, the time to walk from the street into the station, and `egressSeconds`, the time to walk out of it. Both are non-negative whole seconds. `accessSeconds` defaults to 0 and `egressSeconds` defaults to `accessSeconds`. For example, `<station id="S" name="South" x="681360" y="4822060" accessSeconds="60"/>` gives 60 s both ways. The writer leaves them out when they have the default values. See [Station access](model.md#station-access).
+
 ### Geometry, towers and the geo anchor
 
 The grid example, `src/test/resources/cablecar/grid-cablecar.xml`, has a `geoAnchor`, station heights and a section with geometry. These are the parts:

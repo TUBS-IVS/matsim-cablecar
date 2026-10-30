@@ -74,7 +74,12 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 	public record SharingRule(String id, int partySize, int aloneUpToQueue, int fullFromQueue) {
 	}
 
-	public record Station(String id, String name, double x, double y, OptionalDouble z) {
+	/**
+	 * A station. {@code accessSeconds} and {@code egressSeconds} are the times to walk from the street into the station and
+	 * out of it; they are added to the access and egress walks of every route that serves the station.
+	 */
+	public record Station(String id, String name, double x, double y, OptionalDouble z, double accessSeconds,
+			double egressSeconds) {
 	}
 
 	public record Line(String id, String cabinTypeId, List<Section> sections, List<Route> routes) {

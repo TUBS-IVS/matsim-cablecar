@@ -110,6 +110,27 @@ class CablecarXmlTest {
 	}
 
 	@Test
+	void stationTimesRoundTripThroughXml() throws IOException {
+		URL url = variant("times.xml", "<station id=\"B\" name=\"Middle\"", "<station id=\"B\" accessSeconds=\"60\" egressSeconds=\"30\" name=\"Middle\"");
+		CablecarSpecification first = CablecarReader.read(url);
+		assertThat(first.station("B").accessSeconds()).isEqualTo(60.0);
+		assertThat(first.station("B").egressSeconds()).isEqualTo(30.0);
+		CablecarWriter.write(first, utils.getOutputDirectory() + "times-roundtrip.xml");
+		assertThat(CablecarReader.read(fileUrl(utils.getOutputDirectory() + "times-roundtrip.xml"))).isEqualTo(first);
+	}
+
+	@Test
+	void egressDefaultsToAccess() throws IOException {
+		URL url = variant("access.xml", "<station id=\"B\" name=\"Middle\"", "<station id=\"B\" accessSeconds=\"45\" name=\"Middle\"");
+		Station b = CablecarReader.read(url).station("B");
+		assertThat(b.accessSeconds()).isEqualTo(45.0);
+		assertThat(b.egressSeconds()).isEqualTo(45.0);
+		Station a = CablecarReader.read(resource("grid-cablecar.xml")).station("A");
+		assertThat(a.accessSeconds()).isZero();
+		assertThat(a.egressSeconds()).isZero();
+	}
+
+	@Test
 	void nameDefaultsToId() throws IOException {
 		URL url = variant("name.xml", " name=\"Valley\"", "");
 		assertThat(CablecarReader.read(url).station("A").name()).isEqualTo("A");

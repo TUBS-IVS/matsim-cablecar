@@ -41,6 +41,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
@@ -257,6 +258,9 @@ public final class CablecarScenarioValidator {
 		for (SharingRule rule : spec.sharingRules()) {
 			checkSharingRule(rule, problems);
 		}
+		for (Station station : spec.stations()) {
+			checkStationTimes(station, problems);
+		}
 		for (Line line : spec.lines()) {
 			checkLine(spec, line, problems);
 		}
@@ -363,6 +367,19 @@ public final class CablecarScenarioValidator {
 
 	private static boolean isPositiveFinite(double value) {
 		return value > 0 && Double.isFinite(value);
+	}
+
+	private static void checkStationTimes(Station station, List<ValidationProblem> problems) {
+		String where = "station " + station.id();
+		checkStationTime("accessSeconds", station.accessSeconds(), where, problems);
+		checkStationTime("egressSeconds", station.egressSeconds(), where, problems);
+	}
+
+	private static void checkStationTime(String name, double value, String where, List<ValidationProblem> problems) {
+		if (!(value >= 0) || !isWhole(value)) {
+			problems.add(new ValidationProblem(Code.ACCESS_TIME, where,
+					name + " must be a non-negative whole second, but is " + value));
+		}
 	}
 
 	private static void checkSharingRule(SharingRule rule, List<ValidationProblem> problems) {

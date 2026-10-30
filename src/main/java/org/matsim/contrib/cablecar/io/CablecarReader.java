@@ -86,7 +86,7 @@ public final class CablecarReader extends MatsimXmlParser {
 					"truncMin", "truncMax")),
 			Map.entry(POINT, Set.of("value", "cumulativeProbability")),
 			Map.entry(SHARING_RULE, Set.of("id", "partySize", "aloneUpToQueue", "fullFromQueue")),
-			Map.entry(STATION, Set.of("id", "name", "x", "y", "z")),
+			Map.entry(STATION, Set.of("id", "name", "x", "y", "z", "accessSeconds", "egressSeconds")),
 			Map.entry(LINE, Set.of("id", "cabinType")),
 			Map.entry(SECTION, Set.of("id", "from", "to", "travelTimeSeconds", "distanceMeters")),
 			Map.entry(GEOMETRY, Set.of()),
@@ -219,8 +219,10 @@ public final class CablecarReader extends MatsimXmlParser {
 				enter(name, a);
 				String id = a.reqId();
 				unique(stations.stream().map(Station::id), "station", id);
+				double access = a.has("accessSeconds") ? a.reqDouble("accessSeconds") : 0.0;
+				double egress = a.has("egressSeconds") ? a.reqDouble("egressSeconds") : access;
 				stations.add(new Station(id, a.opt("name").orElse(id), a.reqDouble("x"), a.reqDouble("y"),
-						a.optDouble("z")));
+						a.optDouble("z"), access, egress));
 			}
 			case LINE -> {
 				enter(name, a);

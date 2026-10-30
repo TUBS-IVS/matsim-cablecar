@@ -148,9 +148,9 @@ class CablecarGeometryExporterTest {
 	/** K9b: a section whose two stations share one place has one point after deduplication, so it is left out. */
 	@Test
 	void aSectionWithOnePointAfterDeduplicationIsLeftOut() throws IOException {
-		Station a = new Station("A", "A", 0, 0, OptionalDouble.empty());
-		Station b = new Station("B", "B", 0, 0, OptionalDouble.empty());
-		Station c = new Station("C", "C", 100, 0, OptionalDouble.empty());
+		Station a = new Station("A", "A", 0, 0, OptionalDouble.empty(), 0, 0);
+		Station b = new Station("B", "B", 0, 0, OptionalDouble.empty(), 0, 0);
+		Station c = new Station("C", "C", 100, 0, OptionalDouble.empty(), 0, 0);
 		Section same = new Section("AB", "A", "B", 30, OptionalDouble.empty(), Optional.empty());
 		Section apart = new Section("BC", "B", "C", 30, OptionalDouble.empty(), Optional.empty());
 		CablecarSpecification onePoint = new CablecarSpecification(null, List.of(), List.of(), List.of(), List.of(a, b, c),

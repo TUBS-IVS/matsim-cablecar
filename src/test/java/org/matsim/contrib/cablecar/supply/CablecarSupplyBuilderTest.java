@@ -53,6 +53,7 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.misc.Time;
+import org.matsim.pt.transitSchedule.TransitScheduleUtils;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
@@ -166,11 +167,25 @@ class CablecarSupplyBuilderTest {
 	}
 
 	private static CablecarSpecification twoLines(double first, double last, double headway) {
-		Station a = new Station("A", "A", 0, 0, OptionalDouble.empty());
-		Station b = new Station("B", "B", 100, 0, OptionalDouble.empty());
-		Station c = new Station("C", "C", 0, 100, OptionalDouble.empty());
+		Station a = new Station("A", "A", 0, 0, OptionalDouble.empty(), 0, 0);
+		Station b = new Station("B", "B", 100, 0, OptionalDouble.empty(), 0, 0);
+		Station c = new Station("C", "C", 0, 100, OptionalDouble.empty(), 0, 0);
 		return new CablecarSpecification(null, List.of(new CabinType("cab", 4)), List.of(), List.of(), List.of(a, b, c),
 				List.of(line("L1", "AB", "A", "B", first, last, headway), line("L2", "AC", "A", "C", first, last, headway)));
+	}
+
+	@Test
+	void facilitiesCarryTheStationTimes() {
+		CablecarSpecification base = twoLines(0, 0, 60);
+		List<Station> stations = base.stations().stream()
+				.map(s -> s.id().equals("A") ? new Station("A", "A", 0, 0, OptionalDouble.empty(), 60, 60) : s).toList();
+		Scenario s = emptyScenario();
+		CablecarSupplyBuilder.build(s, new CablecarSpecification(null, base.cabinTypes(), List.of(), List.of(), stations, base.lines()));
+		TransitStopFacility atA = s.getTransitSchedule().getFacilities().get(Id.create("cc_AB_A", TransitStopFacility.class));
+		TransitStopFacility atB = s.getTransitSchedule().getFacilities().get(Id.create("cc_AB_B", TransitStopFacility.class));
+		assertThat(TransitScheduleUtils.getStopAccessTime(atA)).isEqualTo(60.0);
+		assertThat(TransitScheduleUtils.getStopEgressTime(atA)).isEqualTo(60.0);
+		assertThat(atB.getAttributes().getAsMap()).doesNotContainKeys("accessTime", "egressTime");
 	}
 
 	private static Line line(String lineId, String routeId, String from, String to, double first, double last, double headway) {
@@ -185,9 +200,9 @@ class CablecarSupplyBuilderTest {
 	/** A to B to C; B only lets people alight (alighting close 12) and the cabin leaves it at that close. */
 	@Test
 	void dropOffOnlyStopDepartsAtTheAlightingClose() {
-		Station a = new Station("A", "A", 0, 0, OptionalDouble.empty());
-		Station b = new Station("B", "B", 100, 0, OptionalDouble.empty());
-		Station c = new Station("C", "C", 200, 0, OptionalDouble.empty());
+		Station a = new Station("A", "A", 0, 0, OptionalDouble.empty(), 0, 0);
+		Station b = new Station("B", "B", 100, 0, OptionalDouble.empty(), 0, 0);
+		Station c = new Station("C", "C", 200, 0, OptionalDouble.empty(), 0, 0);
 		RouteStop s0 = new RouteStop("A", 0, OptionalDouble.of(0), OptionalDouble.of(10), OptionalDouble.of(16),
 				Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty());
 		RouteStop s1 = new RouteStop("B", 12, OptionalDouble.empty(), OptionalDouble.empty(), OptionalDouble.empty(),

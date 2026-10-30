@@ -147,6 +147,12 @@ SwissRailRaptor's planned boarding time is therefore a timetable bound, not a gu
 
 Passengers are routed by SwissRailRaptor on the standard controller path: `transit.useTransit=true`, `transit.routingAlgorithmType=SwissRailRaptor`, passenger mode `pt`, service mode `cablecar`. There is no extra Raptor module and no router of its own. Transfers between a feeder stop and a cable car stop come from Raptor's beeline transfer search, so the stop facilities must lie within its radius (the `transitRouter` settings). In the Sioux Falls example every station has a bus stop within 100 m, inside `transitRouter.maxBeelineWalkConnectionDistance` = 300 m. Capacity learning is off by default, see [Known limitations](limitations.md#capacity-learning).
 
+## Station access
+
+A station can have an access time and an egress time, the time to get from the street into the station and out of it, for example through a lobby or up stairs. In `cablecar.xml` they are the station attributes `accessSeconds` and `egressSeconds`. Both are whole seconds, not negative. `accessSeconds` defaults to 0, and `egressSeconds` defaults to `accessSeconds`.
+
+Every stop facility of the station gets them as the standard MATSim stop attributes (`TransitScheduleUtils.setStopAccessTime` and `setStopEgressTime`). SwissRailRaptor adds them to the walk to and from the stop, so they count in the travel time and in the route choice. A time of 0 sets no attribute, so a file without these attributes gives the same schedule as before. The times apply to access and egress walks only. Transfers between stops do not use them.
+
 ## Custom events
 
 The handler writes two event types into the normal events file:

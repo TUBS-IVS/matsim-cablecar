@@ -450,6 +450,19 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
+	void negativeOrFractionalStationTimesAreProblems() throws Exception {
+		init();
+		List<CablecarSpecification.Station> stations = spec.stations().stream()
+				.map(s -> s.id().equals("A") ? new CablecarSpecification.Station("A", s.name(), s.x(), s.y(), s.z(), -5, 2.5) : s)
+				.toList();
+		CablecarSpecification bad = new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(),
+				spec.sharingRules(), stations, spec.lines());
+		assertThat(CablecarScenarioValidator.validateSpecification(bad)).extracting(ValidationProblem::code, ValidationProblem::location)
+				.containsExactly(tuple(Code.ACCESS_TIME, "station A"), tuple(Code.ACCESS_TIME, "station A"));
+		assertThat(CablecarScenarioValidator.validateSpecification(spec)).isEmpty();
+	}
+
+	@Test
 	void fractionalOffsetFails() throws Exception {
 		init();
 		spec = mapStop(spec, "AC", "A", s -> withClose(s, 12.5));

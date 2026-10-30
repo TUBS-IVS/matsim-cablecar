@@ -47,6 +47,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.core.population.routes.RouteUtils;
+import org.matsim.pt.transitSchedule.TransitScheduleUtils;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
@@ -200,6 +201,12 @@ public final class CablecarSupplyBuilder {
 					new Coord(station.x(), station.y()), false);
 			facility.setLinkId(links.get(i).getId());
 			facility.setName(station.name());
+			if (station.accessSeconds() > 0) {
+				TransitScheduleUtils.setStopAccessTime(facility, station.accessSeconds());
+			}
+			if (station.egressSeconds() > 0) {
+				TransitScheduleUtils.setStopEgressTime(facility, station.egressSeconds());
+			}
 			schedule.addStopFacility(facility);
 			TransitRouteStop.Builder<?> builder = tf.createTransitRouteStopBuilder(facility).awaitDepartureTime(true)
 					.departureOffset(departure).allowBoarding(stop.boardingClose().isPresent()).allowAlighting(i > 0);

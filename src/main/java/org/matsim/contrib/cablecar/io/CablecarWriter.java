@@ -95,6 +95,12 @@ public final class CablecarWriter extends MatsimXmlWriter {
 		List<Tuple<String, String>> a = attrs(createTuple("id", s.id()), createTuple("name", s.name()),
 				num("x", s.x()), num("y", s.y()));
 		s.z().ifPresent(z -> a.add(num("z", z)));
+		if (s.accessSeconds() != 0.0) {
+			a.add(num("accessSeconds", s.accessSeconds()));
+		}
+		if (s.egressSeconds() != s.accessSeconds()) {
+			a.add(num("egressSeconds", s.egressSeconds()));
+		}
 		writeStartTag(CablecarReader.STATION, a, true);
 	}
 
