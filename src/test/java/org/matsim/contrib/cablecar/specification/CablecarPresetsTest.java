@@ -241,10 +241,10 @@ class CablecarPresetsTest {
 	@Test
 	void cabinsGiveTheHeadway() throws IOException {
 		CablecarSpecification spec = CablecarPresets.expand(raw("cabins.xml", "", line("technology=\"MDG\" cabins=\"5\"", "")));
-		// per route: arrival at M = 20 + 268, arrival at the last stop = 288 + 30 + 374 = 692, plus the first rope of 20
-		// gives 712; two routes give 1424; 1424 / 5 = 284.8
+		// per route: arrival at M = 20 + 268, arrival at the last stop = 288 + 30 + 374 = 692; two routes give 1384;
+		// 1384 / 5 = 276.8
 		for (Route route : spec.lines().get(0).routes()) {
-			assertThat(route.headwaySeconds()).isEqualTo(285.0);
+			assertThat(route.headwaySeconds()).isEqualTo(277.0);
 		}
 	}
 

@@ -76,7 +76,7 @@ import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
  * stop alights 0 to <i>A</i> and boards <i>A</i> to <i>A</i> + <i>B</i>, the last stop alights 0 to <i>A</i>. The rope
  * coupling of a boarding stop is its boarding close plus the rope coupling seconds of the technology. Explicit stop
  * attributes override these one by one. With {@code cabins}, the round trip is the sum over the routes of the arrival
- * offset of the last stop plus the rope coupling of the first stop.
+ * offset of the last stop; the dwell and rope coupling of each first stop are already in the offset of its own route.
  */
 public final class CablecarPresets {
 
@@ -281,7 +281,7 @@ public final class CablecarPresets {
 				List<RouteStop> stops = expandStops(l, r, tech, capacity);
 				stopLists.add(stops);
 				if (l.cabins().isPresent() && !stops.isEmpty()) {
-					roundTrip += lastArrival(l, r, stops, sections) + firstRope(stops.get(0));
+					roundTrip += lastArrival(l, r, stops, sections);
 				}
 			}
 			List<Route> routes = new ArrayList<>();
@@ -479,10 +479,6 @@ public final class CablecarPresets {
 				arrival += previous.ropeCoupling().orElse(close) + section.travelTimeSeconds();
 			}
 			return arrival;
-		}
-
-		private static double firstRope(RouteStop first) {
-			return first.ropeCoupling().orElse(first.boardingClose().orElse(0.0));
 		}
 
 		private static Section section(List<Section> sections, String a, String b) {
