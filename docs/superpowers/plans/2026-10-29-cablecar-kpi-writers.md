@@ -901,16 +901,15 @@ public final class CablecarCharts {
 }
 ```
 
-Per line `<l>`, all 800 × 600, the charts are these. Their content is spec §6.1, charts 3 to 9:
+Per line `<l>`, all 800 × 600, the charts are these. Their content is spec §6.1, charts 3 to 7 and 9:
 
 | File | Type | Title | Axes | Series and markers |
 |---|---|---|---|---|
 | `cablecar_stats_rides_<l>.png` | XY | "Cable car <l>: rides per day" | "iteration" / "rides" | `rides` |
 | `cablecar_stats_waits_<l>.png` | XY | "Cable car <l>: waiting time" | "iteration" / "waiting time [min]" | "mean", "95th percentile", "maximum"; markers 5, 10, 15, 20 and 30 labelled "LOS B from 5 min" … "LOS F from 30 min" |
-| `cablecar_stats_los_<l>.png` | stacked bar | "Cable car <l>: waiting time LOS (Flesser et al. 2024)" | "iteration" / "share [%]" | categories are the iterations, series "LOS A" … "LOS F" in %, NaN as 0 |
+| `cablecar_stats_los_<l>.png` | stacked bar | "Cable car <l>: waiting time LOS" | "iteration" / "share [%]" | categories are the iterations, series "LOS A" … "LOS F" in %, NaN as 0 |
 | `cablecar_stats_queue_<l>.png` | XY | "Cable car <l>: longest queue" | "iteration" / "persons" | "longest queue at any station"; a marker at `personsAtAreaLimit` of the line's smallest stop area, labelled "<n> waiting on <a> m²: LOS D/E limit", only if a stop has an area |
 | `cablecar_stats_transfers_<l>.png` | XY | "Cable car <l>: transfers and share of pt trips" | "iteration" / "share [%]" | "rides with another pt line before or after", "pt trips that use the cable car" |
-| `cablecar_stats_mode_shift_<l>.png` | stacked bar | "Cable car <l>: mode of the same trip in iteration <first>" | "iteration" / "cable car trips" | one series per mode in `MODE_ORDER`; subtitle "Read as the effect of the cable car only if the run starts from the output plans of a run without it." |
 | `cablecar_stats_load_<l>.png` | XY | "Cable car <l>: seat load factor and busiest section" | "iteration" / "share [%]" | "seat load factor", "busiest section-hour" |
 
 NaN points are left out of XY series.
@@ -923,7 +922,7 @@ NaN points are left out of XY series.
 	// LOS shares, tripsByModeBefore {cablecar, car}), L2 with zero counts and NaN shares
 	CablecarCharts.writeStatsCharts(history, spec, name -> dir + name);
 	for (String line : List.of("L1", "L2")) {
-		for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "mode_shift", "load")) {
+		for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "load")) {
 			BufferedImage png = ImageIO.read(new File(dir + "cablecar_stats_" + kpi + "_" + line + ".png"));
 			assertThat(png.getWidth()).isEqualTo(800);
 			assertThat(png.getHeight()).isEqualTo(600);
@@ -1067,7 +1066,7 @@ The wiring:
 	assertThat(stats.getFirst().get("transferShare")).isEqualTo("0");
 	assertThat(parse(outputFile("kpi", "cablecar_mode_shift.csv"), ";"))
 		.extracting(r -> r.get("modeBefore"), r -> r.get("cablecarTrips")).containsOnly(tuple("cablecar", "13"));
-	for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "mode_shift", "load")) {
+	for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "load")) {
 		assertThat(new File(outputFile("kpi", "cablecar_stats_" + kpi + "_L1.png"))).exists();
 	}
 	for (int it = 0; it <= 1; it++) {
@@ -1130,7 +1129,7 @@ Expected: BUILD SUCCESS. The existing `GridAnalysisTest` and `GridRoutingTest` a
    - the charts follow `controller.createGraphsInterval`.
 2. Add a section **Over the iterations** with:
    - the column tables of `cablecar_stats.csv`, `cablecar_station_stats.csv` and `cablecar_mode_shift.csv`;
-   - the seven charts;
+   - the six charts;
    - the definitions of spec §5 for ride, trip, transfer share, pt trip share, mode of a trip, mode before, passenger-km, cabin-km, cabin-hours, seat-km, load factor, section load ratio and peak;
    - the mode-shift caveat from spec §13, word for word in substance.
 3. Add a section **One day in detail** with the six CSVs (columns), the six charts, the 15-min and 1-h bins, and the `unknown` categories.

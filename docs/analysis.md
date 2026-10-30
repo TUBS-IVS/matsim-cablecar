@@ -165,7 +165,7 @@ One row per iteration, line and mode before. A mode that the line did not have i
 | Column | Meaning |
 |---|---|
 | `iteration`, `line` | Iteration and cable car line. |
-| `modeBefore` | Mode of the same trip in the first iteration. `unknown` if the person has no trip with that number in the first iteration, for example because the person got stuck there before it. |
+| `modeBefore` | Mode of the same trip in the first iteration, or `unknown`. |
 | `cablecarTrips` | Cable car trips of the line in this iteration with that mode before. |
 
 The mode before compares an iteration with the first iteration of the run. The mode before therefore also counts the relaxation of the run itself: people who change their plans between the first and the later iteration show up as a mode shift, whether or not the cable car caused it. The shift reads as the effect of the cable car only if the run starts from the output plans of a run without the cable car.

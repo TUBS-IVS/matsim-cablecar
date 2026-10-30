@@ -86,7 +86,6 @@ class CablecarChartsTest {
 				assertThat(png.getWidth()).isEqualTo(800);
 				assertThat(png.getHeight()).isEqualTo(600);
 			}
-			assertThat(new File(dir + "cablecar_stats_mode_shift_" + line + ".png")).doesNotExist();
 		}
 	}
 
