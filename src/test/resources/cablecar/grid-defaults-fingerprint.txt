@@ -1,0 +1,73 @@
+# Defaults fingerprint of the grid run, 2 iterations, seed 4711.
+# Regenerate with -Dcablecar.fingerprint.update=true (see DefaultsInvarianceTest).
+# stuckAndAbort and vehicle aborts: at the end of the qsim (12:00) the pt-tutorial Blue Line buses are still
+# running or waiting to depart, and the engine aborts their drivers and vehicles. They are transit drivers (ids pt_Blue Line_*), not
+# travellers; the test asserts that no traveller is stuck.
+[eventCountsByType]
+PersonEntersVehicle=5086
+PersonLeavesVehicle=5082
+TransitDriverStarts=5016
+VehicleArrivesAtFacility=14908
+VehicleDepartsAtFacility=14908
+actend=150
+actstart=150
+arrival=5162
+cablecarPassengerService=154
+cablecarStopVisitClosed=14412
+departure=5166
+entered link=428
+left link=428
+stuckAndAbort=124
+travelled=80
+vehicle aborts=4
+vehicle enters traffic=212
+vehicle leaves traffic=208
+waitingForPt=70
+[cablecarBoardingsByFacility]
+cc_AC_A=50
+cc_CA_C=20
+[stopVisitClosedByFacility] boardedSum;occupancySum
+cc_AC_A=50;50
+cc_AC_B=0;50
+cc_AC_C=0;0
+cc_CA_A=0;0
+cc_CA_B=0;20
+cc_CA_C=20;20
+[selectedPlanLegsByPerson]
+ac_0=walk,pt:cc_L1/cc_AC,walk
+ac_1=walk,pt:cc_L1/cc_AC,walk
+ac_2=walk,pt:cc_L1/cc_AC,walk
+ac_3=walk,pt:cc_L1/cc_AC,walk
+ac_4=walk,pt:cc_L1/cc_AC,walk
+ac_5=walk,pt:cc_L1/cc_AC,walk
+ac_6=walk,pt:cc_L1/cc_AC,walk
+ac_7=walk,pt:cc_L1/cc_AC,walk
+ac_8=walk,pt:cc_L1/cc_AC,walk
+ac_9=walk,pt:cc_L1/cc_AC,walk
+ca_0=walk,pt:cc_L1/cc_CA,walk
+ca_1=walk,pt:cc_L1/cc_CA,walk
+ca_2=walk,pt:cc_L1/cc_CA,walk
+ca_3=walk,pt:cc_L1/cc_CA,walk
+ca_4=walk,pt:cc_L1/cc_CA,walk
+ca_5=walk,pt:cc_L1/cc_CA,walk
+ca_6=walk,pt:cc_L1/cc_CA,walk
+ca_7=walk,pt:cc_L1/cc_CA,walk
+ca_8=walk,pt:cc_L1/cc_CA,walk
+ca_9=walk,pt:cc_L1/cc_CA,walk
+fixed_0=pt:cc_L1/cc_AC
+fixed_1=pt:cc_L1/cc_AC
+fixed_10=pt:cc_L1/cc_AC
+fixed_11=pt:cc_L1/cc_AC
+fixed_12=pt:cc_L1/cc_AC
+fixed_13=pt:cc_L1/cc_AC
+fixed_14=pt:cc_L1/cc_AC
+fixed_2=pt:cc_L1/cc_AC
+fixed_3=pt:cc_L1/cc_AC
+fixed_4=pt:cc_L1/cc_AC
+fixed_5=pt:cc_L1/cc_AC
+fixed_6=pt:cc_L1/cc_AC
+fixed_7=pt:cc_L1/cc_AC
+fixed_8=pt:cc_L1/cc_AC
+fixed_9=pt:cc_L1/cc_AC
+[executedScoreSum]
+3375.9125

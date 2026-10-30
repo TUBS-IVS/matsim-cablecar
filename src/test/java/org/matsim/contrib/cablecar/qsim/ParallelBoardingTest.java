@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.qsim;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder.BY_VEHICLE_ID;
 import static org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder.REVERSE;
 
@@ -32,6 +33,7 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.cablecar.events.CloseReason;
 import org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
+import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 /** T22: several cabins of one stop board in parallel from one queue (§5.5). */
@@ -120,6 +122,77 @@ class ParallelBoardingTest {
 		}
 		assertThat(e.boardingRecords()).hasSize(80).extracting(r -> r.passenger().personId()).doesNotHaveDuplicates();
 		assertThat(e.stillWaiting()).isEqualTo(20);
+	}
+
+	/**
+	 * A middle station: each cabin brings one through passenger and two who alight here (1 s each), and boards for
+	 * 2 s per person. X alights from 0 to 4 and boards from 4 to 20, Y alights from 8 to 10 and boards from 10 to 28.
+	 */
+	@ParameterizedTest
+	@EnumSource(CallOrder.class)
+	void middleStationWithAlightingThroughPassengersAndOverlappingWindows(CallOrder order) {
+		FakeStopEngine e = FakeStopEngine.at("B", 6,
+						(key, model) -> key.process() == ServiceProcess.ALIGHTING ? 1.0 : 2.0)
+				.cabin("X", new VisitWindows(0, 4, 4, 20, true), 1, 2)
+				.cabin("Y", new VisitWindows(8, 10, 10, 28, true), 1, 2)
+				.waiting(12, 0.0);
+		e.run(0, 30, order);
+		assertThat(e.records()).filteredOn(r -> r.process() == ServiceProcess.ALIGHTING)
+				.extracting(r -> r.passenger().personId().toString(), r -> r.vehicleId().toString(),
+						ServiceRecord::virtualStart)
+				.as("alightings, %s", order)
+				.containsExactlyInAnyOrder(tuple("X_a1", "X", 0.0), tuple("X_a2", "X", 1.0),
+						tuple("Y_a1", "Y", 8.0), tuple("Y_a2", "Y", 9.0));
+		// X boards p1 to p4 from 4 on; Y opens at 10 while X's door is busy with p4 until 12, so p5 starts in Y
+		assertThat(e.record("p5")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.as("p5, %s", order).containsExactly("Y", 10.0);
+		// at 12 both doors are free: a tie, and X closes first; Y boards p7 at the same time
+		assertThat(e.record("p6")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.as("p6, %s", order).containsExactly("X", 12.0);
+		assertThat(e.record("p7")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.as("p7, %s", order).containsExactly("Y", 12.0);
+		assertThat(e.boardedBy("X")).as("X, %s", order).containsExactly("p1", "p2", "p3", "p4", "p6");
+		assertThat(e.boardedBy("Y")).as("Y, %s", order).containsExactly("p5", "p7", "p8", "p9", "p10");
+		// the through passengers ride on, everyone alighting here got off
+		assertThat(e.onBoardIds("X")).as("X on board, %s", order).hasSize(6).contains("X_t1")
+				.noneMatch(p -> p.startsWith("X_a"));
+		assertThat(e.onBoardIds("Y")).as("Y on board, %s", order).hasSize(6).contains("Y_t1")
+				.noneMatch(p -> p.startsWith("Y_a"));
+		assertThat(e.alighted()).isEqualTo(4);
+		assertThat(e.summary("X")).extracting(VisitSummary::boarded, VisitSummary::alighted, VisitSummary::reason)
+				.as("X, %s", order).containsExactly(5, 2, CloseReason.FULL);
+		assertThat(e.summary("Y")).extracting(VisitSummary::boarded, VisitSummary::alighted, VisitSummary::reason)
+				.as("Y, %s", order).containsExactly(5, 2, CloseReason.FULL);
+		assertThat(e.stillWaiting()).isEqualTo(2);
+	}
+
+	/**
+	 * Pins a known call-order dependence (task-6 report, "Invariant (5) fails"). In its closing call at 2, X completes
+	 * p2, but the engine cut X's candidate list to its free seats at the start of the call: [p2, p3]. p3 is in service
+	 * in Y, and p4 is not in the list, so X closes without a head. Called after Y in that second, X starts p4 at 1.2,
+	 * as the earliest-start rule asks. Task 28 takes the queue head from the full waiting list and flips this test to
+	 * the single outcome of the reverse order.
+	 */
+	@ParameterizedTest
+	@EnumSource(CallOrder.class)
+	void aClosingCabinCanMissTheHeadDependingOnTheCallOrder(CallOrder order) {
+		FakeStopEngine e = FakeStopEngine.at("A", 3, (key, model) -> 0.6)
+				.cabin("X", firstStation(0, 2), 0, 0).cabin("Y", firstStation(1, 6), 0, 0)
+				.waiting(4, 0.0);
+		e.run(0, 8, order);
+		assertThat(e.record("p3")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.containsExactly("Y", 1.0);
+		if (order == BY_VEHICLE_ID) {
+			assertThat(e.boardedBy("X")).containsExactly("p1", "p2");
+			assertThat(e.boardedBy("Y")).containsExactly("p3", "p4");
+			assertThat(e.record("p4")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+					.containsExactly("Y", 1.6);
+		} else {
+			assertThat(e.boardedBy("X")).containsExactly("p1", "p2", "p4");
+			assertThat(e.boardedBy("Y")).containsExactly("p3");
+			assertThat(e.record("p4")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+					.containsExactly("X", 1.2);
+		}
 	}
 
 	@Test

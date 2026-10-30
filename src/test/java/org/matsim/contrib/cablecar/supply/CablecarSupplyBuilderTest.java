@@ -87,6 +87,15 @@ class CablecarSupplyBuilderTest {
 	}
 
 	@Test
+	void routeStopsForbidBoardingWhereNoBoardingWindowExists() {
+		Scenario s = CreateCablecarGridExample.createScenario(
+				CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-dropoff.xml"));
+		List<TransitRouteStop> stops = route(s, "cc_L1", "cc_AC").getStops();
+		assertThat(stops).extracting(TransitRouteStop::isAllowBoarding).containsExactly(true, false, false);
+		assertThat(stops).extracting(TransitRouteStop::isAllowAlighting).containsExactly(false, true, true);
+	}
+
+	@Test
 	void departureOffsetIsBoardingClose() {
 		TransitRoute r = route(grid(), "cc_L1", "cc_AC");
 		assertOffsets(r.getStops().get(0), 0, 24);
@@ -117,7 +126,21 @@ class CablecarSupplyBuilderTest {
 		assertThat(l0.getLength()).isEqualTo(1.0);
 		assertThat(l0.getFromNode()).isSameAs(l0.getToNode());
 		assertThat(l0.getFreespeed()).isEqualTo(1.0);
-		assertThat(l0.getCapacity()).isEqualTo(9999.0);
+		assertThat(l0.getCapacity()).isEqualTo(300.0);
+	}
+
+	/** K12: a link carries the cabins per hour of its route, 3600 / headway rounded up, and at least 1. */
+	@Test
+	void cablecarLinksCarryTheCabinsPerHour() {
+		assertThat(capacityOfRouteWithHeadway(12)).isEqualTo(300.0);
+		assertThat(capacityOfRouteWithHeadway(7)).isEqualTo(515.0);
+		assertThat(capacityOfRouteWithHeadway(7200)).isEqualTo(1.0);
+	}
+
+	private static double capacityOfRouteWithHeadway(double headway) {
+		Scenario s = emptyScenario();
+		CablecarSupplyBuilder.build(s, twoLines(0, 0, headway));
+		return s.getNetwork().getLinks().get(Id.createLinkId("cc_AB_1")).getCapacity();
 	}
 
 	@Test

@@ -107,6 +107,7 @@ public final class CablecarKpis {
 		int censored = 0;
 		Optional<Grade> worstArea = Optional.empty();
 		List<Double> waits = new ArrayList<>();
+		List<Double> censoredWaits = new ArrayList<>();
 		long[] counts = new long[GRADES];
 		for (StationEvaluation e : own) {
 			StationMeasures m = e.measures();
@@ -116,6 +117,7 @@ public final class CablecarKpis {
 			cabinsLeft += m.cabinsLeftWithFreeSeatsWhileWaiting();
 			censored += m.censoredMinimumWaits().size();
 			waits.addAll(m.waits());
+			censoredWaits.addAll(m.censoredMinimumWaits());
 			for (MinuteStats ms : m.minutes()) {
 				for (int g = 0; g < GRADES; g++) {
 					counts[g] += ms.entriesByGrade()[g];
@@ -164,7 +166,7 @@ public final class CablecarKpis {
 		boolean named = peak != null && peak.passengers() > 0;
 		return new LineStats(iteration, line.id(), boardings, passengerKm, transferShare, ptTripShare,
 				CablecarEvaluator.mean(sorted), CablecarEvaluator.percentile(sorted, 50),
-				CablecarEvaluator.percentile(sorted, 95), sorted.isEmpty() ? Double.NaN : sorted.get(sorted.size() - 1),
+				CablecarEvaluator.percentile(sorted, 95), CablecarEvaluator.maxWait(sorted, censoredWaits),
 				shares(counts), waitsAtLeast20, maxQueue, worstArea, cabinRuns, cabinKm, cabinHours, seatKm,
 				ratio(passengerKm, seatKm), peak == null ? Double.NaN : (double) peak.passengers() / peak.capacity(),
 				named ? peak.routeId() : "", named ? peak.sectionId() : "",

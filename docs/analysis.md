@@ -25,7 +25,7 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 - The wait is the service start minus the queue entry.
 - A trip runs from the end of the last activity that is not a stage activity (`pt interaction`) to the start of the next such activity.
 
-A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped.
+A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
 
 ## `cablecar_stations.csv`
 
@@ -36,12 +36,12 @@ One row per stop facility:
 | `station`, `route`, `stopFacility` | Station id, route id and transit stop facility id. |
 | `boardings` | Passengers who entered a cabin here. |
 | `alightings` | Alightings started here (`SERVICE_STARTED` with process `ALIGHTING`). |
-| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of the boarded passengers (service start − queue entry). Percentiles use the nearest rank. |
+| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of the boarded passengers (service start − queue entry). Percentiles use the nearest rank. `waitMax` also covers the censored minimum waits. |
 | `untilBoardedMean` | Mean of service end − queue entry. |
 | `untilDepartureMean` | Mean of cabin departure − queue entry, over passengers whose cabin left. |
 | `maxWaiting` | Exact maximum number of people waiting (not yet in service), from the events. |
 | `peakHourStart` | First minute (index, minute m covers [60 m, 60 m + 60) s) of the 60-minute window with the most queue entries; ties go to the earliest. Empty without a queue. |
-| `losA` … `losF` | Shares (0–1) of the day's waits per Flesser grade, over trips under 60 min; waits of long and of open trips are excluded. |
+| `losA` … `losF` | Shares (0–1) of the day's waits per Flesser grade, over trips under 60 min, plus the censored people at the end; waits of long and of open trips are excluded. |
 | `peakLosA` … `peakLosF` | The same shares for the waits of people who entered the queue in the peak hour; empty without a queue. |
 | `waitsAtLeast20Min` | Waits of 20 min or more, over all boarded passengers. |
 | `longTrips` | Waits of trips of 60 min or more; they are left out of the LOS shares. |
@@ -74,11 +74,11 @@ One row per facility and clock minute, from the facility's first to its last cha
 | `meanWaiting`, `maxWaiting` | Time-weighted mean and maximum number of people waiting in this minute. |
 | `waitingAtEnd` | People waiting at the end of this minute. |
 | `meanInService` | Time-weighted mean number of people in boarding service. |
-| `meanWait`, `maxWait` | Mean and maximum wait of the people who entered the queue in this minute and boarded. |
+| `meanWait`, `maxWait` | Mean wait of the people who entered the queue in this minute and boarded; the maximum wait of these people and of the censored ones of the minute (minimum waits). |
 | `waitsAtLeast20Min` | Of these, waits of 20 min or more. |
-| `losA` … `losF` | Of these, counts per Flesser grade, over trips under 60 min. |
+| `losA` … `losF` | Of these, counts per Flesser grade, over trips under 60 min and the censored people of the minute. |
 
-The queue counts change at the queue entry (+1 waiting), at the virtual service start (−1 waiting, +1 in service) and at the virtual service end (−1 in service). They are integrated piecewise constant. A virtual time can lie before or after the event that reports it (a boarding can start virtually after the reporting call when alighting finished early); the analysis assumes at most one boarding window before it, so the analysis buffers these change points briefly and integrates them in time order. The curve ends at the time of the last event.
+The queue counts change at the queue entry (+1 waiting), at the virtual service start (−1 waiting, +1 in service) and at the virtual service end (−1 in service). They are integrated piecewise constant. A virtual time can lie before or after the event that reports it (a boarding can start virtually after the reporting call when alighting finished early); the analysis assumes at most one boarding window before it, so the analysis buffers these change points briefly and integrates them in time order. The curve ends at the end of the mobsim.
 
 ## `cablecar_passengers.csv.gz`
 
@@ -93,8 +93,9 @@ One row per completed or censored boarding:
 | `cabinDeparture` | Time the cabin left the facility; empty if it never left. |
 | `wait` | Service start − queue entry; for `WAITING_AT_END` the minimum wait, end − queue entry. |
 | `tripDuration` | Duration of the trip; empty if the trip was still open at the end. |
-| `los` | Flesser grade of the wait; only for boarded passengers of trips under 60 min. |
+| `los` | Flesser grade of the wait; for boarded passengers of trips under 60 min and for censored people. |
 | `state` | `BOARDED`, `WAITING_AT_END` or `IN_SERVICE_AT_END`. |
+| `censored` | `true` for `WAITING_AT_END` and `IN_SERVICE_AT_END` (the wait is a minimum), else `false`. Last column. |
 
 ## Over the iterations
 
@@ -132,8 +133,8 @@ One row per iteration and line:
 | `passengerKm` | Passenger-km of all rides. |
 | `transferShare` | Share (0–1) of rides with another transit line directly before or after. |
 | `ptTripShare` | Cable car trips of the line divided by all pt trips. |
-| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of all facilities of the line pooled, in seconds. Percentiles use the nearest rank. |
-| `losA` … `losF` | Pooled LOS shares (0–1), over trips under 60 min. |
+| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of all facilities of the line pooled, in seconds. Percentiles use the nearest rank. `waitMax` also covers the censored minimum waits. |
+| `losA` … `losF` | Pooled LOS shares (0–1), over trips under 60 min and the censored people. |
 | `waitsAtLeast20Min` | Waits of 20 min or more. |
 | `maxQueue` | Highest `maxWaiting` of the line's facilities. |
 | `worstAreaLos` | Worst `areaLos` of the line's facilities; empty if no facility has a waiting area. |
@@ -152,8 +153,8 @@ One row per iteration and stop facility. It has no chart.
 | `iteration`, `line`, `route`, `station`, `stopFacility` | Iteration and facility. |
 | `boardings`, `alightings` | Boardings and alightings at the facility. |
 | `transferShare` | Transfer share of the facility, see the definitions. |
-| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of the boarded passengers, in seconds. |
-| `losA` … `losF` | LOS shares (0–1). |
+| `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of the boarded passengers, in seconds; `waitMax` also covers the censored minimum waits. |
+| `losA` … `losF` | LOS shares (0–1), censored people included. |
 | `maxQueue` | `maxWaiting` of the facility. |
 | `areaLos` | Flesser grade of the waiting area per person; empty without a waiting area. |
 | `censored` | People still waiting or in service at the end. |
@@ -212,7 +213,7 @@ One row per boarding facility and 15-min bin of the queue entry. The waits are t
 | `line`, `route`, `station`, `stopFacility` | Facility. |
 | `time` | Start of the bin. |
 | `queueEntries`, `boarded` | People who entered the queue in the bin, and of these those who boarded. |
-| `waitMean`, `waitP95`, `waitMax` | Waits in seconds. |
+| `waitMean`, `waitP95`, `waitMax` | Waits in seconds. Mean and 95th percentile are those of the boarded people; `waitMax` also covers the censored minimum waits of the bin. |
 | `waitsAtLeast20Min` | Waits of 20 min or more. |
 
 ### `cablecar_section_loads.csv`
@@ -282,6 +283,22 @@ The charts are in the same directory, 1024 × 768 px, one per line, with the tit
 | `cablecar_section_loads_<line>.png` | Passengers per hour, one series per section and direction, with a dashed marker per distinct nominal capacity of the line's routes. |
 | `cablecar_transfers_<line>.png` | Horizontal stacked bars in %: for each station one bar for access (boarding) and one for egress (alighting), by category. At most eight categories; the rest are folded into `other`. |
 | `cablecar_los_<line>.png` | Horizontal stacked bars in %: LOS A to F per boarding facility, one bar for the day and one for the peak hour. The grade of the waiting area is part of the bar label. |
+
+## Re-analysing a finished run
+
+The analysis files can be made again from the events files of a finished run, without a new simulation. `MatsimEventsReader` does not know the two cable car events, so the reanalysis registers a mapper for `cablecarPassengerService` and `cablecarStopVisitClosed` (`CablecarEvents.registerMappers`). It then sends the events through the same analyses and the same writer (`CablecarIterationWriter`) as the live run, so the CSV files equal the live files byte for byte, provided the live mobsim ended at `qsim.endTime` (or at the last event when that is undefined). A live run can end earlier when no agent is left, and the end of the iteration then differs for people left waiting. The charts are drawn again and are not compared.
+
+```
+java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --run <run directory> --iterations 0,50,100 [--out <directory>]
+```
+
+- **Reads** from the run directory: `output_config.xml`, the output network, transit schedule and transit vehicles, the specification (`output_cablecar.xml`, or for a v1 run the copy `cablecar.xml`), and `ITERS/it.N/[runId.]N.events.xml[.gz|.zst]` for every iteration asked for. Events must have been written for these iterations (`controller.writeEventsInterval`).
+- **Writes** into `--out`, by default `<run>/cablecar-reanalysis`. The per-iteration files of iteration N go into `it.N/`, with the same names as in `ITERS/it.N`. The over-iteration files (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`) go into the root and hold only the iterations given.
+- **Every iteration gets full files.** The reanalysis writes all per-iteration files for every iteration given, whatever `writeAnalysisInterval` of the run was. The iterations must be strictly ascending, without duplicates. All events files are looked up before anything is written, so a missing file stops the tool at once.
+- **End of the iteration.** There is no mobsim, so the end is `qsim.endTime` of the run's `output_config.xml` if it is defined and not before the last event, else the time of the last event (logged as a warning). A live run uses the end of the mobsim, so the two can differ when `qsim.endTime` is undefined.
+- **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run.
+- **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run.
+- **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.
 
 ## Comparison with Flesser, Shalaby & Friedrich (2024)
 

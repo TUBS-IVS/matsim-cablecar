@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-The `cablecar` config group has three parameters. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
+The `cablecar` config group has four parameters. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
 
 ## Config group `cablecar`
 
@@ -10,7 +10,8 @@ The `cablecar` config group has three parameters. The other config groups stay i
 |---|---|---|
 | `cablecarFile` | string, required | Path to `cablecar.xml`, relative to the config file. |
 | `writeAnalysisInterval` | int >= 0, 1 | Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (`cablecar_stats.csv` and others) are written in every iteration. Operation and events are not affected. |
-| `writeGeometry` | boolean, true | Write the geometry once at startup. |
+| `writeGeometry` | boolean, true | Write the geometry once at startup. A section with one point after removing repeated points is left out, with a warning, because a LineString needs two. |
+| `analysis` | boolean, true | Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off. |
 
 In a config file the group looks like this:
 
@@ -19,6 +20,7 @@ In a config file the group looks like this:
 	<param name="cablecarFile" value="cablecar.xml" />
 	<param name="writeAnalysisInterval" value="10" />
 	<param name="writeGeometry" value="true" />
+	<param name="analysis" value="true" />
 </module>
 ```
 
@@ -40,6 +42,7 @@ The existing groups stay in charge, and the cable car module never changes them 
 | `qsim.numberOfThreads` = 1 | `THREADS` |
 | `qsim.flowCapFactor` and `qsim.storageCapFactor` = 1 | `SAMPLE_SIZE` |
 | `transit.useTransit` and `transit.usingTransitInMobsim` true | `TRANSIT_OFF` |
+| `swissRailRaptor.transferCalculation` = `Initial` (the default); only then Raptor honours the boarding and alighting flags of the route stops | `TRANSFER_CALCULATION` |
 | a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that `TransformationFactory` can transform to WGS84 (a fictional CRS such as `Atlantis` cannot), while `writeGeometry` is on or `writeAnalysisInterval > 0` | `GEO_TRANSFORM` |
 
 The table names the QSim capacity settings as the validator does. In a config file they are the parameters `flowCapacityFactor` and `storageCapacityFactor` of the module `qsim`.
@@ -287,3 +290,6 @@ The validator reports every problem with a code and a location, for example `rou
 | `NON_POSITIVE_DURATION` | The smallest possible duration of a profile is <= 0. |
 | `SHARING_RULE` | `partySize < 1`, `aloneUpToQueue < 0` or `fullFromQueue <= aloneUpToQueue`; a stop references a rule with a `partySize` above the line's capacity; or a stop that does not board references a rule. |
 | `WAITING_AREA` | `waitingAreaSquareMeters <= 0`, or a stop that does not board gives an area. |
+| `START_TIME` | A defined `qsim.startTime` is after the earliest cabin arrival at the first stop of a route. The arrival is the first departure minus the boarding close (or alighting close) of that stop, as the cabins are scheduled. An undefined start time is accepted. |
+| `TRUNCATION` | The truncation leaves no probability: `F(truncMax) - F(truncMin) <= 0` for a triangular, gamma, lognormal or empirical profile. A constant profile has no truncation. |
+| `PROFILE_PARAMETERS` | The parameters of a distribution cannot be used: a triangular profile needs finite values with `min < max` and `min <= mode <= max`; a gamma profile needs a positive, finite `shape` and `scale`; a lognormal profile needs a finite `mu` and a positive, finite `sigma`. The message names the parameter. The truncation check is skipped for that profile. |

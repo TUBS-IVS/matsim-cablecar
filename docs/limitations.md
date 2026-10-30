@@ -28,6 +28,10 @@ The planned departure of a cabin at a stop that boards is its boarding close (a 
 
 A related caveat for the statistics: at stops with parallel boarding, `stillWaiting` in the `cablecarStopVisitClosed` event and the statistic `cabinsLeftWithFreeSeatsWhileWaiting` also count people who are already in service with another cabin, see [Model](model.md#parallel-boarding).
 
+## Call order at parallel boarding
+
+At stops with parallel boarding, a closing cabin chooses its queue head from the engine's candidate list. The engine cuts this list at the start of the call, so the cabin can miss a waiting person whom the earliest-start rule would give to it. The outcome then depends on the order in which the engine calls the cabins within that second. `ParallelBoardingTest.aClosingCabinCanMissTheHeadDependingOnTheCallOrder` pins the small case, and [Model](model.md#parallel-boarding) explains it. From v2 phase 3 (Task 28) on, the queue head comes from the full waiting list.
+
 ## Why the extension needs its own stop handler
 
 A gondola cabin leaves after a fixed time, whether everyone got on or not. The stock SBB engine with the default stop handler does not behave like that. The core binds `ComplexTransitStopHandlerFactory` when transit runs in the mobsim. Its handler takes the vehicle type's access time per boarding passenger and keeps a cabin at the stop past its scheduled departure, so cabins that meet waiting passengers leave late.

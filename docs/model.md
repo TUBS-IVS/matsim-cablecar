@@ -57,7 +57,7 @@ All alightings are served before any boarding starts. The rules for boarding are
 - **First in, first out.** People board in the order of the stop's waiting list. There is no overtaking: if the head does not fit into the rest of the window, the cabin leaves with free seats and the head waits for the next cabin.
 - **Full fit.** A service starts only if it ends by the window close. A completion exactly at the close is allowed. A positive service starting exactly at the close is not.
 - **Draw once.** The service time of a person is drawn once per person, trip leg, station and process (boarding or alighting). It is kept across retries, so a head that did not fit keeps its draw for the next cabin.
-- **No look-ahead.** Only people already observed at the station can start. The handler never assumes future arrivals.
+- **No look-ahead.** Only people already observed at the station can start. The handler never assumes future arrivals. A person counts as observed from the first call at which they are in the stop's full waiting list, at every stop. The engine's shorter candidate list, which is cut to the free seats, does not decide this (K13).
 
 If an alighting does not fit into its window at runtime anyway, the run aborts with an invariant error. A passenger is never carried past the destination.
 
@@ -84,11 +84,21 @@ Once per visit, when the cabin may depart, the stop handler sends the event `cab
 | `QUEUE_EMPTY` | Nobody eligible was waiting when the window closed. |
 | `TERMINUS` | Boarding is off at this stop; only alighting happened. |
 
-If more than one applies, the reason is the first in the order `TERMINUS`, `FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`. The event also has `stillWaiting`, the people waiting at the stop facility when the cabin may depart. At a stop with parallel boarding this includes people who are already in service with another cabin. The analysis counts the visits that closed with free seats while people waited and the visits closed by the sharing limit, see [Analysis](analysis.md#cablecar_stationscsv).
+If more than one applies, the reason is the first in the order `TERMINUS`, `FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`. When the windows of two consecutive cabins touch (one closes in the second in which the next opens), the reason of a visit can depend on the order in which the engine calls the two cabins in that second. The boarding times do not depend on it. The event also has `stillWaiting`, the people waiting at the stop facility when the cabin may depart. At a stop with parallel boarding this includes people who are already in service with another cabin. The analysis counts the visits that closed with free seats while people waited and the visits closed by the sharing limit, see [Analysis](analysis.md#cablecar_stationscsv).
 
 ## Parallel boarding
 
-Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin where it can start first, and on a tie to the one that closes first. Virtual service times do not depend on the order in which the engine calls the cabins of one second. With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
+Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin where it can start first, and on a tie to the one that closes first. Virtual service times mostly do not depend on the order in which the engine calls the cabins of one second.
+
+There is one known exception. A cabin picks its queue head from the engine's candidate list, and the engine cuts that list to the cabin's free seats at the start of the call. A person whose boarding completes in that call still counts as one of the candidates. So in its closing call a cabin can miss a waiting person whom the station would give to it. Whether it misses the person depends on whether another cabin was called first in that second.
+
+An example has capacity 3, people p1 to p4 waiting at 0, and 0.6 s per boarding. Cabin X boards from 0 to 2 and cabin Y from 1 to 6:
+- Called in vehicle-id order, X boards p1 and p2, and Y boards p3 at 1.0 and p4 at 1.6.
+- Called in reverse order, X also boards p4 at 1.2, which is what the rule above asks for, and Y boards only p3.
+
+The randomized invariant test finds this in about 5 % of random stations. In v2 phase 3 (Task 28) the queue head comes from the full waiting list, which removes this exception.
+
+With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
 
 In real detachable gondola stations several cabins are in the boarding zone at once, and their doors work side by side. One boarding window per queue would underestimate capacity: with a 12 s headway it would allow at most 12 s of boarding per cabin. The model works like this:
 

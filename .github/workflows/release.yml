@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+      - name: Set the version from the tag
+        if: ${{ github.event_name == 'push' }}
+        run: ./mvnw -B versions:set -DnewVersion=${GITHUB_REF_NAME#v} -DgenerateBackupPoms=false
+      - name: Package the runner jar (manual run, no deploy)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: ./mvnw -B -Prunner -DskipTests package
+      - name: Deploy to GitHub Packages
+        if: ${{ github.event_name == 'push' }}
+        run: ./mvnw -B -Prelease deploy -DskipTests
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

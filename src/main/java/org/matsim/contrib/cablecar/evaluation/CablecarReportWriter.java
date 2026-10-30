@@ -53,7 +53,7 @@ public final class CablecarReportWriter {
 			"losA", "losB", "losC", "losD", "losE", "losF" };
 
 	static final String[] PASSENGER_COLUMNS = { "person", "station", "route", "stopFacility", "vehicle", "queueEntry",
-			"serviceStart", "serviceEnd", "boarded", "cabinDeparture", "wait", "tripDuration", "los", "state" };
+			"serviceStart", "serviceEnd", "boarded", "cabinDeparture", "wait", "tripDuration", "los", "state", "censored" };
 
 	private CablecarReportWriter() {
 	}
@@ -165,7 +165,7 @@ public final class CablecarReportWriter {
 				out.printRecord(r.person(), r.station(), r.route(), r.stopFacility(), r.vehicle() == null ? "" : r.vehicle(),
 						Csv.number(r.queueEntry()), Csv.number(r.serviceStart()), Csv.number(r.serviceEnd()), Csv.number(r.boarded()),
 						Csv.number(r.cabinDeparture()), Csv.number(r.waitTime()), Csv.number(r.tripDuration()),
-						r.los() == null ? "" : r.los(), r.state().name());
+						r.los() == null ? "" : r.los(), r.state().name(), r.censored());
 			} catch (IOException ex) {
 				throw new UncheckedIOException(ex);
 			}

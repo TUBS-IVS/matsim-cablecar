@@ -22,27 +22,38 @@ package org.matsim.contrib.cablecar.analysis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.minuteRow;
+import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readPassengerColumn;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readPassengers;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.events.PersonStuckEvent;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles.StationRow;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
+import org.matsim.core.events.EventsUtils;
+import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -104,6 +115,34 @@ class GridAnalysisTest {
 		assertThat(rows).hasSize(20);
 		assertThat(rows).filteredOn(r -> r.state() == PassengerRow.State.WAITING_AT_END).hasSize(8)
 			.allSatisfy(r -> assertThat(r.serviceStart()).isNaN());
+		// K8: the censored column closes the file, true exactly for the people cut off at the end; they enter the LOS
+		assertThat(readPassengerColumn(iterationFile("censor", 0, "cablecar_passengers.csv.gz"), "censored"))
+			.containsOnly("true", "false").filteredOn("true"::equals).hasSize(8);
+		assertThat(rows).filteredOn(PassengerRow::censored).allSatisfy(r -> {
+			assertThat(r.los()).isNotNull();
+			assertThat(r.waitTime()).isEqualTo(Time.parseTime("00:00:40") - r.queueEntry());
+		});
+	}
+
+	/**
+	 * K8: the mobsim ends at 00:30:00, long after the last event. The fixture has three cabin runs of 6 seats, so some
+	 * of the 20 travelers are left waiting; their wait is measured up to the mobsim end.
+	 */
+	@Test
+	void theLiveEndIsTheMobsimEndNotTheLastEvent() {
+		Config config = config("liveend", "fixture-6seat.xml");
+		config.qsim().setEndTime(Time.parseTime("00:30:00"));
+		RecordedEvents events = run("liveend", config, 20);
+
+		// the end-of-run stuck events of the people left waiting sit at the mobsim end; the service itself ends early
+		double lastCablecarEvent = events.all().stream().filter(e -> !(e instanceof PersonStuckEvent))
+			.mapToDouble(e -> e.getTime()).max().orElseThrow();
+		List<PassengerRow> rows = readPassengers(iterationFile("liveend", 0, "cablecar_passengers.csv.gz"));
+		assertThat(rows).filteredOn(PassengerRow::censored).isNotEmpty().allSatisfy(r ->
+			assertThat(r.waitTime()).isEqualTo(1800.0 - r.queueEntry()));
+		assertThat(lastCablecarEvent).isLessThan(1800.0);
+		StationRow a = stationsRow(iterationFile("liveend", 0, "cablecar_stations.csv"), "A", "AB");
+		assertThat(a.waitMax()).isEqualTo(1800.0);
 	}
 
 	@Test
@@ -137,6 +176,21 @@ class GridAnalysisTest {
 		assertThat(serviceStarted(withoutEventsFile)).isEqualTo(serviceStarted(reference));
 	}
 
+	/** K9c: with {@code cablecar.analysis} off, no analysis file is written anywhere, but the geometry still is. */
+	@Test
+	void analysisFalseWritesNoCablecarAnalysisFiles() throws IOException {
+		Config config = config("noanalysis", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setAnalysis(false);
+		run("noanalysis", config, 13);
+
+		Path dir = Path.of(utils.getOutputDirectory(), "noanalysis");
+		try (Stream<Path> files = Files.walk(dir)) {
+			assertThat(files.map(p -> p.getFileName().toString())
+					.filter(n -> n.startsWith("cablecar_") && !n.equals(CablecarGeometryExporter.FILE)).toList()).isEmpty();
+		}
+		assertThat(dir.resolve(CablecarGeometryExporter.FILE)).exists();
+	}
+
 	@Test
 	void filesAreWrittenInFirstLastAndEveryNthIteration() {
 		Config config = config("interval", "fixture-6seat.xml");
@@ -163,6 +217,29 @@ class GridAnalysisTest {
 		assertThat(a.meanOccupancyAtDeparture()).isPositive();
 		assertThat(a.cabinsLeftWithFreeSeatsWhileWaiting()).isGreaterThanOrEqualTo(1);
 		assertThat(a.boardings()).isEqualTo(3);
+	}
+
+	/** The cabin drivers enter their vehicles and a normal run has no duplicate queue entries: nothing is unmatched. */
+	@Test
+	void aNormalRunHasNoLateAndNoUnmatchedEvents() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(config("clean", "fixture-6seat.xml"));
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
+		CablecarServiceIndex index = CablecarServiceIndex.build(
+			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME), scenario.getTransitSchedule());
+		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
+
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		analysis.startIteration(0, row -> {
+		});
+		EventsManager manager = EventsUtils.createEventsManager();
+		manager.addHandler(analysis);
+		manager.initProcessing();
+		events.iteration(0).forEach(manager::processEvent);
+		manager.finishProcessing();
+
+		assertThat(events.ofType(TransitDriverStartsEvent.class)).isNotEmpty();
+		assertThat(analysis.unmatchedEvents()).isZero();
+		assertThat(analysis.lateEvents()).isZero();
 	}
 
 	// --- setup -------------------------------------------------------------------------------------------------

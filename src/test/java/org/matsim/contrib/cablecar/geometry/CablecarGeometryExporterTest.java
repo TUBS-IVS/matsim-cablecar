@@ -26,6 +26,8 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.stream.StreamSupport;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -36,8 +38,12 @@ import org.matsim.api.core.v01.Coord;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.GeoAnchor;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.utils.geometry.transformations.IdentityTransformation;
 import org.matsim.core.utils.geometry.transformations.TransformationFactory;
 import org.matsim.testcases.MatsimTestUtils;
 
@@ -137,6 +143,25 @@ class CablecarGeometryExporterTest {
 			assertThat(f.get("properties").get("name").asText()).isEqualTo("Valley");
 			assertThat(f.get("geometry").get("type").asText()).isEqualTo("Point");
 		});
+	}
+
+	/** K9b: a section whose two stations share one place has one point after deduplication, so it is left out. */
+	@Test
+	void aSectionWithOnePointAfterDeduplicationIsLeftOut() throws IOException {
+		Station a = new Station("A", "A", 0, 0, OptionalDouble.empty());
+		Station b = new Station("B", "B", 0, 0, OptionalDouble.empty());
+		Station c = new Station("C", "C", 100, 0, OptionalDouble.empty());
+		Section same = new Section("AB", "A", "B", 30, OptionalDouble.empty(), Optional.empty());
+		Section apart = new Section("BC", "B", "C", 30, OptionalDouble.empty(), Optional.empty());
+		CablecarSpecification onePoint = new CablecarSpecification(null, List.of(), List.of(), List.of(), List.of(a, b, c),
+				List.of(new Line("L1", "cab", List.of(same, apart), List.of())));
+		String file = utils.getOutputDirectory() + "one_point_geometry.geojson";
+
+		CablecarGeometryExporter.write(onePoint, new IdentityTransformation(), file);
+
+		JsonNode json = new ObjectMapper().readTree(new File(file));
+		assertThat(features(json, "alignment")).extracting(f -> f.get("properties").get("section").asText())
+				.containsExactly("BC");
 	}
 
 	// --- helpers -----------------------------------------------------------------------------------------------

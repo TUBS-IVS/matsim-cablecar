@@ -40,6 +40,9 @@ import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.io.CablecarWriter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Empirical;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
@@ -48,12 +51,17 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Truncation;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.groups.QSimConfigGroup;
 import org.matsim.testcases.MatsimTestUtils;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
+import ch.sbb.matsim.routing.pt.raptor.RaptorStaticConfig;
 
 class CablecarScenarioValidatorTest {
 
@@ -251,6 +259,128 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
+	void budgetsAcceptWindowsThatFitWithinTheTolerance() throws Exception {
+		init();
+		// capacity 10 x constant 0.9 s is 9.000000000000002 s in floating point; the 9 s windows still fit (K1)
+		spec = with(spec, replaceProfile(spec, "alight", new Constant("alight", 0.9)), spec.sharingRules(), spec.lines());
+		spec = with(spec, replaceProfile(spec, "board", new Constant("board", 0.9)), spec.sharingRules(), spec.lines());
+		spec = mapStop(spec, "AC", "B", s -> withWindow(s, 9, 9, 18, 22));
+
+		assertThat(CablecarScenarioValidator.validate(config, spec)).extracting(ValidationProblem::code)
+				.doesNotContain(Code.ALIGHTING_BUDGET, Code.BOARDING_BUDGET);
+		assertThat(CablecarScenarioValidator.warnings(spec)).extracting(ValidationProblem::code)
+				.doesNotContain(Code.BOARDING_BUDGET, Code.BOARDING_SUPPORT);
+
+		// 10 x 0.17 s is 1.7000000000000002 s in floating point, one ulp above the window of 1.7 s
+		spec = with(spec, replaceProfile(spec, "alight", new Constant("alight", 0.17)), spec.sharingRules(), spec.lines());
+		spec = with(spec, replaceProfile(spec, "board", new Constant("board", 0.17)), spec.sharingRules(), spec.lines());
+		spec = mapStop(spec, "AC", "B", s -> withWindow(s, 1.7, 1.7, 3.4, 4));
+		assertThat(CablecarScenarioValidator.validate(config, spec)).extracting(ValidationProblem::code)
+				.doesNotContain(Code.ALIGHTING_BUDGET, Code.BOARDING_BUDGET);
+		assertThat(CablecarScenarioValidator.warnings(spec)).extracting(ValidationProblem::code)
+				.doesNotContain(Code.BOARDING_BUDGET, Code.BOARDING_SUPPORT);
+
+		// a window short of the need by 1e-6 s is beyond the tolerance and still fails
+		spec = mapStop(spec, "AC", "B", s -> withWindow(s, 1.7 - 1e-6, 1.7 - 1e-6, 3.4, 4));
+		assertThat(CablecarScenarioValidator.validate(config, spec)).extracting(ValidationProblem::code)
+				.contains(Code.ALIGHTING_BUDGET);
+	}
+
+	@Test
+	void startTimeAfterTheFirstCabinArrivalIsAProblem() throws Exception {
+		init();
+		// the routes depart at 06:00:00 and their boardingClose at the first stop is 24 s, so the first arrival is 21576 s
+		config.qsim().setStartTime(21576);
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+
+		config.qsim().setStartTime(21577);
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.START_TIME);
+			assertThat(p.location()).isEqualTo("config qsim");
+			// both routes arrive at their first stop at 21576 s, so both are named
+			assertThat(p.message()).contains("route AC, stop A").contains("route CA, stop C");
+		});
+	}
+
+	@Test
+	void undefinedStartTimeIsAccepted() throws Exception {
+		init();
+		// the pt-tutorial config defines a start time and setStartTime cannot undefine it, so a fresh qsim group is used
+		config.getModules().put(QSimConfigGroup.GROUP_NAME, new QSimConfigGroup());
+		assertThat(config.qsim().getStartTime().isUndefined()).isTrue();
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+	}
+
+	@Test
+	void truncationOutsideTheSupportIsAProblem() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 1, 1.5, 2, Optional.of(new Truncation(3, 4)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.TRUNCATION);
+			assertThat(p.location()).isEqualTo("profile board");
+		});
+	}
+
+	@Test
+	void truncationInsideTheSupportIsAccepted() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 1, 1.5, 2, Optional.of(new Truncation(1.2, 1.8)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+	}
+
+	@Test
+	void empiricalTruncationOutsideItsPointsIsAProblem() throws Exception {
+		init();
+		// the points span 1..3, so a truncation from 4 to 5 has no probability
+		List<CdfPoint> points = List.of(new CdfPoint(1, 0), new CdfPoint(2, 0.5), new CdfPoint(3, 1));
+		spec = with(spec, replaceProfile(spec, "board", new Empirical("board", points, Optional.of(new Truncation(4, 5)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.TRUNCATION);
+			assertThat(p.location()).isEqualTo("profile board");
+		});
+	}
+
+	@Test
+	void truncationFarInTheTailIsAProblem() throws Exception {
+		init();
+		// Gamma(2, 0.1) at 10 and 11 is at x / scale = 100 and 110, where F rounds to 1.0 for both, so the mass is exactly 0
+		spec = with(spec, replaceProfile(spec, "board", new Gamma("board", 2.0, 0.1, Optional.of(new Truncation(10, 11)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.TRUNCATION);
+			assertThat(p.location()).isEqualTo("profile board");
+		});
+	}
+
+	@Test
+	void invalidTriangularParametersAreProblemsNotExceptions() throws Exception {
+		init();
+		// min 2 > mode 1
+		spec = with(spec, replaceProfile(spec, "board", new Triangular("board", 2, 1, 3, Optional.empty())), spec.sharingRules(),
+				spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.PROFILE_PARAMETERS);
+			assertThat(p.location()).isEqualTo("profile board");
+			assertThat(p.message()).contains("mode");
+		});
+	}
+
+	@Test
+	void gammaShapeOfZeroIsAProblemNotAnException() throws Exception {
+		init();
+		spec = with(spec, replaceProfile(spec, "board", new Gamma("board", 0.0, 1.0, Optional.of(new Truncation(0.5, 5)))),
+				spec.sharingRules(), spec.lines());
+		assertThat(CablecarScenarioValidator.validate(config, spec)).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.PROFILE_PARAMETERS);
+			assertThat(p.location()).isEqualTo("profile board");
+			assertThat(p.message()).contains("shape");
+		});
+	}
+
+	@Test
 	void missingReferenceFails() throws Exception {
 		init();
 		spec = mapStop(spec, "AC", "B", CablecarScenarioValidatorTest::withoutBoardingProfile);
@@ -360,6 +490,8 @@ class CablecarScenarioValidatorTest {
 	void firstDepartureBeforeBoardingCloseFails() throws Exception {
 		init();
 		spec = mapRoute(spec, "AC", r -> new Route(r.id(), 5, 3605, r.headwaySeconds(), r.stops()));
+		// the cabin arrives at -19 s, which is not before a start time of -100 s
+		config.qsim().setStartTime(-100);
 		assertOnly(Code.WINDOW_ORDER, "route AC, stop A");
 	}
 
@@ -415,6 +547,27 @@ class CablecarScenarioValidatorTest {
 		ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class).setDeterministicServiceModes(Set.of());
 		assertOnly(Code.NOT_DETERMINISTIC, "config SBBPt");
 		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("SBBPt.deterministicServiceModes");
+	}
+
+	@Test
+	void adaptiveTransferCalculationIsAProblem() throws Exception {
+		init();
+		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class)
+				.setTransferCalculation(RaptorStaticConfig.RaptorTransferCalculation.Adaptive);
+		assertOnly(Code.TRANSFER_CALCULATION, "config swissRailRaptor");
+		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("Initial");
+	}
+
+	@Test
+	void adaptiveTransferCalculationInAnUntypedGroupIsAProblem() throws Exception {
+		init();
+		// as read from a config file when SwissRailRaptorConfigGroup is not registered
+		ConfigGroup untyped = new ConfigGroup(SwissRailRaptorConfigGroup.GROUP);
+		untyped.addParam("transferCalculation", "Adaptive");
+		config.addModule(untyped);
+		assertThat(config.getModules().get(SwissRailRaptorConfigGroup.GROUP)).isNotInstanceOf(SwissRailRaptorConfigGroup.class);
+		assertOnly(Code.TRANSFER_CALCULATION, "config swissRailRaptor");
+		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("Adaptive");
 	}
 
 	@Test

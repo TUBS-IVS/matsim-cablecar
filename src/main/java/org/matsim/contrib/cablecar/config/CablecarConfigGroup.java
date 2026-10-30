@@ -33,10 +33,12 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private static final String CABLECAR_FILE = "cablecarFile";
 	private static final String WRITE_ANALYSIS_INTERVAL = "writeAnalysisInterval";
 	private static final String WRITE_GEOMETRY = "writeGeometry";
+	private static final String ANALYSIS = "analysis";
 
 	private String cablecarFile;
 	private int writeAnalysisInterval = 1;
 	private boolean writeGeometry = true;
+	private boolean analysis = true;
 
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
@@ -50,6 +52,9 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 				+ "and every n-th iteration. 0 switches them off. The over-iteration files (cablecar_stats.csv and others) "
 				+ "are written in every iteration. Operation and events are not affected. Default: 1.");
 		comments.put(WRITE_GEOMETRY, "Write the geometry once at startup. Default: true.");
+		comments.put(ANALYSIS, "Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, "
+				+ "including the KPI files; the geometry is still written if writeGeometry is true. Operation and events "
+				+ "are not affected. Calibration runs switch it off. Default: true.");
 		return comments;
 	}
 
@@ -81,6 +86,16 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	@StringSetter(WRITE_GEOMETRY)
 	public void setWriteGeometry(boolean writeGeometry) {
 		this.writeGeometry = writeGeometry;
+	}
+
+	@StringGetter(ANALYSIS)
+	public boolean isAnalysis() {
+		return analysis;
+	}
+
+	@StringSetter(ANALYSIS)
+	public void setAnalysis(boolean analysis) {
+		this.analysis = analysis;
 	}
 
 	@Override

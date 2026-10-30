@@ -43,11 +43,21 @@ import org.matsim.core.mobsim.qsim.pt.TransitStopHandlerFactory;
  */
 public final class CablecarQSimModule extends AbstractQSimModule {
 
+	/**
+	 * Name of the QSim component that logs the handler counts at cleanup. A named component is active only if the
+	 * controller's QSim components config names it, which {@link org.matsim.contrib.cablecar.Cablecar#install} does.
+	 */
+	public static final String STOP_HANDLER_LOG = "cablecarStopHandlerLog";
+
 	@Override
 	protected void configureQSim() {
 		bind(TransitStopHandlerFactory.class).annotatedWith(Names.named(CablecarTransitStopHandlerFactory.DELEGATE))
 				.to(ComplexTransitStopHandlerFactory.class);
-		bind(CablecarTransitStopHandlerFactory.class);
+		// a singleton, so the logging listener and the provided factory share the counts of this QSim
+		bind(CablecarTransitStopHandlerFactory.class).in(Singleton.class);
+		// a plain singleton: built only if the QSim component is selected, not at every QSim creation
+		bind(CablecarStopHandlerLog.class).in(Singleton.class);
+		addQSimComponentBinding(STOP_HANDLER_LOG).to(CablecarStopHandlerLog.class);
 	}
 
 	/** One factory per QSim, so all cabins of an iteration share its model cache. */

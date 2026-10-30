@@ -39,12 +39,16 @@ import org.matsim.api.core.v01.events.ActivityEndEvent;
 import org.matsim.api.core.v01.events.ActivityStartEvent;
 import org.matsim.api.core.v01.events.Event;
 import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Result;
-import org.matsim.contrib.cablecar.evaluation.StationMeasures;
+import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
+import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator;
+import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService.Grade;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
-import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
+import org.matsim.contrib.cablecar.evaluation.StationMeasures;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
+import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
 import org.matsim.contrib.cablecar.events.CloseReason;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
@@ -55,6 +59,10 @@ import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
 import org.matsim.core.events.EventsUtils;
+import org.matsim.core.utils.misc.Time;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.testcases.MatsimTestUtils;
 
@@ -69,14 +77,15 @@ class CablecarEventsAnalysisTest {
 	private final MatsimTestUtils utils = new MatsimTestUtils();
 
 	private CablecarServiceIndex index;
+	private CablecarSpecification spec;
 	private final List<PassengerRow> rows = new ArrayList<>();
 
 	@BeforeEach
 	void setUp() {
 		Scenario scenario = CreateCablecarGridExample.createScenario(
 			CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-6seat.xml"));
-		index = CablecarServiceIndex.build(
-			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME), scenario.getTransitSchedule());
+		spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
 	}
 
 	@Test
@@ -108,6 +117,38 @@ class CablecarEventsAnalysisTest {
 		// the facility at B never boards: no queue, no minutes
 		assertThat(result.measures().get(1).facilityId()).isEqualTo(B);
 		assertThat(result.measures().get(1).minutes()).isEmpty();
+	}
+
+	/** K8: nobody boards; the person who waits at the end is the longest wait and a grade F entry. */
+	@Test
+	void aPersonWaitingAtTheEndEntersWaitMaxAndLos() {
+		Result result = run(Time.parseTime("07:40:00"), waits(Time.parseTime("07:00:00"), "p1"));
+
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.censoredMinimumWaits()).containsExactly(2400.0);
+		assertThat(a.waits()).isEmpty();
+		StationEvaluation evaluation = CablecarEvaluator.evaluate(result.measures(), spec).get(0);
+		assertThat(evaluation.maxWait()).isEqualTo(2400.0);
+		assertThat(evaluation.gradeShares()[Grade.F.ordinal()]).isEqualTo(1.0);
+		assertThat(a.minutes().stream().mapToInt(m -> m.entriesByGrade()[Grade.F.ordinal()]).sum()).isEqualTo(1);
+		assertThat(a.minutes().stream().mapToDouble(m -> m.maxWaitOfEntries()).filter(w -> !Double.isNaN(w)).max())
+			.hasValue(2400.0); // the per-minute maximum wait covers the censored wait too
+		PassengerRow p1 = row("p1");
+		assertThat(p1.censored()).isTrue();
+		assertThat(p1.state()).isEqualTo(WAITING_AT_END);
+		assertThat(p1.los()).isEqualTo("F");
+		assertThat(p1.tripDuration()).isNaN(); // no closed trip: the 60-minute rule is skipped
+	}
+
+	/** K8: the iteration ends with the mobsim, not with the last event. */
+	@Test
+	void theEndOfTheIterationIsTheMobsimEnd() {
+		Result result = run(Time.parseTime("30:00:00"), waits(Time.parseTime("19:00:00"), "p1"),
+			waits(Time.parseTime("20:00:00"), "p2"));
+
+		assertThat(result.measures().get(0).censoredMinimumWaits())
+			.containsExactlyInAnyOrder(11.0 * 3600, 10.0 * 3600);
+		assertThat(row("p1").waitTime()).isEqualTo(11.0 * 3600);
 	}
 
 	@Test
@@ -215,6 +256,82 @@ class CablecarEventsAnalysisTest {
 		assertThat(a.meanOccupancyAtDeparture()).isEqualTo(4.0);
 		assertThat(result.measures().get(1).alightings()).isEqualTo(1);
 		assertThat(result.measures().get(1).meanOccupancyAtDeparture()).isNaN();
+	}
+
+	@Test
+	void anEventForAnAlreadyClosedMinuteIsCountedAsLate() {
+		CablecarEventsAnalysis analysis = started();
+		EventsManager manager = eventsFor(analysis);
+		process(manager, waits(30, "p1"), waits(10000, "p2"));
+		assertThat(analysis.lateEvents()).isZero();
+		process(manager, waits(35, "p3")); // minute 0 closed long ago
+		assertThat(analysis.lateEvents()).isEqualTo(1);
+		Result result = analysis.finish(10000);
+		// minute 0 is unchanged: only p1's queue entry
+		assertThat(result.measures().get(0).minutes().get(0).queueEntries()).isEqualTo(1);
+	}
+
+	@Test
+	void anEventExactlyAtTheMinuteEdgeIsNotLate() {
+		CablecarEventsAnalysis analysis = started();
+		EventsManager manager = eventsFor(analysis);
+		double last = 10000;
+		// the first open minute is the one that holds (last - horizon); its start is not late, one second before is
+		double firstOpen = 60.0 * Math.floor((last - index.maxBoardingWindow() - 1) / 60.0);
+		process(manager, waits(last, "p1"), waits(firstOpen, "p2"));
+		assertThat(analysis.lateEvents()).isZero();
+		process(manager, waits(firstOpen - 1, "p3"));
+		assertThat(analysis.lateEvents()).isEqualTo(1);
+	}
+
+	@Test
+	void aBoardingWithoutQueueEntryIsCountedAsUnmatched() {
+		CablecarEventsAnalysis analysis = started();
+		EventsManager manager = eventsFor(analysis);
+		process(manager, boarding(10, "ghost", 10, 11), enters(11, "ghost"));
+		assertThat(analysis.unmatchedEvents()).isEqualTo(2);
+		assertThat(analysis.lateEvents()).isZero();
+		Result result = analysis.finish(11);
+		assertThat(result.measures().get(0).boardings()).isZero();
+		assertThat(rows).isEmpty();
+		analysis.startIteration(1, rows::add);
+		assertThat(analysis.unmatchedEvents()).isZero();
+	}
+
+	@Test
+	void aPersonEnteringANonCabinVehicleIsNotUnmatched() {
+		CablecarEventsAnalysis analysis = started();
+		process(eventsFor(analysis), new PersonEntersVehicleEvent(5, Id.createPersonId("x"), Id.createVehicleId("bus1")));
+		assertThat(analysis.unmatchedEvents()).isZero();
+	}
+
+	@Test
+	void aCabinDriverEnteringHisVehicleIsNotUnmatched() {
+		CablecarEventsAnalysis analysis = started();
+		process(eventsFor(analysis),
+			new TransitDriverStartsEvent(0, Id.createPersonId("drv"), Id.createVehicleId(CABIN),
+				Id.create("line", TransitLine.class), Id.create("route", TransitRoute.class), Id.create("dep", Departure.class)),
+			new PersonEntersVehicleEvent(0, Id.createPersonId("drv"), Id.createVehicleId(CABIN)));
+		assertThat(analysis.unmatchedEvents()).isZero();
+	}
+
+	@Test
+	void virtualTimesBeforeTheCallSecondAreNotLate() {
+		// the service starts virtually at 100 but is reported at 160, two minutes later; the event itself is on time
+		CablecarEventsAnalysis analysis = started();
+		process(eventsFor(analysis), waits(0, "p1"), waits(150, "p2"), boarding(160, "p1", 100, 101));
+		assertThat(analysis.lateEvents()).isZero();
+		Result result = analysis.finish(200);
+		assertThat(result.measures().get(0).minutes().get(1).servicesStarted()).isEqualTo(1);
+		assertThat(rows).extracting(PassengerRow::person, PassengerRow::state)
+			.containsExactlyInAnyOrder(tuple("p1", IN_SERVICE_AT_END), tuple("p2", WAITING_AT_END));
+	}
+
+	private CablecarEventsAnalysis started() {
+		rows.clear();
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		analysis.startIteration(0, rows::add);
+		return analysis;
 	}
 
 	// --- helpers -----------------------------------------------------------------------------------------------

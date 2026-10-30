@@ -91,6 +91,17 @@ class CablecarKpisTest {
 		assertThat(kpis.stations().get(2).areaLos()).hasValue(Grade.E);
 	}
 
+	/** K8: a censored wait longer than every boarded wait is the waitMax of its station and of its line. */
+	@Test
+	void aCensoredWaitLongerThanAllBoardedWaitsIsTheWaitMax() {
+		IterationKpis kpis = kpis(List.of(), List.of(7.0, 5000.0));
+
+		assertThat(kpis.lines().get(0).waitMax()).isEqualTo(5000.0);
+		assertThat(kpis.stations().get(0).waitMax()).isEqualTo(5000.0);
+		assertThat(kpis.stations().get(1).waitMax()).isEqualTo(1300.0);
+		assertThat(kpis.lines().get(0).waitMean()).isCloseTo(1640 / 6.0, within(1e-9)); // boarded only
+	}
+
 	@Test
 	void aLineWithCabinsButNoRidersNamesNoPeak() {
 		IterationKpis kpis = kpis(List.of(new SectionHour("L2", "DE", "DE", "D", "E", 9, 0, 0, 0, 2160)));
@@ -112,9 +123,13 @@ class CablecarKpisTest {
 	}
 
 	private static IterationKpis kpis(List<SectionHour> extraSectionHours) {
+		return kpis(extraSectionHours, List.of(7.0));
+	}
+
+	private static IterationKpis kpis(List<SectionHour> extraSectionHours, List<Double> censoredAtA) {
 		CablecarSpecification spec = spec();
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(List.of(
-				measures("A", "AC", 3, 0, List.of(10.0, 20.0, 300.0), 5, 2, List.of(7.0), 360,
+				measures("A", "AC", 3, 0, List.of(10.0, 20.0, 300.0), 5, 2, censoredAtA, 360,
 						new int[] {2, 1, 0, 0, 0, 0}, 0),
 				measures("B", "AC", 1, 1, List.of(1300.0), 1, 0, List.of(), 400, new int[] {0, 0, 0, 0, 1, 0}, 1),
 				measures("C", "CA", 2, 0, List.of(5.0, 5.0), 200, 0, List.of(), 420, new int[] {2, 0, 0, 0, 0, 0}, 0)),

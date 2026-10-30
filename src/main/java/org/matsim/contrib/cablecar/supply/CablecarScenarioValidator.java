@@ -26,19 +26,28 @@ import java.util.OptionalDouble;
 
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
+import org.matsim.contrib.cablecar.qsim.CablecarStopService;
+import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.LogNormal;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
+import org.matsim.core.utils.misc.OptionalTime;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
+import ch.sbb.matsim.routing.pt.raptor.RaptorStaticConfig;
 
 /**
  * All pre-run checks of design sections 5.2, 5.7, 7.3 and 9. Every method reports all problems it finds, each with a
@@ -54,7 +63,37 @@ public final class CablecarScenarioValidator {
 		List<ValidationProblem> problems = new ArrayList<>(validateConfig(config));
 		problems.addAll(validateSpecification(spec));
 		checkGeoTransform(config, spec, problems);
+		checkStartTime(config, spec, problems);
 		return problems;
+	}
+
+	/**
+	 * A defined qsim.startTime must not be after the earliest cabin arrival at the first stop of a route. The arrival is
+	 * the departure that {@link CablecarSupplyBuilder} schedules: the first departure minus the close of the first stop.
+	 */
+	private static void checkStartTime(Config config, CablecarSpecification spec, List<ValidationProblem> problems) {
+		OptionalTime startTime = config.qsim().getStartTime();
+		if (startTime.isUndefined()) {
+			return;
+		}
+		List<String> early = new ArrayList<>();
+		for (Line line : spec.lines()) {
+			for (Route route : line.routes()) {
+				if (route.stops().isEmpty() || route.firstDeparture() > route.lastDeparture()) {
+					continue; // no cabin departs; validateSpecification reports the schedule
+				}
+				RouteStop first = route.stops().get(0);
+				double arrival = route.firstDeparture() - CablecarSupplyBuilder.departureClose(first);
+				if (arrival < startTime.seconds()) {
+					early.add("route " + route.id() + ", stop " + first.stationId() + " at " + arrival + " s");
+				}
+			}
+		}
+		if (!early.isEmpty()) {
+			problems.add(new ValidationProblem(Code.START_TIME, "config qsim", "qsim.startTime " + startTime.seconds()
+					+ " is after the cabin arrival at the first stop of " + (early.size() == 1 ? "a route" : early.size() + " routes")
+					+ ": " + String.join("; ", early)));
+		}
 	}
 
 	/** The outputs need a way to WGS84: a geoAnchor, or a CRS that the TransformationFactory knows. */
@@ -129,6 +168,16 @@ public final class CablecarScenarioValidator {
 					"transit.useTransit and transit.usingTransitInMobsim must both be true, but are "
 							+ config.transit().isUseTransit() + " and " + config.transit().isUsingTransitInMobsim()));
 		}
+		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
+		// a config file loaded without the registered class leaves a plain ConfigGroup, so read the parameter by name
+		String transfers = raptor instanceof SwissRailRaptorConfigGroup raptorGroup
+				? String.valueOf(raptorGroup.getTransferCalculation())
+				: raptor == null ? null : raptor.getParams().get("transferCalculation");
+		if (transfers != null && !transfers.equals(RaptorStaticConfig.RaptorTransferCalculation.Initial.name())) {
+			problems.add(new ValidationProblem(Code.TRANSFER_CALCULATION, "config swissRailRaptor",
+					"swissRailRaptor.transferCalculation must be Initial, because only then Raptor honours the boarding and "
+							+ "alighting flags of the route stops, but is " + transfers));
+		}
 		return problems;
 	}
 
@@ -182,7 +231,7 @@ public final class CablecarScenarioValidator {
 		}
 		double needed = capacity * profile.get().supportMax();
 		double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
-		if (needed > window) {
+		if (needed > window + CablecarStopService.END_TOLERANCE) {
 			warnings.add(new ValidationProblem(Code.BOARDING_BUDGET, where, "capacity " + capacity + " x longest boarding "
 					+ profile.get().supportMax() + " s = " + needed + " s exceeds the boarding window of " + window
 					+ " s, so a full cabin cannot board"));
@@ -198,6 +247,55 @@ public final class CablecarScenarioValidator {
 			problems.add(new ValidationProblem(Code.NON_POSITIVE_DURATION, where,
 					"service times must be positive, but the smallest possible value is " + profile.supportMin()));
 		}
+		Optional<String> parameters = parameterProblem(profile);
+		if (parameters.isPresent()) {
+			problems.add(new ValidationProblem(Code.PROFILE_PARAMETERS, where, parameters.get()));
+			return; // the distribution cannot be built, so there is no truncation to check
+		}
+		// a constant has no distribution to truncate; the others need probability between the bounds (design section 5.2)
+		if (!(profile instanceof Constant)) {
+			double mass = DistributionServiceTimeModel.of(profile).massWithinSupport();
+			if (!(mass > 0)) {
+				problems.add(new ValidationProblem(Code.TRUNCATION, where, "the truncation [" + profile.supportMin() + ", "
+						+ profile.supportMax() + "] has no probability under the distribution: F(max) - F(min) = " + mass));
+			}
+		}
+	}
+
+	/** The first parameter of the profile that the distribution cannot take, or empty if they are all valid. */
+	private static Optional<String> parameterProblem(ProfileSpec profile) {
+		if (profile instanceof Triangular t) {
+			if (!(isFinite(t.min()) && isFinite(t.mode()) && isFinite(t.max()))) {
+				return Optional.of("triangular min, mode and max must be finite, but are " + t.min() + ", " + t.mode() + " and " + t.max());
+			}
+			if (!(t.min() < t.max() && t.min() <= t.mode() && t.mode() <= t.max())) {
+				return Optional.of("triangular parameters must satisfy min < max and min <= mode <= max, but are min " + t.min()
+						+ ", mode " + t.mode() + " and max " + t.max());
+			}
+		} else if (profile instanceof Gamma g) {
+			if (!isPositiveFinite(g.shape())) {
+				return Optional.of("gamma shape must be positive and finite, but is " + g.shape());
+			}
+			if (!isPositiveFinite(g.scale())) {
+				return Optional.of("gamma scale must be positive and finite, but is " + g.scale());
+			}
+		} else if (profile instanceof LogNormal l) {
+			if (!isFinite(l.mu())) {
+				return Optional.of("lognormal mu must be finite, but is " + l.mu());
+			}
+			if (!isPositiveFinite(l.sigma())) {
+				return Optional.of("lognormal sigma must be positive and finite, but is " + l.sigma());
+			}
+		}
+		return Optional.empty();
+	}
+
+	private static boolean isFinite(double value) {
+		return Double.isFinite(value);
+	}
+
+	private static boolean isPositiveFinite(double value) {
+		return value > 0 && Double.isFinite(value);
 	}
 
 	private static void checkSharingRule(SharingRule rule, List<ValidationProblem> problems) {
@@ -315,14 +413,14 @@ public final class CablecarScenarioValidator {
 		}
 		if (index > 0 && alighting.isPresent() && capacity.isPresent() && Double.isFinite(alighting.get().supportMax())) {
 			double needed = capacity.get() * alighting.get().supportMax();
-			if (needed > stop.alightingClose()) {
+			if (needed > stop.alightingClose() + CablecarStopService.END_TOLERANCE) {
 				problems.add(new ValidationProblem(Code.ALIGHTING_BUDGET, where, "capacity " + capacity.get() + " x longest alighting "
 						+ alighting.get().supportMax() + " s = " + needed + " s exceeds alightingClose " + stop.alightingClose()));
 			}
 		}
 		if (boards && boarding.isPresent() && Double.isFinite(boarding.get().supportMax()) && stop.boardingOpen().isPresent() && stop.boardingClose().isPresent()) {
 			double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
-			if (boarding.get().supportMax() > window) {
+			if (boarding.get().supportMax() > window + CablecarStopService.END_TOLERANCE) {
 				problems.add(new ValidationProblem(Code.BOARDING_SUPPORT, where, "longest boarding " + boarding.get().supportMax()
 						+ " s exceeds the boarding window of " + window + " s"));
 			}

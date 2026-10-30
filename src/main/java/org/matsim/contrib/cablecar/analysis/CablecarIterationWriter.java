@@ -1,0 +1,174 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.analysis;
+
+import java.util.List;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRowSink;
+import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Result;
+import org.matsim.contrib.cablecar.evaluation.CablecarCharts;
+import org.matsim.contrib.cablecar.evaluation.CablecarDayWriter;
+import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator;
+import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
+import org.matsim.contrib.cablecar.evaluation.CablecarKpis;
+import org.matsim.contrib.cablecar.evaluation.CablecarKpis.IterationKpis;
+import org.matsim.contrib.cablecar.evaluation.CablecarReportWriter;
+import org.matsim.contrib.cablecar.evaluation.CablecarReportWriter.PassengerFile;
+import org.matsim.contrib.cablecar.evaluation.CablecarStatsWriter;
+import org.matsim.contrib.cablecar.evaluation.WaitBins;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+
+/**
+ * Writes the analysis and KPI files of one iteration, once the events of the iteration went through the analyses. The
+ * live {@link CablecarAnalysisListener} and {@link CablecarReanalysis} both use it, so that the files made from an
+ * events file equal the live files (K2). The rules are those of the listener (design §6, §7):
+ * <ul>
+ * <li>in every iteration the KPIs join the history, which starts at the first iteration seen, and the over-iteration
+ * files {@code cablecar_stats.csv}, {@code cablecar_station_stats.csv} and {@code cablecar_mode_shift.csv} are
+ * rewritten; with {@code charts} on and a history of at least two iterations, the over-iteration charts follow;</li>
+ * <li>in an iteration that is {@code writing}, the v1 files, the cabin trajectories and the six day CSVs are written,
+ * and with {@code charts} on the six day charts.</li>
+ * </ul>
+ * The caller sends the events of the iteration to the analyses and the trajectory exporter between
+ * {@link #startIteration} and {@link #finishIteration}.
+ */
+public final class CablecarIterationWriter {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarIterationWriter.class);
+
+	/** Where the files go. */
+	public interface Files {
+
+		/** A file of the over-iteration outputs. */
+		String output(String name);
+
+		/** A file of one iteration. */
+		String iteration(int iteration, String name);
+	}
+
+	private final CablecarEventsAnalysis analysis;
+	private final CablecarRideAnalysis rides;
+	private final CablecarOperationAnalysis operation;
+	private final CablecarTrajectoryExporter trajectories;
+	private final CablecarSpecification spec;
+	private final String delimiter;
+	private final Files files;
+	private final CablecarStatsWriter stats;
+
+	private boolean writing;
+	private PassengerFile passengers;
+	private WaitBins waits;
+
+	public CablecarIterationWriter(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
+			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
+			String delimiter, Files files) {
+		this.analysis = analysis;
+		this.rides = rides;
+		this.operation = operation;
+		this.trajectories = trajectories;
+		this.spec = spec;
+		this.delimiter = delimiter;
+		this.files = files;
+		this.stats = new CablecarStatsWriter(delimiter);
+	}
+
+	/** Clears the analyses and, if {@code writing}, opens the passenger file. The events of the iteration follow. */
+	public void startIteration(int iteration, boolean writing) {
+		this.writing = writing;
+		// in every iteration: the ride analysis takes its mode baseline from its first call
+		rides.startIteration(iteration);
+		operation.startIteration(iteration);
+		PassengerRowSink sink = PassengerRowSink.NONE;
+		waits = null;
+		if (writing) {
+			PassengerFile file = CablecarReportWriter.openPassengers(
+					files.iteration(iteration, CablecarReportWriter.PASSENGERS_FILE), delimiter);
+			WaitBins bins = new WaitBins(spec);
+			passengers = file;
+			waits = bins;
+			sink = row -> {
+				file.accept(row);
+				bins.accept(row);
+			};
+		}
+		analysis.startIteration(iteration, sink);
+	}
+
+	/**
+	 * Finishes the analyses and writes the files of the iteration. The iteration ends at {@code endTime}: the end of
+	 * the mobsim (K8). If that is not finite, the time of the last event stands in, and this is logged.
+	 */
+	public void finishIteration(int iteration, boolean charts, double endTime) {
+		if (!Double.isFinite(endTime)) {
+			double last = analysis.lastEventTime();
+			endTime = Double.isFinite(last) ? last : 0;
+			LOG.warn("Cable car analysis, iteration {}: no end of the mobsim known, the iteration ends at the last event,"
+					+ " {} s.", iteration, endTime);
+		}
+		Result result = analysis.finish(endTime);
+		if (analysis.lateEvents() > 0 || analysis.unmatchedEvents() > 0) {
+			LOG.warn("Cable car analysis, iteration {}: {} late events (minute already closed, skipped entirely)"
+					+ " and {} unmatched events (dropped).", iteration, analysis.lateEvents(), analysis.unmatchedEvents());
+		}
+		CablecarRideAnalysis.Result rideResult = rides.finish();
+		CablecarOperationAnalysis.Result operationResult = operation.finish();
+		if (writing) {
+			// closed before anything that may throw, so that the file is never left truncated
+			passengers.close();
+			passengers = null;
+		}
+		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(result.measures(), spec);
+
+		stats.add(CablecarKpis.compute(iteration, spec, evaluations, rideResult, operationResult));
+		stats.write(files.output(CablecarStatsWriter.STATS_FILE), files.output(CablecarStatsWriter.STATION_STATS_FILE),
+				files.output(CablecarStatsWriter.MODE_SHIFT_FILE));
+		List<IterationKpis> history = stats.history();
+		if (charts && history.size() >= 2) {
+			CablecarCharts.writeStatsCharts(history, spec, files::output);
+		}
+
+		if (!writing) {
+			return;
+		}
+		CablecarReportWriter.writeStations(evaluations, files.iteration(iteration, CablecarReportWriter.STATIONS_FILE),
+				delimiter);
+		CablecarReportWriter.writeQueuePerMinute(evaluations,
+				files.iteration(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE), delimiter);
+		trajectories.write(files.iteration(iteration, CablecarTrajectoryExporter.FILE));
+		CablecarDayWriter.writeBoardings(rideResult, files.iteration(iteration, CablecarDayWriter.BOARDINGS_FILE),
+				delimiter);
+		CablecarDayWriter.writeWaits(waits.bins(), files.iteration(iteration, CablecarDayWriter.WAITS_FILE), delimiter);
+		CablecarDayWriter.writeSectionLoads(operationResult,
+				files.iteration(iteration, CablecarDayWriter.SECTION_LOADS_FILE), delimiter);
+		CablecarDayWriter.writeTransfers(rideResult, files.iteration(iteration, CablecarDayWriter.TRANSFERS_FILE),
+				delimiter);
+		CablecarDayWriter.writeOd(rideResult, files.iteration(iteration, CablecarDayWriter.OD_FILE), delimiter);
+		CablecarDayWriter.writeOperation(operationResult, files.iteration(iteration, CablecarDayWriter.OPERATION_FILE),
+				delimiter);
+		if (charts) {
+			CablecarCharts.writeDayCharts(iteration, spec, evaluations, rideResult, waits.bins(), operationResult,
+					name -> files.iteration(iteration, name));
+		}
+		waits = null;
+	}
+}

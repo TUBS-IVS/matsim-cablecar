@@ -45,6 +45,12 @@ import org.matsim.vehicles.Vehicle;
  */
 public final class CablecarStopService implements BoardingCabin {
 
+	/**
+	 * Slack in seconds on every comparison of a service end with its close (K1). Sums of constant durations such as
+	 * ten times 0.9 s carry rounding error of a few ulps, which must not refuse a service that fits on paper.
+	 */
+	public static final double END_TOLERANCE = 1e-9;
+
 	private record InService(PassengerRef passenger, ServiceProcess process, double start, double end) {
 	}
 
@@ -106,9 +112,7 @@ public final class CablecarStopService implements BoardingCabin {
 					+ " instead of the arrival " + windows.arrival());
 		}
 		station.observe(candidates, now);
-		if (sharingRule != null) {
-			station.observeWaitingList(port.waitingList(), now);
-		}
+		station.observeWaitingList(port.waitingList(), now);
 		if (!started) {
 			alightQueue.addAll(leaving);
 			started = true;
@@ -119,7 +123,7 @@ public final class CablecarStopService implements BoardingCabin {
 
 		Deferred deferred = null;
 		while (true) {
-			if (inService != null && inService.end() <= now) {
+			if (inService != null && inService.end() <= now + END_TOLERANCE) {
 				complete(now);
 			}
 			if (inService != null) {
@@ -142,7 +146,7 @@ public final class CablecarStopService implements BoardingCabin {
 				// the head declines this cabin for now under the sharing rule (§5.7)
 				held = new Deferred(head, d);
 				deferred = null;
-			} else if (earliest + d > windows.boardingClose()) {
+			} else if (earliest + d > windows.boardingClose() + END_TOLERANCE) {
 				// full fit (§5.3): the head does not fit this cabin
 				deferred = new Deferred(head, d);
 				held = null;
@@ -207,7 +211,7 @@ public final class CablecarStopService implements BoardingCabin {
 		double d = registry.durationFor(key(p, ServiceProcess.ALIGHTING), alightingModel);
 		double s = Math.max(channelFreeAt, windows.arrival());
 		double e = s + d;
-		if (e > windows.alightingClose()) {
+		if (e > windows.alightingClose() + END_TOLERANCE) {
 			// §5.2: a passenger is never carried past the destination
 			throw new IllegalStateException("alighting of person " + p.personId() + " from vehicle " + vehicleId
 					+ " at stop " + stationId + " would end at " + e + ", after the alighting close "

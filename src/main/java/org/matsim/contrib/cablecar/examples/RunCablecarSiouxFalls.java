@@ -36,7 +36,7 @@ import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
 
 /**
  * Runs the calibrated Sioux Falls scenario of {@code scenarios/siouxfalls} with the first cable car line of
- * {@code scenarios/siouxfalls/cablecar.xml}. Arguments: {@code --output <dir> --iterations <n>}. There is no capacity
+ * {@code scenarios/siouxfalls/cablecar.xml}. Arguments: {@code --output <dir> --iterations <n> [--config <file>] [--help]}. There is no capacity
  * learning and no comparison run; the example shows that the extension works on a realistic scenario.
  */
 public final class RunCablecarSiouxFalls {
@@ -46,21 +46,32 @@ public final class RunCablecarSiouxFalls {
 	private RunCablecarSiouxFalls() {
 	}
 
+	static final String USAGE = "usage: RunCablecarSiouxFalls --output <dir> --iterations <n> [--config <file>] [--help]"
+		+ System.lineSeparator() + "  --output <dir>      output directory (an existing one is deleted)"
+		+ System.lineSeparator() + "  --iterations <n>    last iteration"
+		+ System.lineSeparator() + "  --config <file>     MATSim config, default " + CONFIG
+		+ System.lineSeparator() + "  --help              print this text and exit";
+
 	public static void main(String[] args) {
 		String output = null;
 		Integer iterations = null;
+		String config = CONFIG.toString();
 		for (int i = 0; i < args.length; i++) {
 			switch (args[i]) {
+				case "--help", "-h" -> {
+					System.out.println(USAGE);
+					return;
+				}
 				case "--output" -> output = value(args, ++i);
 				case "--iterations" -> iterations = Integer.valueOf(value(args, ++i));
-				default -> throw new IllegalArgumentException("Unknown argument " + args[i]
-					+ "; usage: --output <dir> --iterations <n>");
+				case "--config" -> config = value(args, ++i);
+				default -> throw new IllegalArgumentException("Unknown argument " + args[i] + System.lineSeparator() + USAGE);
 			}
 		}
 		if (output == null || iterations == null) {
-			throw new IllegalArgumentException("usage: --output <dir> --iterations <n>");
+			throw new IllegalArgumentException(USAGE);
 		}
-		run(output, iterations);
+		run(config, output, iterations);
 	}
 
 	private static String value(String[] args, int i) {
@@ -72,7 +83,12 @@ public final class RunCablecarSiouxFalls {
 
 	/** The copied config with the SBB and cable car groups, SwissRailRaptor routing and the output settings. */
 	public static Config createConfig(String output, int iterations) {
-		Config config = ConfigUtils.loadConfig(CONFIG.toString(), new CablecarConfigGroup(), new SBBTransitConfigGroup());
+		return createConfig(CONFIG.toString(), output, iterations);
+	}
+
+	/** As {@link #createConfig(String, int)}, but with the config file given. */
+	public static Config createConfig(String configFile, String output, int iterations) {
+		Config config = ConfigUtils.loadConfig(configFile, new CablecarConfigGroup(), new SBBTransitConfigGroup());
 		ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class).setDeterministicServiceModes(Set.of("cablecar"));
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile("cablecar.xml");
 		config.transit().setRoutingAlgorithmType(TransitRoutingAlgorithmType.SwissRailRaptor);
@@ -86,7 +102,11 @@ public final class RunCablecarSiouxFalls {
 	}
 
 	public static void run(String output, int iterations) {
-		Config config = createConfig(output, iterations);
+		run(CONFIG.toString(), output, iterations);
+	}
+
+	public static void run(String configFile, String output, int iterations) {
+		Config config = createConfig(configFile, output, iterations);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 		CablecarSupplyBuilder.addCablecars(scenario);
 		Controler controler = new Controler(scenario);

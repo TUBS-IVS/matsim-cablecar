@@ -72,7 +72,6 @@ public final class CablecarSupplyBuilder {
 	public static final String MODE = "cablecar";
 
 	private static final double LOOP_LENGTH = 1.0;
-	private static final double LINK_CAPACITY = 9999.0;
 	private static final double EPSILON = 1e-9;
 
 	private CablecarSupplyBuilder() {
@@ -149,6 +148,8 @@ public final class CablecarSupplyBuilder {
 		List<RouteStop> stops = route.stops();
 		int n = stops.size();
 
+		// The flow capacity of every link of the route: its cabins per hour (K12), at least one.
+		double cabinsPerHour = Math.max(1, Math.ceil(3600 / route.headwaySeconds()));
 		// Link 0 is a loop at the first station, link i runs from station i-1 to station i.
 		List<Link> links = new ArrayList<>(n);
 		double[] sectionTime = new double[n];
@@ -170,7 +171,7 @@ public final class CablecarSupplyBuilder {
 				link.setLength(length);
 				link.setFreespeed(length / section.travelTimeSeconds());
 			}
-			link.setCapacity(LINK_CAPACITY);
+			link.setCapacity(cabinsPerHour);
 			link.setNumberOfLanes(1);
 			link.setAllowedModes(Set.of(MODE));
 			network.addLink(link);
@@ -200,7 +201,7 @@ public final class CablecarSupplyBuilder {
 			facility.setName(station.name());
 			schedule.addStopFacility(facility);
 			TransitRouteStop.Builder<?> builder = tf.createTransitRouteStopBuilder(facility).awaitDepartureTime(true)
-					.departureOffset(departure);
+					.departureOffset(departure).allowBoarding(stop.boardingClose().isPresent()).allowAlighting(i > 0);
 			if (i > 0) {
 				builder.arrivalOffset(arrival);
 			}
@@ -223,7 +224,7 @@ public final class CablecarSupplyBuilder {
 	}
 
 	/** The time after the arrival at which the cabin may depart: the boarding close, or the alighting close without boarding. */
-	private static double departureClose(RouteStop stop) {
+	static double departureClose(RouteStop stop) {
 		return stop.boardingClose().isPresent() ? stop.boardingClose().getAsDouble() : stop.alightingClose();
 	}
 

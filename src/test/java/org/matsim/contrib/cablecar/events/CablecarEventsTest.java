@@ -1,0 +1,98 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+package org.matsim.contrib.cablecar.events;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.events.Event;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.cablecar.service.ServiceProcess;
+import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.core.events.EventsUtils;
+import org.matsim.core.events.MatsimEventsReader;
+import org.matsim.core.events.algorithms.EventWriterXML;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.vehicles.Vehicle;
+
+/** The two custom event types survive a write and read cycle (K2). */
+class CablecarEventsTest {
+
+	@TempDir
+	Path directory;
+
+	@Test
+	void bothEventTypesSurviveAWriteAndReadCycle() {
+		Id<Person> person = Id.createPersonId("p1");
+		Id<Vehicle> vehicle = Id.createVehicleId("cc_1");
+		Id<TransitStopFacility> stop = Id.create("cc_AB_A", TransitStopFacility.class);
+		List<Event> written = List.of(
+				new CablecarPassengerServiceEvent(20.5, CablecarPassengerServiceEvent.Kind.SERVICE_STARTED, person,
+						vehicle, stop, ServiceProcess.BOARDING, 21.25, 29.75, 8.5),
+				new CablecarPassengerServiceEvent(30.0, CablecarPassengerServiceEvent.Kind.DURATION_ASSIGNED, person,
+						vehicle, stop, ServiceProcess.ALIGHTING, Double.NaN, Double.NaN, 7.125),
+				new CablecarStopVisitClosedEvent(52.0, vehicle, stop, 5, 2, 6, 3, CloseReason.HEAD_DID_NOT_FIT));
+		String file = directory.resolve("events.xml").toString();
+		EventWriterXML writer = new EventWriterXML(file);
+		written.forEach(writer::handleEvent);
+		writer.closeFile();
+
+		List<Event> read = new ArrayList<>();
+		EventsManager manager = EventsUtils.createEventsManager();
+		manager.addHandler((org.matsim.core.events.handler.BasicEventHandler) read::add);
+		manager.initProcessing();
+		MatsimEventsReader reader = new MatsimEventsReader(manager);
+		CablecarEvents.registerMappers(reader);
+		reader.readFile(file);
+		manager.finishProcessing();
+
+		assertThat(read).hasSize(3);
+		CablecarPassengerServiceEvent started = (CablecarPassengerServiceEvent) read.get(0);
+		assertThat(started.getTime()).isEqualTo(20.5);
+		assertThat(started.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.SERVICE_STARTED);
+		assertThat(started.getPersonId()).isEqualTo(person);
+		assertThat(started.getVehicleId()).isEqualTo(vehicle);
+		assertThat(started.getStopId()).isEqualTo(stop);
+		assertThat(started.getProcess()).isEqualTo(ServiceProcess.BOARDING);
+		assertThat(started.getVirtualStart()).isEqualTo(21.25);
+		assertThat(started.getVirtualEnd()).isEqualTo(29.75);
+		assertThat(started.getDuration()).isEqualTo(8.5);
+		CablecarPassengerServiceEvent assigned = (CablecarPassengerServiceEvent) read.get(1);
+		assertThat(assigned.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.DURATION_ASSIGNED);
+		assertThat(assigned.getProcess()).isEqualTo(ServiceProcess.ALIGHTING);
+		assertThat(assigned.getVirtualStart()).isNaN();
+		assertThat(assigned.getVirtualEnd()).isNaN();
+		assertThat(assigned.getDuration()).isEqualTo(7.125);
+		CablecarStopVisitClosedEvent closed = (CablecarStopVisitClosedEvent) read.get(2);
+		assertThat(closed.getTime()).isEqualTo(52.0);
+		assertThat(closed.getVehicleId()).isEqualTo(vehicle);
+		assertThat(closed.getStopId()).isEqualTo(stop);
+		assertThat(closed.getBoarded()).isEqualTo(5);
+		assertThat(closed.getAlighted()).isEqualTo(2);
+		assertThat(closed.getOccupancy()).isEqualTo(6);
+		assertThat(closed.getStillWaiting()).isEqualTo(3);
+		assertThat(closed.getReason()).isEqualTo(CloseReason.HEAD_DID_NOT_FIT);
+	}
+}
