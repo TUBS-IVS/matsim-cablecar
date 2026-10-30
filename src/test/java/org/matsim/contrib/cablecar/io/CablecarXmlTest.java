@@ -28,6 +28,7 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -462,6 +463,49 @@ class CablecarXmlTest {
 				}
 			}
 		}
+	}
+
+	@Test
+	void autoUsesTheAreaOverZeroPointThree() throws IOException {
+		// the 6-seat Sioux Falls variant: 60 m² at every boarding stop give 200 persons
+		CablecarSpecification sixSeat = CablecarReader.read(fileUrl("scenarios/siouxfalls/cablecar-6seat.xml"));
+		List<CablecarSpecification.RouteStop> boarding = sixSeat.lines().stream().flatMap(l -> l.routes().stream())
+				.flatMap(r -> r.stops().stream()).filter(st -> st.boardingOpen().isPresent()).toList();
+		assertThat(boarding).hasSize(4).allSatisfy(st -> {
+			assertThat(st.waitingAreaSquareMeters()).hasValue(60.0);
+			assertThat(st.waitingAreaCapacity()).hasValue(200);
+		});
+
+		// 40 m² give 133; the expanded file holds the number, not auto, and keeps an explicit walk-in time
+		URL url = variant("auto.xml", "waitingAreaSquareMeters=\"40\"/>",
+				"waitingAreaSquareMeters=\"40\" waitingAreaCapacity=\"auto\" walkInSeconds=\"4\"/>",
+				"waitingAreaSquareMeters=\"60\"/>", "waitingAreaSquareMeters=\"60\" waitingAreaCapacity=\"25\"/>");
+		CablecarSpecification spec = CablecarReader.read(url);
+		CablecarSpecification.RouteStop a = spec.lines().get(0).routes().get(0).stops().get(0);
+		CablecarSpecification.RouteStop c = spec.lines().get(0).routes().get(1).stops().get(0);
+		assertThat(a.waitingAreaCapacity()).hasValue(25);
+		assertThat(a.walkInSeconds()).isEqualTo(10.0);
+		assertThat(c.waitingAreaCapacity()).hasValue(133);
+		assertThat(c.walkInSeconds()).isEqualTo(4.0);
+		RawCablecarFile.RawStop rawC = CablecarReader.readRaw(url).lines().get(0).routes().get(1).stops().get(0);
+		assertThat(rawC.autoWaitingAreaCapacity()).isTrue();
+		assertThat(rawC.waitingAreaCapacity()).isEmpty();
+		assertThat(rawC.walkInSeconds()).hasValue(4.0);
+
+		String out = utils.getOutputDirectory() + "auto-out.xml";
+		CablecarWriter.write(spec, out);
+		String written = Files.readString(Path.of(out), StandardCharsets.UTF_8);
+		assertThat(written).contains("waitingAreaCapacity=\"133\"", "waitingAreaCapacity=\"25\"", "walkInSeconds=\"4.0\"")
+				.doesNotContain("auto").containsOnlyOnce("walkInSeconds");
+		assertThat(CablecarReader.read(fileUrl(out))).isEqualTo(spec);
+	}
+
+	@Test
+	void aWaitingAreaCapacityMustBeANumberOrAuto() throws IOException {
+		URL url = variant("capacity-text.xml", "waitingAreaSquareMeters=\"40\"/>",
+				"waitingAreaSquareMeters=\"40\" waitingAreaCapacity=\"many\"/>");
+		assertThatThrownBy(() -> CablecarReader.readRaw(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("waitingAreaCapacity").hasMessageContaining("'many'");
 	}
 
 	@Test

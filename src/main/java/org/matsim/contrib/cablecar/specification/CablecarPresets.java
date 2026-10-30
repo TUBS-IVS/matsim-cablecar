@@ -37,6 +37,7 @@ import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService;
 import org.matsim.contrib.cablecar.io.CablecarFormatException;
 import org.matsim.contrib.cablecar.io.RawCablecarFile;
 import org.matsim.contrib.cablecar.io.RawCablecarFile.RawLine;
@@ -71,7 +72,9 @@ import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
  * The expanded specification keeps {@link Line#technology()}, lists the technologies that were resolved (the file's and
  * the built-ins in use), gives every technology line a cabin type (its own, else one named like the technology) and
  * adds the built-in profiles {@value #BOARD_PROFILE} and {@value #ALIGHT_PROFILE} if a listed technology uses them and
- * the file does not define them. {@code cabins} is resolved into the headway and is not kept.
+ * the file does not define them. {@code cabins} is resolved into the headway and is not kept. On every line, a
+ * {@code waitingAreaCapacity} of {@code auto} is resolved into a number, and a stop without {@code walkInSeconds} gets
+ * {@value RouteStop#DEFAULT_WALK_IN_SECONDS} s; {@code auto} without an area is a {@link Code#WAITING_AREA} problem.
  * <p>
  * Windows of a technology line follow the effective cabin capacity <i>C</i>, <i>B</i> = ceil(<i>C</i> x boarding
  * profile max) and <i>A</i> = ceil(<i>C</i> x alighting profile max): the first stop boards 0 to <i>B</i>, a middle
@@ -124,7 +127,7 @@ public final class CablecarPresets {
 	/**
 	 * Expands the file.
 	 *
-	 * @throws CablecarValidationException with {@link Code#TECHNOLOGY} problems
+	 * @throws CablecarValidationException with {@link Code#TECHNOLOGY} and {@link Code#WAITING_AREA} problems
 	 * @throws CablecarFormatException for a missing operation value on a line without technology
 	 */
 	public static CablecarSpecification expand(RawCablecarFile raw) {
@@ -426,7 +429,8 @@ public final class CablecarPresets {
 					OptionalDouble rope = s.ropeCoupling().isPresent() ? s.ropeCoupling() : s.boardingClose();
 					out.add(new RouteStop(s.stationId(), s.alightingClose().orElse(0.0), s.boardingOpen(),
 							s.boardingClose(), rope, s.alightingProfile(), s.boardingProfile(), s.sharingRule(),
-							s.waitingAreaSquareMeters()));
+							s.waitingAreaSquareMeters(), waitingAreaCapacity(l, r, s),
+							s.walkInSeconds().orElse(RouteStop.DEFAULT_WALK_IN_SECONDS)));
 				} else {
 					out.add(technologyStop(l, r, s, i == 0, i == n - 1 && n > 1, tech, capacity));
 				}
@@ -468,7 +472,26 @@ public final class CablecarPresets {
 				}
 			}
 			return new RouteStop(s.stationId(), alightingClose, boardingOpen, boardingClose, rope, alightingProfile,
-					boardingProfile, s.sharingRule(), s.waitingAreaSquareMeters());
+					boardingProfile, s.sharingRule(), s.waitingAreaSquareMeters(), waitingAreaCapacity(l, r, s),
+					s.walkInSeconds().orElse(RouteStop.DEFAULT_WALK_IN_SECONDS));
+		}
+
+		/**
+		 * The waiting area capacity of the stop (design section 10.1): {@code auto} is the number of persons at the LOS D
+		 * bound of the area, as the analysis counts it. {@code auto} without an area is a {@link Code#WAITING_AREA}
+		 * problem.
+		 */
+		private OptionalInt waitingAreaCapacity(RawLine l, RawRoute r, RawStop s) {
+			if (!s.autoWaitingAreaCapacity()) {
+				return s.waitingAreaCapacity();
+			}
+			if (s.waitingAreaSquareMeters().isEmpty()) {
+				problems.add(new ValidationProblem(Code.WAITING_AREA,
+						"line " + l.id() + ", route " + r.id() + ", stop " + s.stationId(),
+						"waitingAreaCapacity is auto, but the stop gives no waitingAreaSquareMeters"));
+				return OptionalInt.empty();
+			}
+			return OptionalInt.of(FlesserLevelOfService.personsAtAreaLimit(s.waitingAreaSquareMeters().getAsDouble()));
 		}
 
 		/** ceil(capacity x the largest duration of the profile). */

@@ -226,6 +226,10 @@ public final class CablecarWriter extends MatsimXmlWriter {
 			s.boardingProfile().ifPresent(p -> a.add(createTuple("boardingProfile", p)));
 			s.sharingRule().ifPresent(p -> a.add(createTuple("sharingRule", p)));
 			optional(a, "waitingAreaSquareMeters", s.waitingAreaSquareMeters());
+			s.waitingAreaCapacity().ifPresent(c -> a.add(createTuple("waitingAreaCapacity", c)));
+			if (Double.compare(s.walkInSeconds(), RouteStop.DEFAULT_WALK_IN_SECONDS) != 0) {
+				a.add(num("walkInSeconds", s.walkInSeconds()));
+			}
 			writeStartTag(CablecarReader.STOP, a, true);
 		}
 		writeEndTag(CablecarReader.ROUTE);

@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.SplittableRandom;
 
 import org.matsim.api.core.v01.Id;
@@ -117,6 +118,15 @@ final class FakeStopEngine {
 		@Override
 		public void serviceStarted(ServiceRecord record) {
 			records.add(record);
+			if (record.process() == ServiceProcess.BOARDING) {
+				Id<Person> person = record.passenger().personId();
+				firstSeenAtBoardingStart.put(person.toString(), station.firstSeen(person));
+			}
+		}
+
+		@Override
+		public void walkedIn(PassengerRef p, double outsideSince, double virtualTime) {
+			walkIns.add(p.personId() + "@" + cabin.id + ": outside " + outsideSince + " to " + virtualTime);
 		}
 
 		@Override
@@ -143,6 +153,8 @@ final class FakeStopEngine {
 	private final Map<String, VisitSummary> summaries = new HashMap<>();
 	private final Map<String, Integer> closeSeconds = new HashMap<>();
 	private final List<Integer> occupanciesAfterCompletions = new ArrayList<>();
+	private final List<String> walkIns = new ArrayList<>();
+	private final Map<String, Double> firstSeenAtBoardingStart = new HashMap<>();
 	private SharingRule rule;
 	private int nextWaiting = 1;
 	private int alighted;
@@ -163,6 +175,12 @@ final class FakeStopEngine {
 			throw new IllegalStateException("set the sharing rule before adding cabins");
 		}
 		this.rule = rule;
+		return this;
+	}
+
+	/** Limits the waiting area of the station (§10.1). Without this call the area is unlimited, as in v1. */
+	FakeStopEngine withWaitingArea(OptionalInt capacity, double walkInSeconds) {
+		station.configureWaitingArea(capacity, walkInSeconds);
 		return this;
 	}
 
@@ -282,6 +300,16 @@ final class FakeStopEngine {
 
 	Map<String, Double> boardingCallbackTimes() {
 		return Map.copyOf(boardingCallbackTimes);
+	}
+
+	/** Every walk-in reported through a port: {@code <person>@<cabin>: outside <since> to <virtual walk-in>}. */
+	List<String> walkIns() {
+		return List.copyOf(walkIns);
+	}
+
+	/** The first-seen time the station held for each person when the person's boarding started. */
+	Map<String, Double> firstSeenAtBoardingStart() {
+		return Map.copyOf(firstSeenAtBoardingStart);
 	}
 
 	List<String> durationAssigned() {

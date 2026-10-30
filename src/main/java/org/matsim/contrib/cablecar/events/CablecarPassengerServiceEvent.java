@@ -34,6 +34,9 @@ import org.matsim.vehicles.Vehicle;
  * A passenger service at a cable car stop (§7.4). {@link Kind#SERVICE_STARTED}: boarding or alighting started, with
  * its exact virtual start and end (§5.4). {@link Kind#DURATION_ASSIGNED}: a queue head did not board the cabin and
  * keeps the drawn duration for a later cabin; the virtual times are then undefined (NaN) and not written.
+ * {@link Kind#WALKED_IN}: a person who waited outside a full waiting area took a free place (§10.1), with the time the
+ * person joined the outside queue and the virtual walk-in time; the service times and the duration are then undefined
+ * (NaN) and not written. The vehicle is the cabin that boards the person.
  */
 public final class CablecarPassengerServiceEvent extends Event implements HasPersonId, HasVehicleId {
 
@@ -45,9 +48,11 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 	public static final String ATTRIBUTE_VIRTUAL_START = "virtualStart";
 	public static final String ATTRIBUTE_VIRTUAL_END = "virtualEnd";
 	public static final String ATTRIBUTE_DURATION = "duration";
+	public static final String ATTRIBUTE_OUTSIDE_SINCE = "outsideSince";
+	public static final String ATTRIBUTE_VIRTUAL_TIME = "virtualTime";
 
 	public enum Kind {
-		SERVICE_STARTED, DURATION_ASSIGNED
+		SERVICE_STARTED, DURATION_ASSIGNED, WALKED_IN
 	}
 
 	private final Kind kind;
@@ -58,10 +63,19 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 	private final double virtualStart;
 	private final double virtualEnd;
 	private final double duration;
+	private final double outsideSince;
+	private final double virtualTime;
 
 	public CablecarPassengerServiceEvent(double time, Kind kind, Id<Person> personId, Id<Vehicle> vehicleId,
 			Id<TransitStopFacility> stopId, ServiceProcess process, double virtualStart, double virtualEnd,
 			double duration) {
+		this(time, kind, personId, vehicleId, stopId, process, virtualStart, virtualEnd, duration, Double.NaN,
+				Double.NaN);
+	}
+
+	private CablecarPassengerServiceEvent(double time, Kind kind, Id<Person> personId, Id<Vehicle> vehicleId,
+			Id<TransitStopFacility> stopId, ServiceProcess process, double virtualStart, double virtualEnd,
+			double duration, double outsideSince, double virtualTime) {
 		super(time);
 		this.kind = kind;
 		this.personId = personId;
@@ -71,6 +85,15 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 		this.virtualStart = virtualStart;
 		this.virtualEnd = virtualEnd;
 		this.duration = duration;
+		this.outsideSince = outsideSince;
+		this.virtualTime = virtualTime;
+	}
+
+	/** A {@link Kind#WALKED_IN} event: the person waited outside from {@code outsideSince} to {@code virtualTime}. */
+	public static CablecarPassengerServiceEvent walkedIn(double time, Id<Person> personId, Id<Vehicle> vehicleId,
+			Id<TransitStopFacility> stopId, double outsideSince, double virtualTime) {
+		return new CablecarPassengerServiceEvent(time, Kind.WALKED_IN, personId, vehicleId, stopId,
+				ServiceProcess.BOARDING, Double.NaN, Double.NaN, Double.NaN, outsideSince, virtualTime);
 	}
 
 	@Override
@@ -110,8 +133,19 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 		return virtualEnd;
 	}
 
+	/** NaN for {@link Kind#WALKED_IN}. */
 	public double getDuration() {
 		return duration;
+	}
+
+	/** When the person joined the outside queue; NaN unless {@link Kind#WALKED_IN}. */
+	public double getOutsideSince() {
+		return outsideSince;
+	}
+
+	/** The virtual time at which the person took a free place in the waiting area; NaN unless {@link Kind#WALKED_IN}. */
+	public double getVirtualTime() {
+		return virtualTime;
 	}
 
 	@Override
@@ -124,7 +158,12 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 			attr.put(ATTRIBUTE_VIRTUAL_START, Double.toString(virtualStart));
 			attr.put(ATTRIBUTE_VIRTUAL_END, Double.toString(virtualEnd));
 		}
-		attr.put(ATTRIBUTE_DURATION, Double.toString(duration));
+		if (kind == Kind.WALKED_IN) {
+			attr.put(ATTRIBUTE_OUTSIDE_SINCE, Double.toString(outsideSince));
+			attr.put(ATTRIBUTE_VIRTUAL_TIME, Double.toString(virtualTime));
+		} else {
+			attr.put(ATTRIBUTE_DURATION, Double.toString(duration));
+		}
 		return attr;
 	}
 }

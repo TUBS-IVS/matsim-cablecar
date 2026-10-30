@@ -262,6 +262,7 @@ One row per facility. It has no chart.
 | `full`, `headDidNotFit`, `sharingLimit`, `queueEmpty`, `terminus` | Visits per close reason. |
 | `leftWithFreeSeatsWhileWaiting` | Visits that closed with people waiting and free seats. |
 | `meanOccupancyAtDeparture` | Mean occupancy of the visit-closed events. |
+| `walkIn` | Visits closed with the close reason `WALK_IN`: the queue head was still walking in from the outside queue of a full waiting area, see [Model](model.md#waiting-area-limit). Always 0 without a `waitingAreaCapacity`. |
 
 ### The `unknown` categories
 

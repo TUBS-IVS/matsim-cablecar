@@ -133,10 +133,25 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 	 * A stop of a route. All offsets are seconds relative to the cabin's arrival at the station.
 	 *
 	 * @param waitingAreaSquareMeters area of this station and direction (design section 7.3)
+	 * @param waitingAreaCapacity persons the waiting area holds; empty for no limit (design section 10.1). The
+	 *        expansion has resolved {@code auto} into a number.
+	 * @param walkInSeconds time from taking a free place in the waiting area to the earliest boarding start
 	 */
 	public record RouteStop(String stationId, double alightingClose, OptionalDouble boardingOpen,
 			OptionalDouble boardingClose, OptionalDouble ropeCoupling, Optional<String> alightingProfile,
-			Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters) {
+			Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters,
+			OptionalInt waitingAreaCapacity, double walkInSeconds) {
+
+		/** The walk-in time of a stop that does not give one. */
+		public static final double DEFAULT_WALK_IN_SECONDS = 10.0;
+
+		/** A stop without a waiting area limit, as in v1. */
+		public RouteStop(String stationId, double alightingClose, OptionalDouble boardingOpen,
+				OptionalDouble boardingClose, OptionalDouble ropeCoupling, Optional<String> alightingProfile,
+				Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters) {
+			this(stationId, alightingClose, boardingOpen, boardingClose, ropeCoupling, alightingProfile,
+					boardingProfile, sharingRule, waitingAreaSquareMeters, OptionalInt.empty(), DEFAULT_WALK_IN_SECONDS);
+		}
 	}
 
 	public sealed interface ProfileSpec permits Constant, Triangular, Gamma, LogNormal, Empirical {

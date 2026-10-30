@@ -37,7 +37,7 @@ import org.matsim.core.events.algorithms.EventWriterXML;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
 
-/** The two custom event types survive a write and read cycle (K2). */
+/** The two custom event types survive a write and read cycle (K2), the walk-in of §10 included. */
 class CablecarEventsTest {
 
 	@TempDir
@@ -94,5 +94,48 @@ class CablecarEventsTest {
 		assertThat(closed.getOccupancy()).isEqualTo(6);
 		assertThat(closed.getStillWaiting()).isEqualTo(3);
 		assertThat(closed.getReason()).isEqualTo(CloseReason.HEAD_DID_NOT_FIT);
+	}
+
+	@Test
+	void aWalkInAndTheWalkInCloseReasonSurviveAWriteAndReadCycle() {
+		Id<Person> person = Id.createPersonId("p3");
+		Id<Vehicle> vehicle = Id.createVehicleId("cc_2");
+		Id<TransitStopFacility> stop = Id.create("cc_AB_A", TransitStopFacility.class);
+		List<Event> read = writeAndRead(List.of(
+				CablecarPassengerServiceEvent.walkedIn(40.0, person, vehicle, stop, 12.5, 33.25),
+				new CablecarStopVisitClosedEvent(52.0, vehicle, stop, 1, 0, 1, 2, CloseReason.WALK_IN)), "walk-in.xml");
+
+		assertThat(read).hasSize(2);
+		CablecarPassengerServiceEvent walkedIn = (CablecarPassengerServiceEvent) read.get(0);
+		assertThat(walkedIn.getTime()).isEqualTo(40.0);
+		assertThat(walkedIn.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.WALKED_IN);
+		assertThat(walkedIn.getPersonId()).isEqualTo(person);
+		assertThat(walkedIn.getVehicleId()).isEqualTo(vehicle);
+		assertThat(walkedIn.getStopId()).isEqualTo(stop);
+		assertThat(walkedIn.getProcess()).isEqualTo(ServiceProcess.BOARDING);
+		assertThat(walkedIn.getOutsideSince()).isEqualTo(12.5);
+		assertThat(walkedIn.getVirtualTime()).isEqualTo(33.25);
+		assertThat(walkedIn.getVirtualStart()).isNaN();
+		assertThat(walkedIn.getDuration()).isNaN();
+		assertThat(walkedIn.getAttributes()).doesNotContainKeys(CablecarPassengerServiceEvent.ATTRIBUTE_DURATION,
+				CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_START);
+		assertThat(((CablecarStopVisitClosedEvent) read.get(1)).getReason()).isEqualTo(CloseReason.WALK_IN);
+	}
+
+	private List<Event> writeAndRead(List<Event> written, String name) {
+		String file = directory.resolve(name).toString();
+		EventWriterXML writer = new EventWriterXML(file);
+		written.forEach(writer::handleEvent);
+		writer.closeFile();
+
+		List<Event> read = new ArrayList<>();
+		EventsManager manager = EventsUtils.createEventsManager();
+		manager.addHandler((org.matsim.core.events.handler.BasicEventHandler) read::add);
+		manager.initProcessing();
+		MatsimEventsReader reader = new MatsimEventsReader(manager);
+		CablecarEvents.registerMappers(reader);
+		reader.readFile(file);
+		manager.finishProcessing();
+		return read;
 	}
 }

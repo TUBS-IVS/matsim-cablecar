@@ -33,7 +33,7 @@ interface BoardingCabin {
 
 	/**
 	 * The earliest virtual time at which this cabin could start boarding the head:
-	 * {@code max(channelFreeAt, boardingOpen, station.firstSeen(head), station.lastBoardingStart())}. The station gives
+	 * {@code max(channelFreeAt, boardingOpen, station.eligibleFrom(head), station.lastBoardingStart())}. The station gives
 	 * the head to the boarding cabin with the smallest value, ties to the cabin that closes first (§5.5).
 	 */
 	double earliestStart(PassengerRef head);

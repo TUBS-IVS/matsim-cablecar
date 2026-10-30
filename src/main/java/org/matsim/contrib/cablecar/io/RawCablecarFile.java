@@ -78,9 +78,15 @@ public record RawCablecarFile(GeoAnchor geoAnchor, List<CabinType> cabinTypes, L
 		}
 	}
 
-	/** A stop as written; every window is absent unless the file gives it. */
+	/**
+	 * A stop as written; every window is absent unless the file gives it.
+	 *
+	 * @param waitingAreaCapacity the number of {@code waitingAreaCapacity}; empty if absent or {@code auto}
+	 * @param autoWaitingAreaCapacity whether {@code waitingAreaCapacity} is {@code auto}
+	 */
 	public record RawStop(String stationId, OptionalDouble alightingClose, OptionalDouble boardingOpen,
 			OptionalDouble boardingClose, OptionalDouble ropeCoupling, Optional<String> alightingProfile,
-			Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters) {
+			Optional<String> boardingProfile, Optional<String> sharingRule, OptionalDouble waitingAreaSquareMeters,
+			OptionalInt waitingAreaCapacity, boolean autoWaitingAreaCapacity, OptionalDouble walkInSeconds) {
 	}
 }

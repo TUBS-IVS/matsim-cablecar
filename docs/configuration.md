@@ -12,6 +12,7 @@ The `cablecar` config group has four parameters and the parameter set `fare`. Th
 | `writeAnalysisInterval` | int >= 0, 1 | Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (`cablecar_stats.csv` and others) are written in every iteration. Operation and events are not affected. |
 | `writeGeometry` | boolean, true | Write the geometry once at startup. A section with one point after removing repeated points is left out, with a warning, because a LineString needs two. |
 | `analysis` | boolean, true | Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off. |
+| `outsideWaitingUtilsPerHour` | double, 0 | Utility per hour of waiting outside a full waiting area. A disutility is negative, for example -1. Each walk-in throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` with this rate times the hours outside. One value for all stations; 0 switches it off. See [Model](model.md#waiting-area-limit). |
 
 In a config file the group looks like this:
 
@@ -252,7 +253,9 @@ The ids of cabin types, profiles, sharing rules, stations and lines are unique i
 | `alightingProfile` | at every stop after the first | The service time profile of alighting. |
 | `boardingProfile` | at a stop that boards | The service time profile of boarding. |
 | `sharingRule` | no | A sharing rule. Only at a stop that boards. |
-| `waitingAreaSquareMeters` | no | The waiting area of this station and direction in m². Only at a stop that boards, and greater than 0. |
+| `waitingAreaSquareMeters` | no | The waiting area of this station and direction in m². Only at a stop that boards, and greater than 0. Without `waitingAreaCapacity` the area is used by the analysis only. |
+| `waitingAreaCapacity` | no, default no limit | The persons the waiting area holds; the others wait outside. A whole number of at least 1, or `auto`, which means ⌊`waitingAreaSquareMeters` / 0.30⌋, the LOS D bound (60 m² give 200 persons). `auto` needs `waitingAreaSquareMeters`. Only at a stop that boards. The expanded file (`output_cablecar.xml`) holds the number. See [Model](model.md#waiting-area-limit). |
+| `walkInSeconds` | no, default 10 | The time from taking a free place in the waiting area to the earliest boarding start. Not negative. Used only with `waitingAreaCapacity`. |
 
 A stop boards if it gives a boarding attribute (`boardingOpen`, `boardingClose`, `ropeCoupling` or `boardingProfile`) and is not the last stop of its route. The last stop only alights. At a stop that boards, the offsets must obey `0 <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling`. [Model](model.md#timeline-of-a-cabin-visit) explains what the windows do.
 
@@ -380,7 +383,7 @@ The validator reports every problem with a code and a location, for example `rou
 | `UNBOUNDED_PROFILE` | A gamma or lognormal profile has no truncation. |
 | `NON_POSITIVE_DURATION` | The smallest possible duration of a profile is <= 0. |
 | `SHARING_RULE` | `partySize < 1`, `aloneUpToQueue < 0` or `fullFromQueue <= aloneUpToQueue`; a stop references a rule with a `partySize` above the line's capacity; or a stop that does not board references a rule. |
-| `WAITING_AREA` | `waitingAreaSquareMeters <= 0`, or a stop that does not board gives an area. |
+| `WAITING_AREA` | `waitingAreaSquareMeters <= 0`; a stop that does not board gives an area or a `waitingAreaCapacity`; `waitingAreaCapacity` is below 1; `walkInSeconds` is negative; or `waitingAreaCapacity="auto"` comes without `waitingAreaSquareMeters`, which the expansion reports before the validator runs. Warning only, the run goes on: `waitingAreaCapacity` is below the cabin capacity, so a cabin can never fill; `CablecarScenarioValidator.warnings` reports it, and `CablecarSupplyBuilder.addCablecars` logs it. |
 | `START_TIME` | A defined `qsim.startTime` is after the earliest cabin arrival at the first stop of a route. The arrival is the first departure minus the boarding close (or alighting close) of that stop, as the cabins are scheduled. An undefined start time is accepted. |
 | `TRUNCATION` | The truncation leaves no probability: `F(truncMax) - F(truncMin) <= 0` for a triangular, gamma, lognormal or empirical profile. A constant profile has no truncation. |
 | `TECHNOLOGY` | The expansion of a technology fails: a technology or `basedOn` is unknown, `basedOn` forms a cycle, a value that is needed is missing (capacity, headway, rope speed, rope coupling, or a profile for a window), a profile has no finite maximum, `cabins` is below 1, or `cabins` comes with a `headwaySeconds` on a route of the line. All problems are reported together, and the same message only once (a missing profile is not repeated for every stop); the expansion runs before the validator. |

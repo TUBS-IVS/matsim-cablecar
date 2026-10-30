@@ -52,6 +52,14 @@ public final class CablecarEvents {
 		Map<String, String> a = event.getAttributes();
 		CablecarPassengerServiceEvent.Kind kind = parse(a,
 				CablecarPassengerServiceEvent.ATTRIBUTE_KIND, event, CablecarPassengerServiceEvent.Kind::valueOf);
+		if (kind == CablecarPassengerServiceEvent.Kind.WALKED_IN) {
+			return CablecarPassengerServiceEvent.walkedIn(event.getTime(),
+					Id.create(required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),
+					Id.create(required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
+					Id.create(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
+					parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_OUTSIDE_SINCE, event, Double::parseDouble),
+					parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_TIME, event, Double::parseDouble));
+		}
 		boolean started = kind == CablecarPassengerServiceEvent.Kind.SERVICE_STARTED;
 		return new CablecarPassengerServiceEvent(event.getTime(), kind,
 				Id.create(required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),

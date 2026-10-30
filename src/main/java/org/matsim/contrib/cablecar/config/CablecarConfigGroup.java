@@ -38,12 +38,14 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private static final String WRITE_GEOMETRY = "writeGeometry";
 	private static final String ANALYSIS = "analysis";
 	private static final String RAPTOR_OCCUPANCY_FIX = "raptorOccupancyFix";
+	private static final String OUTSIDE_WAITING_UTILS_PER_HOUR = "outsideWaitingUtilsPerHour";
 
 	private String cablecarFile;
 	private int writeAnalysisInterval = 1;
 	private boolean writeGeometry = true;
 	private boolean analysis = true;
 	private boolean raptorOccupancyFix = true;
+	private double outsideWaitingUtilsPerHour = 0;
 
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
@@ -63,6 +65,9 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		comments.put(RAPTOR_OCCUPANCY_FIX, "Normalize SwissRailRaptor's occupancy data at the end of each iteration, the local "
 				+ "workaround for matsim-org/matsim-libs#5236 on MATSim 2026.0. Only acts with swissRailRaptor.useCapacityConstraints. "
 				+ "Default: true.");
+		comments.put(OUTSIDE_WAITING_UTILS_PER_HOUR, "Utility per hour of waiting outside a full waiting area (design "
+				+ "section 10.2), thrown as a PersonScoreEvent of kind cablecarOutsideWaiting; a disutility is negative. "
+				+ "One value for all stations. 0 switches it off. Default: 0.");
 		return comments;
 	}
 
@@ -114,6 +119,16 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	@StringSetter(RAPTOR_OCCUPANCY_FIX)
 	public void setRaptorOccupancyFix(boolean raptorOccupancyFix) {
 		this.raptorOccupancyFix = raptorOccupancyFix;
+	}
+
+	@StringGetter(OUTSIDE_WAITING_UTILS_PER_HOUR)
+	public double getOutsideWaitingUtilsPerHour() {
+		return outsideWaitingUtilsPerHour;
+	}
+
+	@StringSetter(OUTSIDE_WAITING_UTILS_PER_HOUR)
+	public void setOutsideWaitingUtilsPerHour(double outsideWaitingUtilsPerHour) {
+		this.outsideWaitingUtilsPerHour = outsideWaitingUtilsPerHour;
 	}
 
 	@Override

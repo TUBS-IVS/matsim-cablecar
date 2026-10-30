@@ -270,8 +270,9 @@ public final class CablecarScenarioValidator {
 	/**
 	 * Advice that never stops a run: a station is normally built so that a full cabin can board, so the boarding
 	 * window of a stop should last at least the capacity times the longest boarding duration. Reports
-	 * {@link Code#BOARDING_BUDGET} for every stop that boards (not the last stop of a route) and has a shorter window.
-	 * {@link #validate} does not count these as problems.
+	 * {@link Code#BOARDING_BUDGET} for every stop that boards (not the last stop of a route) and has a shorter window,
+	 * and {@link Code#WAITING_AREA} for every such stop whose waiting area holds fewer persons than a cabin, because a
+	 * cabin could then never fill (§10.3). {@link #validate} does not count these as problems.
 	 */
 	public static List<ValidationProblem> warnings(CablecarSpecification spec) {
 		List<ValidationProblem> warnings = new ArrayList<>();
@@ -283,8 +284,15 @@ public final class CablecarScenarioValidator {
 			for (Route route : line.routes()) {
 				List<RouteStop> stops = route.stops();
 				for (RouteStop stop : stops.subList(0, Math.max(0, stops.size() - 1))) {
-					checkBoardingBudget(spec, cabin.get().capacity(), stop, "route " + route.id() + ", stop " + stop.stationId(),
-							warnings);
+					String where = "route " + route.id() + ", stop " + stop.stationId();
+					checkBoardingBudget(spec, cabin.get().capacity(), stop, where, warnings);
+					int capacity = cabin.get().capacity();
+					stop.waitingAreaCapacity().ifPresent(persons -> {
+						if (persons >= 1 && persons < capacity) {
+							warnings.add(new ValidationProblem(Code.WAITING_AREA, where, "waitingAreaCapacity " + persons
+									+ " is below the cabin capacity " + capacity + ", so a cabin can never fill"));
+						}
+					});
 				}
 			}
 		}
@@ -533,6 +541,17 @@ public final class CablecarScenarioValidator {
 			} else if (!(area > 0)) {
 				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "waitingAreaSquareMeters must be positive, but is " + area));
 			}
+		}
+		if (stop.waitingAreaCapacity().isPresent()) {
+			int persons = stop.waitingAreaCapacity().getAsInt();
+			if (!boards) {
+				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "a waiting area capacity is given, but the stop does not board"));
+			} else if (persons < 1) {
+				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "waitingAreaCapacity must be at least 1, but is " + persons));
+			}
+		}
+		if (stop.walkInSeconds() < 0) {
+			problems.add(new ValidationProblem(Code.WAITING_AREA, where, "walkInSeconds must not be negative, but is " + stop.walkInSeconds()));
 		}
 	}
 

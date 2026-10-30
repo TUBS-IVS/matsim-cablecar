@@ -64,7 +64,10 @@ public final class CablecarDayWriter {
 	static final String[] OD_COLUMNS = { "line", "route", "fromStation", "toStation", "rides", "passengerKm" };
 	static final String[] OPERATION_COLUMNS = { "line", "route", "station", "stopFacility", "visits", "full",
 			"headDidNotFit", "sharingLimit", "queueEmpty", "terminus", "leftWithFreeSeatsWhileWaiting",
-			"meanOccupancyAtDeparture" };
+			"meanOccupancyAtDeparture", "walkIn" };
+	/** The close reasons of v1, in the column order of {@link #OPERATION_COLUMNS}; later reasons come at the end. */
+	private static final List<CloseReason> V1_REASONS = List.of(CloseReason.FULL, CloseReason.HEAD_DID_NOT_FIT,
+			CloseReason.SHARING_LIMIT, CloseReason.QUEUE_EMPTY, CloseReason.TERMINUS);
 
 	private static final String ACCESS = "access";
 	private static final String EGRESS = "egress";
@@ -196,17 +199,21 @@ public final class CablecarDayWriter {
 		}
 	}
 
-	/** Writes one row per facility: its visits, the visits per close reason in {@link CloseReason} order, and the rest. */
+	/**
+	 * Writes one row per facility: its visits, the visits per close reason of v1, the rest, and at the end the visits
+	 * closed by a head walking in ({@link CloseReason#WALK_IN}, §10.1).
+	 */
 	public static void writeOperation(CablecarOperationAnalysis.Result operation, String file, String delimiter) {
 		try (CSVPrinter out = Csv.printer(file, delimiter, OPERATION_COLUMNS)) {
 			for (FacilityOperation f : operation.facilities()) {
 				List<Object> row = new ArrayList<>(List.of(f.lineId(), f.routeId(), f.stationId(),
 						f.facilityId().toString(), f.visits()));
-				for (CloseReason reason : CloseReason.values()) {
+				for (CloseReason reason : V1_REASONS) {
 					row.add(f.visitsByReason().getOrDefault(reason, 0));
 				}
 				row.add(f.leftWithFreeSeatsWhileWaiting());
 				row.add(Csv.number(f.meanOccupancyAtDeparture()));
+				row.add(f.visitsByReason().getOrDefault(CloseReason.WALK_IN, 0));
 				out.printRecord(row);
 			}
 		} catch (IOException ex) {

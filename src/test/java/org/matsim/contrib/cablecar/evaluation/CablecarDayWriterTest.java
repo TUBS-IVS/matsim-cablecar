@@ -108,8 +108,9 @@ class CablecarDayWriterTest {
 		String ops = utils.getOutputDirectory() + CablecarDayWriter.OPERATION_FILE;
 		CablecarDayWriter.writeOperation(operation, ops, ";");
 		assertThat(firstLine(ops)).isEqualTo("line;route;station;stopFacility;visits;full;headDidNotFit;sharingLimit;"
-				+ "queueEmpty;terminus;leftWithFreeSeatsWhileWaiting;meanOccupancyAtDeparture");
+				+ "queueEmpty;terminus;leftWithFreeSeatsWhileWaiting;meanOccupancyAtDeparture;walkIn");
 		assertThat(parse(ops, ";").getFirst().get("queueEmpty")).isEqualTo("3");
+		assertThat(parse(ops, ";").getFirst().get("walkIn")).isEqualTo("0");
 	}
 
 	private static FacilityRides facilityRides(String facility, String station, SortedMap<Integer, Integer> boardingsPerBin,

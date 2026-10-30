@@ -25,12 +25,15 @@ import java.util.Map;
 import com.google.inject.Inject;
 import com.google.inject.name.Named;
 import org.matsim.api.core.v01.Message;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.service.PassengerServiceTimeModel;
 import org.matsim.contrib.cablecar.service.ServiceTimeRegistry;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
 import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.mobsim.qsim.pt.TransitStopAgentTracker;
 import org.matsim.core.mobsim.qsim.pt.TransitStopHandler;
 import org.matsim.core.mobsim.qsim.pt.TransitStopHandlerFactory;
@@ -51,6 +54,7 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 	private final ServiceTimeRegistry registry;
 	private final EventsManager events;
 	private final TransitStopAgentTracker tracker;
+	private final double outsideWaitingUtilsPerHour;
 	/** One model per profile, shared by all handlers of the QSim. */
 	private final Map<ProfileSpec, PassengerServiceTimeModel> models = new HashMap<>();
 	/** Handlers created for cabins and handlers delegated to the default factory; the QSim has one thread. */
@@ -60,13 +64,15 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 	@Inject
 	CablecarTransitStopHandlerFactory(@Named(DELEGATE) TransitStopHandlerFactory delegate, CablecarServiceIndex index,
 			CablecarStationStates stations, ServiceTimeRegistry registry, EventsManager events,
-			TransitStopAgentTracker tracker) {
+			TransitStopAgentTracker tracker, Config config) {
 		this.delegate = delegate;
 		this.index = index;
 		this.stations = stations;
 		this.registry = registry;
 		this.events = events;
 		this.tracker = tracker;
+		this.outsideWaitingUtilsPerHour = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
+				.getOutsideWaitingUtilsPerHour();
 	}
 
 	@Override
@@ -74,7 +80,8 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 		return index.forVehicle(vehicle.getId())
 				.<TransitStopHandler> map(service -> {
 					cabinHandlers++;
-					return new CablecarTransitStopHandler(service, stations, registry, events, tracker, this::model);
+					return new CablecarTransitStopHandler(service, stations, registry, events, tracker, this::model,
+							outsideWaitingUtilsPerHour);
 				})
 				.orElseGet(() -> {
 					delegatedHandlers++;

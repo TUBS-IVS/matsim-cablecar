@@ -23,10 +23,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Message;
+import org.matsim.api.core.v01.events.PersonScoreEvent;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
@@ -51,9 +53,14 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 /**
  * Adapter between the SBB driver of one cabin run and the {@link CablecarStopService} of each of its stop visits
  * (§10). It moves passengers only through the engine's {@link PassengerAccessEgress} callbacks, with the real agent
- * objects, and turns the observations of the stop service into the custom events of §7.4.
+ * objects, and turns the observations of the stop service into the custom events of §7.4. A walk-in from the outside
+ * queue (§10.1) becomes a {@code WALKED_IN} event and, with a non-zero {@code cablecar.outsideWaitingUtilsPerHour}, a
+ * {@link PersonScoreEvent} of kind {@value #OUTSIDE_WAITING_SCORE_KIND} (§10.2).
  */
 final class CablecarTransitStopHandler implements TransitStopHandler {
+
+	/** The kind of the score event for the time spent outside the waiting area (§10.2). */
+	static final String OUTSIDE_WAITING_SCORE_KIND = "cablecarOutsideWaiting";
 
 	private final CablecarService service;
 	private final CablecarStationStates stations;
@@ -61,19 +68,34 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 	private final EventsManager events;
 	private final TransitStopAgentTracker tracker;
 	private final Function<ProfileSpec, PassengerServiceTimeModel> models;
+	private final double outsideWaitingUtilsPerHour;
 
 	private int nextStop;
 	private Visit visit;
 
 	CablecarTransitStopHandler(CablecarService service, CablecarStationStates stations, ServiceTimeRegistry registry,
 			EventsManager events, TransitStopAgentTracker tracker,
-			Function<ProfileSpec, PassengerServiceTimeModel> models) {
+			Function<ProfileSpec, PassengerServiceTimeModel> models, double outsideWaitingUtilsPerHour) {
 		this.service = service;
 		this.stations = stations;
 		this.registry = registry;
 		this.events = events;
 		this.tracker = tracker;
 		this.models = models;
+		this.outsideWaitingUtilsPerHour = outsideWaitingUtilsPerHour;
+	}
+
+	/**
+	 * The score for waiting outside from {@code outsideSince} to {@code virtualTime} (§10.2): {@code utilsPerHour} times
+	 * the hours outside, or nothing if the rate is 0.
+	 */
+	static Optional<PersonScoreEvent> outsideWaitingScore(double time, Id<Person> person, double utilsPerHour,
+			double outsideSince, double virtualTime) {
+		if (utilsPerHour == 0) {
+			return Optional.empty();
+		}
+		return Optional.of(new PersonScoreEvent(time, person, utilsPerHour * (virtualTime - outsideSince) / 3600,
+				OUTSIDE_WAITING_SCORE_KIND));
 	}
 
 	@Override
@@ -130,6 +152,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 			this.linkId = linkId;
 			this.facilityId = template.facilityId();
 			this.station = stations.of(facilityId);
+			station.configureWaitingArea(template.waitingAreaCapacity(), template.walkInSeconds());
 			double t0 = service.departureTime();
 			double alightingClose = t0 + template.alightingCloseOffset();
 			boolean boards = template.boardingOpenOffset().isPresent();
@@ -206,6 +229,15 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		public void serviceStarted(ServiceRecord r) {
 			events.processEvent(new CablecarPassengerServiceEvent(now, Kind.SERVICE_STARTED, r.passenger().personId(),
 					r.vehicleId(), facilityId, r.process(), r.virtualStart(), r.virtualEnd(), r.duration()));
+		}
+
+		/** Every person is a real MATSim agent here, so every walk-in is scored. */
+		@Override
+		public void walkedIn(PassengerRef p, double outsideSince, double virtualTime) {
+			events.processEvent(CablecarPassengerServiceEvent.walkedIn(now, p.personId(), service.vehicleId(), facilityId,
+					outsideSince, virtualTime));
+			outsideWaitingScore(now, p.personId(), outsideWaitingUtilsPerHour, outsideSince, virtualTime)
+					.ifPresent(events::processEvent);
 		}
 
 		@Override

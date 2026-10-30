@@ -5,7 +5,8 @@
      travel times 268 s and 374 s at 6 m/s; a full cabin boards in 12 s (ceil(6 x 2.0)) and alights in 8 s (ceil(6 x
      1.2)), so the windows are first stop boarding 0 to 12 with the rope at 16, middle stop alighting 0 to 8, boarding 8
      to 20 with the rope at 24, last stop alighting 0 to 8. Station access and egress 60 s. Waiting areas 60 m2 at the
-     boarding stops. The profiles are the placeholders of the grid example. Coordinates in EPSG:26914.
+     boarding stops, with waitingAreaCapacity="auto", which gives 200 persons (design section 10.1). The profiles are
+     the placeholders of the grid example. Coordinates in EPSG:26914.
 -->
 <cablecar>
 	<cabinType id="cabin6" capacity="6"/>
@@ -19,16 +20,16 @@
 		<section id="MN" from="M" to="N" travelTimeSeconds="374" distanceMeters="2241"/>
 		<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
 			<stop station="S" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
-				  waitingAreaSquareMeters="60"/>
+				  waitingAreaSquareMeters="60" waitingAreaCapacity="auto"/>
 			<stop station="M" alightingClose="8" boardingOpen="8" boardingClose="20" ropeCoupling="24"
-				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
+				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60" waitingAreaCapacity="auto"/>
 			<stop station="N" alightingClose="8" alightingProfile="alight"/>
 		</route>
 		<route id="NS" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
 			<stop station="N" boardingOpen="0" boardingClose="12" ropeCoupling="16" boardingProfile="board"
-				  waitingAreaSquareMeters="60"/>
+				  waitingAreaSquareMeters="60" waitingAreaCapacity="auto"/>
 			<stop station="M" alightingClose="8" boardingOpen="8" boardingClose="20" ropeCoupling="24"
-				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
+				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60" waitingAreaCapacity="auto"/>
 			<stop station="S" alightingClose="8" alightingProfile="alight"/>
 		</route>
 	</line>

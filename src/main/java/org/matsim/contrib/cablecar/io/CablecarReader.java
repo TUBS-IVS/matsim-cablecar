@@ -73,6 +73,8 @@ import org.xml.sax.Attributes;
 public final class CablecarReader extends MatsimXmlParser {
 
 	static final String CABLECAR = "cablecar";
+	/** The value of {@code waitingAreaCapacity} that derives the capacity from {@code waitingAreaSquareMeters}. */
+	public static final String AUTO = "auto";
 	static final String GEO_ANCHOR = "geoAnchor";
 	static final String CABIN_TYPE = "cabinType";
 	static final String PROFILE = "serviceTimeProfile";
@@ -107,7 +109,8 @@ public final class CablecarReader extends MatsimXmlParser {
 			Map.entry(SUPPORT, Set.of("height")),
 			Map.entry(ROUTE, Set.of("id", "firstDeparture", "lastDeparture", "headwaySeconds")),
 			Map.entry(STOP, Set.of("station", "alightingClose", "boardingOpen", "boardingClose", "ropeCoupling",
-					"alightingProfile", "boardingProfile", "sharingRule", "waitingAreaSquareMeters")));
+					"alightingProfile", "boardingProfile", "sharingRule", "waitingAreaSquareMeters", "waitingAreaCapacity",
+					"walkInSeconds")));
 
 	/** Allowed parent per element. */
 	private static final Map<String, String> PARENTS = Map.ofEntries(
@@ -711,9 +714,12 @@ public final class CablecarReader extends MatsimXmlParser {
 			if (sharing.isPresent() && !hasSharingRule(sharing.get())) {
 				throw new CablecarFormatException("unknown sharing rule '" + sharing.get() + "'" + where);
 			}
+			boolean autoCapacity = a.opt("waitingAreaCapacity").map(v -> v.trim().equals(AUTO)).orElse(false);
 			stops.add(new RawStop(station, a.optDouble("alightingClose"), a.optDouble("boardingOpen"),
 					a.optDouble("boardingClose"), a.optDouble("ropeCoupling"), alighting, boarding, sharing,
-					a.optDouble("waitingAreaSquareMeters")));
+					a.optDouble("waitingAreaSquareMeters"),
+					autoCapacity ? OptionalInt.empty() : a.optInt("waitingAreaCapacity"), autoCapacity,
+					a.optDouble("walkInSeconds")));
 		}
 
 		private void requireProfile(String profileId, String where) {

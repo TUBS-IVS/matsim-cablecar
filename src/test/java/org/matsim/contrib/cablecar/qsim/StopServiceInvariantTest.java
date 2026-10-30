@@ -23,8 +23,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.SplittableRandom;
 
@@ -70,10 +73,13 @@ class StopServiceInvariantTest {
 	 * A random station: cabins every {@code headway} seconds from {@code firstArrival} on, windows by the full-cabin
 	 * rule (a full cabin can board and everyone can get off, §7.2) plus {@code slack} on the boarding window,
 	 * triangular profiles, and Poisson arrivals at the stop. Every draw follows from {@code seed}; a service duration
-	 * depends only on the seed and the service key, so every run of the scenario draws the same durations.
+	 * depends only on the seed and the service key, so every run of the scenario draws the same durations. A third of
+	 * the scenarios have no waiting area limit; the others hold 1 to twice the cabin capacity, with a walk-in of 0 to
+	 * 15 s (§10.1).
 	 */
 	record Scenario(long seed, Kind kind, int capacity, int headway, int firstArrival, int slack, Triangular boarding,
-			Triangular alighting, List<Integer> through, List<Integer> alightingHere, List<Double> arrivals) {
+			Triangular alighting, List<Integer> through, List<Integer> alightingHere, List<Double> arrivals,
+			OptionalInt waitingArea, double walkIn) {
 
 		static Scenario random(long seed) {
 			SplittableRandom r = new SplittableRandom(seed);
@@ -100,8 +106,12 @@ class StopServiceInvariantTest {
 			for (double t = exponential(r, perSecond); t < horizon; t += exponential(r, perSecond)) {
 				arrivals.add(t);
 			}
+			// drawn last, so the scenarios without a limit are those of before
+			OptionalInt waitingArea = r.nextInt(3) == 0 ? OptionalInt.empty()
+					: OptionalInt.of(r.nextInt(1, 2 * capacity + 1));
+			double walkIn = r.nextDouble(0, 15);
 			return new Scenario(seed, kind, capacity, headway, firstArrival, slack, boarding, alighting,
-					List.copyOf(through), List.copyOf(alightingHere), List.copyOf(arrivals));
+					List.copyOf(through), List.copyOf(alightingHere), List.copyOf(arrivals), waitingArea, walkIn);
 		}
 
 		private static double exponential(SplittableRandom r, double rate) {
@@ -140,7 +150,8 @@ class StopServiceInvariantTest {
 
 		/** A fresh fake engine with the scenario's cabins and arrivals; the queue is p1, p2, … in arrival order. */
 		FakeStopEngine engine() {
-			FakeStopEngine e = FakeStopEngine.at("S", capacity, (key, model) -> duration(key));
+			FakeStopEngine e = FakeStopEngine.at("S", capacity, (key, model) -> duration(key))
+					.withWaitingArea(waitingArea, walkIn);
 			for (int k = 0; k < cabins(); k++) {
 				e.cabin(vehicle(k), windows(k), through.get(k), alightingHere.get(k));
 			}
@@ -152,7 +163,8 @@ class StopServiceInvariantTest {
 	}
 
 	/**
-	 * Invariants (1) to (4) of K6, each under two random call orders of the cabins within every second.
+	 * Invariants (1) to (4) of K6, each under two random call orders of the cabins within every second, and (6), the
+	 * eligibility rule of the waiting area limit (§10.1).
 	 *
 	 * <p>Invariant (5), "two call orders within the same second give identical service records", does not hold and is
 	 * not asserted (task-6-report.md, "Invariant (5) fails"). It fails in 98 of the 2,000 scenarios, for example
@@ -170,6 +182,7 @@ class StopServiceInvariantTest {
 		List<String> failures = new ArrayList<>();
 		int boardings = 0;
 		int parallel = 0;
+		int walkIns = 0;
 		for (int i = 0; i < SCENARIOS; i++) {
 			Scenario s = Scenario.random(seeds.nextLong());
 			for (long orderSeed : new long[] { s.seed() ^ 0x5DEECE66DL, s.seed() ^ 0xB5AD4ECEDA1CE2A9L }) {
@@ -179,6 +192,7 @@ class StopServiceInvariantTest {
 					checkInvariants(s, e);
 					boardings += e.boardingRecords().size();
 					parallel += overlappingBoardings(e.boardingRecords());
+					walkIns += e.walkIns().size();
 				} catch (AssertionError | RuntimeException ex) {
 					failures.add("scenario " + i + " (seed " + s.seed() + ", call order " + orderSeed + "): "
 							+ ex.getMessage());
@@ -189,6 +203,7 @@ class StopServiceInvariantTest {
 		// guards against a vacuous run: the scenarios board many people, and cabins do board side by side
 		assertThat(boardings).isGreaterThan(SCENARIOS * 10);
 		assertThat(parallel).isGreaterThan(SCENARIOS);
+		assertThat(walkIns).isGreaterThan(SCENARIOS);
 	}
 
 	private static void checkInvariants(Scenario s, FakeStopEngine e) {
@@ -241,6 +256,32 @@ class StopServiceInvariantTest {
 			assertThat(r.virtualStart()).as("(4) start of %s", r).isGreaterThanOrEqualTo(open);
 			assertThat(r.virtualEnd()).as("(4) end of %s", r)
 					.isLessThanOrEqualTo(close + CablecarStopService.END_TOLERANCE);
+		}
+
+		// (6) with a waiting area of C persons, person j is inside from max(firstSeen(j), start(j - C)) and starts no
+		// earlier than 10.1's eligibility; a walk-in is reported exactly for those inside after their first-seen time
+		if (s.waitingArea().isPresent()) {
+			int c = s.waitingArea().getAsInt();
+			Map<Integer, Double> startByPosition = new HashMap<>();
+			for (ServiceRecord r : e.boardingRecords()) {
+				startByPosition.put(queuePosition(r.passenger()), r.virtualStart());
+			}
+			int walkingIn = 0;
+			for (ServiceRecord r : e.boardingRecords()) {
+				int j = queuePosition(r.passenger());
+				double firstSeen = e.firstSeenAtBoardingStart().get(r.passenger().personId().toString());
+				double inside = firstSeen;
+				if (j - c >= 1) {
+					assertThat(startByPosition).as("(6) p%d boarded before p%d", j - c, j).containsKey(j - c);
+					inside = Math.max(firstSeen, startByPosition.get(j - c));
+				}
+				double eligible = inside > firstSeen ? inside + s.walkIn() : firstSeen;
+				walkingIn += inside > firstSeen ? 1 : 0;
+				assertThat(r.virtualStart()).as("(6) start of %s", r).isGreaterThanOrEqualTo(eligible);
+			}
+			assertThat(e.walkIns()).as("(6) walk-ins").hasSize(walkingIn);
+		} else {
+			assertThat(e.walkIns()).as("(6) no walk-ins without a limit").isEmpty();
 		}
 	}
 

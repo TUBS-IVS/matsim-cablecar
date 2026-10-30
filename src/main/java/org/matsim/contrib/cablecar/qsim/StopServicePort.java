@@ -49,6 +49,12 @@ public interface StopServicePort {
 
 	void serviceStarted(ServiceRecord record);
 
+	/**
+	 * The person waited outside the full waiting area from {@code outsideSince} and took a free place at the virtual
+	 * time {@code virtualTime} (§10.1). Reported once, just before the person's boarding starts.
+	 */
+	void walkedIn(PassengerRef p, double outsideSince, double virtualTime);
+
 	/** A queue head did not fit and keeps this draw for a later cabin. Called at most once per visit. */
 	void durationAssigned(PassengerRef p, ServiceProcess process, double duration);
 

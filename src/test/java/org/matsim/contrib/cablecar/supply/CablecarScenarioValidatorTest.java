@@ -24,11 +24,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.net.MalformedURLException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
@@ -552,6 +556,54 @@ class CablecarScenarioValidatorTest {
 		init();
 		spec = mapStop(spec, "AC", "A", s -> withArea(s, 0));
 		assertOnly(Code.WAITING_AREA, "route AC, stop A");
+	}
+
+	private static RouteStop withWaitingArea(RouteStop s, int capacity, double walkInSeconds) {
+		return new RouteStop(s.stationId(), s.alightingClose(), s.boardingOpen(), s.boardingClose(), s.ropeCoupling(),
+				s.alightingProfile(), s.boardingProfile(), s.sharingRule(), s.waitingAreaSquareMeters(),
+				OptionalInt.of(capacity), walkInSeconds);
+	}
+
+	@Test
+	void autoWithoutAreaIsAProblemAndASmallCapacityWarns() throws Exception {
+		init();
+		// auto at stop B, which gives no area: the expansion cannot resolve it
+		Path file = Path.of(file());
+		String text = Files.readString(file, StandardCharsets.UTF_8);
+		String b = "alightingProfile=\"alight\" boardingProfile=\"board\"/>";
+		assertThat(text).contains(b);
+		Files.writeString(file, text.replace(b, "alightingProfile=\"alight\" boardingProfile=\"board\" waitingAreaCapacity=\"auto\"/>"),
+				StandardCharsets.UTF_8);
+		URL url = file.toUri().toURL();
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOfSatisfying(CablecarValidationException.class,
+				e -> assertThat(e.problems()).extracting(ValidationProblem::code, ValidationProblem::location)
+						.containsExactly(tuple(Code.WAITING_AREA, "line L1, route AC, stop B"),
+								tuple(Code.WAITING_AREA, "line L1, route CA, stop B")));
+
+		// 5 persons cannot fill a 10-seat cabin: only a warning
+		spec = mapStop(spec, "AC", "A", s -> withWaitingArea(s, 5, 10));
+		assertThat(CablecarScenarioValidator.warnings(spec)).singleElement().satisfies(w -> {
+			assertThat(w.code()).isEqualTo(Code.WAITING_AREA);
+			assertThat(w.location()).isEqualTo("route AC, stop A");
+			assertThat(w.message()).isEqualTo("waitingAreaCapacity 5 is below the cabin capacity 10, so a cabin can never fill");
+		});
+		assertThat(CablecarScenarioValidator.validate(config, spec)).isEmpty();
+		spec = mapStop(spec, "AC", "A", s -> withWaitingArea(s, 10, 0));
+		assertThat(CablecarScenarioValidator.warnings(spec)).isEmpty();
+	}
+
+	@Test
+	void waitingAreaCapacityAndWalkInRangesFail() throws Exception {
+		init();
+		spec = mapStop(spec, "AC", "A", s -> withWaitingArea(s, 0, -1));
+		spec = mapStop(spec, "AC", "C", s -> withWaitingArea(s, 20, 10));
+		List<ValidationProblem> problems = CablecarScenarioValidator.validateSpecification(spec);
+		assertThat(problems).extracting(ValidationProblem::code, ValidationProblem::location, ValidationProblem::message)
+				.containsExactly(
+						tuple(Code.WAITING_AREA, "route AC, stop A", "waitingAreaCapacity must be at least 1, but is 0"),
+						tuple(Code.WAITING_AREA, "route AC, stop A", "walkInSeconds must not be negative, but is -1.0"),
+						tuple(Code.WAITING_AREA, "route AC, stop C",
+								"a waiting area capacity is given, but the stop does not board"));
 	}
 
 	@Test
