@@ -66,7 +66,8 @@ public final class RunCablecarSiouxFalls {
 		+ System.lineSeparator() + "  --output <dir>       output directory (an existing one is deleted), written as gzip"
 		+ System.lineSeparator() + "  --iterations <n>     last iteration"
 		+ System.lineSeparator() + "  --config <file>      MATSim config, default " + CONFIG
-		+ System.lineSeparator() + "  --cablecar <file>    cable car file, overrides cablecarFile of the config"
+		+ System.lineSeparator() + "  --cablecar <file>    cable car file, overrides cablecarFile of the config, default scenarios/siouxfalls/cablecar.xml"
+		+ System.lineSeparator() + "                       (variants in the same directory: cablecar-mdg.xml, cablecar-bdg.xml, cablecar-tdg.xml, cablecar-6seat.xml)"
 		+ System.lineSeparator() + "  --no-cablecar        run without a cable car; the fare of the config stays (the base run of the calibration)"
 		+ System.lineSeparator() + "  --yaml <file>        mode constants from scoring.scoringParameters[0].modeParams[] (mode, constant)"
 		+ System.lineSeparator() + "  --plans <file>       input plans file, overrides plans.inputPlansFile"

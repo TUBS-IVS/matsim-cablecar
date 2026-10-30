@@ -21,21 +21,85 @@ package org.matsim.contrib.cablecar.examples;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
+import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.geometry.CoordUtils;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
-/** Input test for the first cable car line of {@code scenarios/siouxfalls/cablecar.xml}. */
+/** Input tests for the first cable car line of {@code scenarios/siouxfalls/cablecar.xml} and its variants. */
 class SiouxFallsCablecarInputTest {
+
+	private static final Path DIRECTORY = Path.of("scenarios", "siouxfalls");
+
+	private static final List<String> VARIANTS = List.of("cablecar.xml", "cablecar-mdg.xml", "cablecar-bdg.xml",
+		"cablecar-tdg.xml", "cablecar-6seat.xml");
+
+	private static CablecarSpecification read(String file) throws Exception {
+		return CablecarReader.read(DIRECTORY.resolve(file).toAbsolutePath().toUri().toURL());
+	}
+
+	@Test
+	void everyVariantValidatesAndEveryStationHasAccessAndEgressOf60Seconds() throws Exception {
+		Config config = RunCablecarSiouxFalls.createConfig("test/output/siouxfalls-variants-test", 0);
+		for (String file : VARIANTS) {
+			CablecarSpecification spec = read(file);
+			assertThat(CablecarScenarioValidator.validate(config, spec)).as(file).isEmpty();
+			assertThat(spec.stations()).as(file).hasSize(3);
+			for (Station station : spec.stations()) {
+				assertThat(station.accessSeconds()).as(file + " " + station.id()).isEqualTo(60.0);
+				assertThat(station.egressSeconds()).as(file + " " + station.id()).isEqualTo(60.0);
+			}
+		}
+	}
+
+	@Test
+	void theSixSeatVariantHasTheChosenOperation() throws Exception {
+		CablecarSpecification spec = read("cablecar-6seat.xml");
+		Line line = spec.lines().get(0);
+		assertThat(line.technology()).isEmpty();
+		assertThat(spec.cabinType(line.cabinTypeId()).capacity()).isEqualTo(6);
+		assertThat(line.sections()).extracting(CablecarSpecification.Section::travelTimeSeconds).containsExactly(268.0, 374.0);
+		assertThat(line.routes()).hasSize(2);
+		for (Route route : line.routes()) {
+			assertThat(route.headwaySeconds()).as(route.id()).isEqualTo(12.0);
+			RouteStop first = route.stops().get(0);
+			assertThat(first.alightingClose()).isZero();
+			assertThat(first.boardingOpen()).hasValue(0.0);
+			assertThat(first.boardingClose()).hasValue(12.0);
+			assertThat(first.ropeCoupling()).hasValue(16.0);
+			RouteStop middle = route.stops().get(1);
+			assertThat(middle.alightingClose()).isEqualTo(8.0);
+			assertThat(middle.boardingOpen()).hasValue(8.0);
+			assertThat(middle.boardingClose()).hasValue(20.0);
+			assertThat(middle.ropeCoupling()).hasValue(24.0);
+			RouteStop last = route.stops().get(2);
+			assertThat(last.alightingClose()).isEqualTo(8.0);
+			assertThat(last.boardingOpen()).isEmpty();
+		}
+	}
+
+	@Test
+	void theMdgVariantKeepsTheV1TravelTimes() throws Exception {
+		CablecarSpecification spec = read("cablecar-mdg.xml");
+		Line line = spec.lines().get(0);
+		assertThat(line.technology()).contains("MDG");
+		// ceil(1606 / 6) and ceil(2241 / 6), the travel times of the v1 file
+		assertThat(line.sections()).extracting(CablecarSpecification.Section::travelTimeSeconds).containsExactly(268.0, 374.0);
+	}
 
 	@Test
 	void addCablecarsPassesOnTheCopiedScenarioAndEveryStationHasABusStopWithinWalkingDistance() {
