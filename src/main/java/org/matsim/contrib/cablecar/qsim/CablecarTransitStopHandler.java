@@ -319,7 +319,9 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 			if (boards && !downstream.contains(agent.getDesiredDestinationStopId())) {
 				throw new IllegalStateException("person " + agent.getId() + " waits at " + facilityId + " for "
 						+ agent.getDesiredDestinationStopId() + ", which is not a later stop of route "
-						+ service.route().routeId());
+						+ service.route().routeId() + " - another transit route seems to use this cable car stop "
+						+ "facility; a cable car stop facility (cc_<route>_<station>) must serve only its own route, so "
+						+ "give the other route a stop facility of its own");
 			}
 		}
 
