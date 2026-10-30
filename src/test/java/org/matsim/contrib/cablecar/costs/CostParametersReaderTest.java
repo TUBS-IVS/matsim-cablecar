@@ -128,6 +128,30 @@ class CostParametersReaderTest {
 		assertThat(mdg.components()).hasSize(3);
 	}
 
+	private static final Pattern ID_TOKEN = Pattern.compile("\\b[A-Z]\\d{1,2}[a-z]?\\b");
+
+	private static List<String> idTokens(String source) {
+		List<String> tokens = new java.util.ArrayList<>();
+		Matcher m = ID_TOKEN.matcher(source);
+		while (m.find()) {
+			tokens.add(m.group());
+		}
+		return tokens;
+	}
+
+	/** The register-like tokens of a source (a letter and one or two digits, like C1 or A8a) that the register does not know. */
+	private static List<String> unknownIds(String source, Set<String> known) {
+		return idTokens(source).stream().filter(t -> !known.contains(t)).toList();
+	}
+
+	@Test
+	void aSourceWithAnUnknownIdIsCaught() {
+		Set<String> known = Set.of("A2", "C1");
+		assertThat(unknownIds("A2 pdf p18 / printed p15, with C1", known)).isEmpty();
+		assertThat(unknownIds("A2 and Z9", known)).containsExactly("Z9");
+		assertThat(unknownIds("NTD RY2025 and B-14 are no ids", known)).isEmpty();
+	}
+
 	/** Every sourced or derived parameter names a register id of docs/costs.md; an unsourced one says so. */
 	@Test
 	void everySourceResolvesToAIdOfTheRegisterInTheDocs() throws IOException {
@@ -142,7 +166,6 @@ class CostParametersReaderTest {
 		}
 		assertThat(ids).contains("A2", "A3", "C1", "R1", "R2", "R3", "B25", "N1");
 		CostParameters costs = CostParametersReader.readDefaults();
-		Pattern token = Pattern.compile("\\b[A-Z]\\d+[a-z]?\\b");
 		List<Param> all = new java.util.ArrayList<>();
 		for (PriceLevel level : PriceLevel.values()) {
 			for (String t : List.of("MDG", "BDG", "TDG", "TDG_TRI")) {
@@ -155,12 +178,8 @@ class CostParametersReaderTest {
 				assertThat(p.source()).containsIgnoringCase("unsourced");
 				continue;
 			}
-			Matcher m = token.matcher(p.source());
-			boolean found = false;
-			while (m.find()) {
-				found |= ids.contains(m.group());
-			}
-			assertThat(found).as("source '%s' names a register id", p.source()).isTrue();
+			assertThat(idTokens(p.source())).as("source '%s' names a register id", p.source()).isNotEmpty();
+			assertThat(unknownIds(p.source(), ids)).as("source '%s' names only register ids", p.source()).isEmpty();
 		}
 		assertThat(costs.finance().source()).containsPattern("A3");
 	}

@@ -15,7 +15,7 @@
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a pdf p23-24 / printed p17: Wuppertal NKU 1.2 % for the ropeway technology; German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price (A2)"/>
 		<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="B25, B23: Burnaby study via Tahmasseby 2021, CAD 200,000 on C$114 M = 0.18 %; not in the German tables"/>
-		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="A3 pdf p145 / printed p122, L pdf p112-113: the German method has no overhead surcharge, the staff rate carries management cost; spec Appendix A had 10 % unsourced"/>
+		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="A3 pdf p145 / printed p122, L pdf p112-113: the German method has no overhead surcharge, the German staff rate carries management cost, which the US loaded wage used here may not, so this biases EU operating cost low; spec Appendix A had 10 % unsourced"/>
 		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="A2 pdf p16 / printed p13, Table B-18: 0.12 EUR/kWh net, price base 2016, times 1.4845 USD 2025 per EUR 2016"/>
 		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="B27 Szlosarek et al. 2019"/>
 		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="B27 Szlosarek et al. 2019"/>
@@ -41,7 +41,7 @@
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a pdf p23-24 / printed p17: Wuppertal NKU 1.2 % for the ropeway technology; German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price (A2)"/>
 		<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="B25, B23: Burnaby study via Tahmasseby 2021, CAD 200,000 on C$114 M = 0.18 %; not in the German tables"/>
-		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="A3 pdf p145 / printed p122, L pdf p112-113: the German method has no overhead surcharge, the staff rate carries management cost; spec Appendix A had 10 % unsourced"/>
+		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="A3 pdf p145 / printed p122, L pdf p112-113: the German method has no overhead surcharge, the German staff rate carries management cost, which the US loaded wage used here may not, so this biases EU operating cost low; spec Appendix A had 10 % unsourced"/>
 		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="A2 pdf p16 / printed p13, Table B-18: 0.12 EUR/kWh net, price base 2016, times 1.4845 USD 2025 per EUR 2016"/>
 		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="B27 Szlosarek et al. 2019"/>
 		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="B27 Szlosarek et al. 2019"/>
@@ -67,7 +67,7 @@
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a pdf p23-24 / printed p17: Wuppertal NKU 1.2 % for the ropeway technology; German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price (A2)"/>
 		<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="B25, B23: Burnaby study via Tahmasseby 2021, CAD 200,000 on C$114 M = 0.18 %; not in the German tables"/>
-		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="A3 pdf p145 / printed p122, L pdf p112-113: the German method has no overhead surcharge, the staff rate carries management cost; spec Appendix A had 10 % unsourced"/>
+		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="A3 pdf p145 / printed p122, L pdf p112-113: the German method has no overhead surcharge, the German staff rate carries management cost, which the US loaded wage used here may not, so this biases EU operating cost low; spec Appendix A had 10 % unsourced"/>
 		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="A2 pdf p16 / printed p13, Table B-18: 0.12 EUR/kWh net, price base 2016, times 1.4845 USD 2025 per EUR 2016"/>
 		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="B27 Szlosarek et al. 2019"/>
 		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="B27 Szlosarek et al. 2019"/>
@@ -93,7 +93,7 @@
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a pdf p23-24 / printed p17: Wuppertal NKU 1.2 % for the ropeway technology; German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price (A2)"/>
 		<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="B25, B23: Burnaby study via Tahmasseby 2021, CAD 200,000 on C$114 M = 0.18 %; not in the German tables"/>
-		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="A3 pdf p145 / printed p122, L pdf p112-113: the German method has no overhead surcharge, the staff rate carries management cost; spec Appendix A had 10 % unsourced"/>
+		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="A3 pdf p145 / printed p122, L pdf p112-113: the German method has no overhead surcharge, the German staff rate carries management cost, which the US loaded wage used here may not, so this biases EU operating cost low; spec Appendix A had 10 % unsourced"/>
 		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="A2 pdf p16 / printed p13, Table B-18: 0.12 EUR/kWh net, price base 2016, times 1.4845 USD 2025 per EUR 2016"/>
 		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="B27 Szlosarek et al. 2019"/>
 		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="B27 Szlosarek et al. 2019"/>
