@@ -25,6 +25,8 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareClassParameterSet;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.qsim.CablecarStopService;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
@@ -177,6 +179,48 @@ public final class CablecarScenarioValidator {
 			problems.add(new ValidationProblem(Code.TRANSFER_CALCULATION, "config swissRailRaptor",
 					"swissRailRaptor.transferCalculation must be Initial, because only then Raptor honours the boarding and "
 							+ "alighting flags of the route stops, but is " + transfers));
+		}
+		problems.addAll(validateFare(config));
+		return problems;
+	}
+
+	/**
+	 * Checks the {@code fare} parameter set of the {@code cablecar} group: no negative money, fare classes with
+	 * {@code minAge <= maxAge} and no two classes that share an age.
+	 */
+	public static List<ValidationProblem> validateFare(Config config) {
+		List<ValidationProblem> problems = new ArrayList<>();
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		if (!(group instanceof CablecarConfigGroup cablecar)) {
+			return problems;
+		}
+		FareParameterSet fare = cablecar.getFareParameters();
+		String where = "config cablecar, parameter set fare";
+		if (fare.getFare() < 0 || Double.isNaN(fare.getFare())) {
+			problems.add(new ValidationProblem(Code.FARE, where, "fare must not be negative, but is " + fare.getFare()));
+		}
+		if (fare.getCablecarSurcharge() < 0 || Double.isNaN(fare.getCablecarSurcharge())) {
+			problems.add(new ValidationProblem(Code.FARE, where,
+					"cablecarSurcharge must not be negative, but is " + fare.getCablecarSurcharge()));
+		}
+		List<FareClassParameterSet> classes = fare.getFareClasses();
+		for (int i = 0; i < classes.size(); i++) {
+			FareClassParameterSet c = classes.get(i);
+			String classWhere = where + ", fareClass " + (i + 1);
+			if (c.getFare() < 0 || Double.isNaN(c.getFare())) {
+				problems.add(new ValidationProblem(Code.FARE, classWhere, "fare must not be negative, but is " + c.getFare()));
+			}
+			if (c.getMinAge() > c.getMaxAge()) {
+				problems.add(new ValidationProblem(Code.FARE, classWhere,
+						"minAge (" + c.getMinAge() + ") must not be above maxAge (" + c.getMaxAge() + ")"));
+			}
+			for (int j = i + 1; j < classes.size(); j++) {
+				FareClassParameterSet other = classes.get(j);
+				if (c.getMinAge() <= other.getMaxAge() && other.getMinAge() <= c.getMaxAge()) {
+					problems.add(new ValidationProblem(Code.FARE, classWhere, "the ages " + c.getMinAge() + " to " + c.getMaxAge()
+							+ " overlap fareClass " + (j + 1) + " with the ages " + other.getMinAge() + " to " + other.getMaxAge()));
+				}
+			}
 		}
 		return problems;
 	}

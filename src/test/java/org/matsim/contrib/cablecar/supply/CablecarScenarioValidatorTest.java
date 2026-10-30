@@ -571,6 +571,38 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
+	void negativeOrOverlappingFareSettingsAreProblems() throws Exception {
+		init();
+		assertThat(CablecarScenarioValidator.validateFare(config)).isEmpty();
+
+		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup.FareParameterSet();
+		fare.setFare(-1);
+		fare.setCablecarSurcharge(-0.5);
+		fare.addParameterSet(fareClass(11, 18, 0));
+		fare.addParameterSet(fareClass(18, 64, 1.0));
+		fare.addParameterSet(fareClass(65, 200, -0.75));
+		fare.addParameterSet(fareClass(30, 20, 0));
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fare);
+
+		List<ValidationProblem> problems = CablecarScenarioValidator.validateFare(config);
+		assertThat(problems).extracting(ValidationProblem::code).containsOnly(Code.FARE);
+		assertThat(problems).extracting(ValidationProblem::message).anySatisfy(m -> assertThat(m).contains("fare must not be negative, but is -1.0"))
+				.anySatisfy(m -> assertThat(m).contains("cablecarSurcharge must not be negative"))
+				.anySatisfy(m -> assertThat(m).contains("the ages 11 to 18 overlap fareClass 2"))
+				.anySatisfy(m -> assertThat(m).contains("fare must not be negative, but is -0.75"))
+				.anySatisfy(m -> assertThat(m).contains("minAge (30) must not be above maxAge (20)"));
+		assertThat(problemsOfAddCablecars()).extracting(ValidationProblem::code).contains(Code.FARE);
+	}
+
+	private static CablecarConfigGroup.FareClassParameterSet fareClass(int minAge, int maxAge, double fare) {
+		CablecarConfigGroup.FareClassParameterSet set = new CablecarConfigGroup.FareClassParameterSet();
+		set.setMinAge(minAge);
+		set.setMaxAge(maxAge);
+		set.setFare(fare);
+		return set;
+	}
+
+	@Test
 	void unregisteredSbbGroupFails() {
 		Config bare = ConfigUtils.createConfig();
 		assertThat(CablecarScenarioValidator.validateConfig(bare)).extracting(ValidationProblem::code)
