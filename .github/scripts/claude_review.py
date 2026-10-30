@@ -1,4 +1,4 @@
-# Copied unchanged from TUBS-IVS/eqasim-bs scripts/claude_review.py as last changed in f37fcee0
+# Copied unchanged from TUBS-IVS/eqasim-bs scripts/claude_review.py as last changed in de43a083
 # (TUBS-IVS/eqasim-bs PR #526), where its tests live (tests/test_claude_review.py). The documents
 # named below (docs/codebase/notes/claude-pr-review.md, the ADRs) are files of TUBS-IVS/eqasim-bs.
 # Change the script there first and copy it here and to TUBS-IVS/eqasim-java-bs, so all three
@@ -1147,7 +1147,7 @@ def _cmd_post(args) -> int:
         # The run cost money but returned no findings (turn or budget cap, API error). It is still
         # recorded, as an incomplete round with its cost, so it counts against rereview.max_rounds:
         # otherwise a PR whose review fails every time is reviewed, and billed, again on every push
-        # (Claude review finding on TUBS-IVS/matsim-cablecar#8). The step still fails.
+        # (Claude review finding on a copy of this script). The step still fails.
         subtype = str(result.get("subtype") or "unknown")
         failure = (f"the run ended without a review ({'error' if subtype == 'success' else subtype}): {error}. "
                    "Its cost counts against the automatic rounds; earlier findings stay open.")
