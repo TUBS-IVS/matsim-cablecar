@@ -136,7 +136,7 @@ The two reviews of v1 found nothing critical. The findings below were checked ag
 | K12 | QSim warns "Link … too small" for the cable car links: their flow capacity is 9,999 vehicles/h, more than their storage holds per time step. | Each cable car link gets the cabins per hour of its route, 3600 / headway rounded up, at least 1. The SBB engine does not use link capacities. | Supply test; the grid log has no "too small" warning. |
 | K13 | (Found by the engine check for v2.) The handler records "first seen" only for the engine's candidate list. The engine cuts that list at its own count of free seats. A person behind the cut is first seen only when they move into the list, which can be later than their arrival. Stops with a sharing rule already observe the full waiting list, so v1 treats the two kinds of stops differently. | Every handler call observes the full waiting list (`port.waitingList()`). §11 needs this as well. | A head behind the engine's cut gets the second of its first call as its first-seen time. |
 
-The KPI branch already fixes two v1 items: the detection of the last iteration and the CSV delimiter. K13 can change v1 results slightly: a few starts happen a little earlier. The docs say so.
+The KPI branch already fixes two v1 items: the detection of the last iteration and the CSV delimiter. K13 can change v1 results: a few starts happen a little earlier, and where a closing cabin completes a service while a waiting person lies beyond the engine's cut candidate list, that person may board another cabin than in v1. The grid defaults contain no such case (`DefaultsInvarianceTest`). The docs say so.
 
 ## 6. Station access time (A1)
 

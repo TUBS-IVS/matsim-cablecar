@@ -280,6 +280,30 @@ class CompanionsTest {
 		assertThatThrownBy(() -> station.exitOf(c1)).isInstanceOf(IllegalStateException.class);
 	}
 
+	/**
+	 * The waiting companions of an agent who leaves free their places at the time of leaving, like the agent (§10.1,
+	 * PR #9 review): p1's group takes places 0 to 3, so with room for C = 1 … 4 the first member of p2's group, at
+	 * place 4, follows each member of p1's group once, and is inside from the time p1 left.
+	 */
+	@Test
+	void aPrunedGroupFreesItsPlacesAtTheTimeOfLeaving() {
+		assertThat(group("p1", 0.25)).hasSize(4);
+		PassengerRef p1 = PassengerRef.agent(Id.createPersonId("p1"), 0);
+		PassengerRef p2 = PassengerRef.agent(Id.createPersonId("p2"), 0);
+		for (int c = 1; c <= 4; c++) {
+			CablecarStationState station = new CablecarStationState();
+			station.configureWaitingArea(OptionalInt.of(c), 10);
+			station.configureCompanions(0.25, SEED, "A");
+			station.observeWaitingList(List.of(p1, p2), 0);
+
+			station.observeWaitingList(List.of(p2), 3);
+			PassengerRef head = station.queueHead();
+			assertThat(head.personId()).isEqualTo(p2.personId());
+			assertThat(station.insideFrom(head)).as("C = %d", c).isEqualTo(3.0);
+			assertThat(station.eligibleFrom(head)).as("C = %d", c).isEqualTo(13.0);
+		}
+	}
+
 	/** At f = 1 the events keep the attributes of v1: no companion attributes and no companion events. */
 	@Test
 	void aFullRunWritesNoCompanionAttributes() {

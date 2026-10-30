@@ -163,6 +163,7 @@ final class FakeStopEngine {
 	private final CablecarStationState station = new CablecarStationState();
 	private final Map<String, Cabin> cabins = new LinkedHashMap<>();
 	private final List<Joiner> joiners = new ArrayList<>();
+	private final Map<String, Integer> leavers = new HashMap<>();
 	private final List<PassengerRef> waiting = new ArrayList<>();
 	private final List<ServiceRecord> records = new ArrayList<>();
 	private final Map<String, Double> boardingCallbackTimes = new HashMap<>();
@@ -254,6 +255,12 @@ final class FakeStopEngine {
 		return this;
 	}
 
+	/** The waiting person leaves the station without boarding: from {@code second} on, the person is not in the list. */
+	FakeStopEngine leavesAt(String personId, int second) {
+		leavers.put(personId, second);
+		return this;
+	}
+
 	void run(int fromSecond, int toSecond, CallOrder order) {
 		Comparator<Cabin> byId = Comparator.comparing(c -> c.id);
 		List<Cabin> ordered = new ArrayList<>(cabins.values());
@@ -324,6 +331,7 @@ final class FakeStopEngine {
 			}
 			return false;
 		});
+		waiting.removeIf(p -> leavers.getOrDefault(p.id().toString(), Integer.MAX_VALUE) <= t);
 	}
 
 	private static PassengerRef passenger(String id) {

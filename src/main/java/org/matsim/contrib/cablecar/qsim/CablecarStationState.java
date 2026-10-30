@@ -79,7 +79,10 @@ public final class CablecarStationState {
 	private boolean waitingAreaConfigured;
 	/** The place in the day's queue order of every waiting member, while there is a limit (§10.1). */
 	private final Map<Id<Person>, Integer> places = new HashMap<>();
-	/** The virtual boarding start of each place, NaN while the member of the place has not started. */
+	/**
+	 * The virtual boarding start of each place, or the time its member left the station without boarding; NaN while
+	 * the member of the place waits.
+	 */
 	private final List<Double> boardingStartByPlace = new ArrayList<>();
 	private final Map<Id<Person>, Id<Vehicle>> inService = new HashMap<>();
 	private final Set<BoardingCabin> boardingCabins = new LinkedHashSet<>();
@@ -153,7 +156,7 @@ public final class CablecarStationState {
 	 * Observes the facility's full waiting list (K13): records {@code now} as first-seen time of everyone not seen
 	 * before, and appends every agent new in the list to the queue, with its companions (§11.2) and, with a waiting
 	 * area limit, the next places in the queue order (§10.1). An agent who left the list without starting to board
-	 * leaves the queue with those of its companions who have not started either.
+	 * leaves the queue with those of its companions who have not started either; their places free at {@code now}.
 	 *
 	 * @param waiting the agents in the list, in FIFO order; people in service may be missing
 	 * @return the groups with at least one companion that joined in this observation
@@ -196,7 +199,7 @@ public final class CablecarStationState {
 		List<PassengerRef> gone = queue.values().stream()
 				.filter(m -> !m.isCompanion() && !present.contains(m.id()) && !inService.containsKey(m.id())).toList();
 		for (PassengerRef agent : gone) {
-			queue.remove(agent.id());
+			leave(agent, now);
 			Group group = groups.get(agent.personId());
 			if (group == null) {
 				continue;
@@ -204,7 +207,7 @@ public final class CablecarStationState {
 			group.waiting--;
 			List<PassengerRef> waitingCompanions = queue.values().stream().filter(m -> m.isCompanion()
 					&& m.personId().equals(agent.personId()) && !inService.containsKey(m.id())).toList();
-			waitingCompanions.forEach(m -> queue.remove(m.id()));
+			waitingCompanions.forEach(m -> leave(m, now));
 			group.waiting -= waitingCompanions.size();
 			// companions in service keep the group, and so their exit, until release
 			if (group.waiting == 0) {
@@ -212,6 +215,20 @@ public final class CablecarStationState {
 			}
 		}
 		return joined;
+	}
+
+	/**
+	 * The member left the station without starting to board: forgets the queue entry, the first-seen time and the
+	 * place. With a waiting area limit the place frees at {@code now}, as if the member had started boarding then, so
+	 * the member <i>C</i> places behind is inside from {@code max(firstSeen, now)} (§10.1).
+	 */
+	private void leave(PassengerRef member, double now) {
+		queue.remove(member.id());
+		firstSeen.remove(member.id());
+		Integer place = places.remove(member.id());
+		if (place != null) {
+			boardingStartByPlace.set(place, now);
+		}
 	}
 
 	private void enqueue(PassengerRef member) {
