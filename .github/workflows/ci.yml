@@ -30,3 +30,17 @@ jobs:
           java-version: '25'
           cache: maven
       - run: ./mvnw -B verify -Pcapacity-learning -Dmatsim.version=${{ vars.MATSIM_FIXED_VERSION }}
+
+  siouxfalls-smoke:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: ./mvnw -B -Prunner -DskipTests package
+      - run: java -Xmx6g -jar target/cablecar-*-runner.jar --config scenarios/siouxfalls/config.xml --output out --iterations 1
+      - run: scripts/ci/check-siouxfalls-smoke.sh out

@@ -1,0 +1,28 @@
+# Defaults fingerprint of the grid run, 2 iterations, seed 4711.
+# Regenerate with -Dcablecar.fingerprint.update=true (see DefaultsInvarianceTest).
+[eventCountsByType]
+PersonEntersPtVehicle=14
+PersonEntersVehicle=5060
+PersonLeavesPtVehicle=14
+PersonLeavesVehicle=5056
+TransitDriverStarts=5016
+VehicleArrivesAtFacility=14908
+VehicleDepartsAtFacility=14908
+actend=100
+actstart=100
+arrival=5112
+cablecarPassengerService=98
+cablecarStopVisitClosed=14412
+departure=5116
+entered link=428
+left link=428
+stuckAndAbort=124
+travelled=42
+vehicle aborts=4
+vehicle enters traffic=212
+vehicle leaves traffic=208
+waitingForPt=58
+[cablecarBoardingsByFacility]
+cc_AC_A=44
+[executedScoreSum]
+2093.642402
