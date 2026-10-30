@@ -139,6 +139,7 @@
 				<version>3.4.1</version>
 				<executions>
 					<execution>
+						<id>test-jar</id>
 						<goals>
 							<goal>test-jar</goal>
 						</goals>
@@ -161,6 +162,17 @@
 			<id>release</id>
 			<build>
 				<plugins>
+					<plugin>
+						<!-- the test classes are not part of a release -->
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-jar-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>test-jar</id>
+								<phase>none</phase>
+							</execution>
+						</executions>
+					</plugin>
 					<plugin>
 						<groupId>org.apache.maven.plugins</groupId>
 						<artifactId>maven-source-plugin</artifactId>

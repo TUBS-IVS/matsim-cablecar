@@ -27,12 +27,15 @@ import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readPassengers;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import java.util.zip.GZIPInputStream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -64,7 +67,7 @@ import org.matsim.testcases.MatsimTestUtils;
 class GridAnalysisTest {
 
 	private static final String[] FILES = { "cablecar_stations.csv", "cablecar_queue_per_minute.csv",
-		"cablecar_passengers.csv.gz", "cablecar_trajectories.json", "cablecar_vehicles.json" };
+		"cablecar_passengers.csv.gz", "cablecar_trajectories.json", "cablecar_vehicles.json.gz" };
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -161,9 +164,14 @@ class GridAnalysisTest {
 	void vehicleAnimationFileFollowsTheRecordedFormat() throws IOException {
 		run("vehicles", config("vehicles", "fixture-6seat.xml"), 13);
 
-		File file = new File(iterationFile("vehicles", 0, "cablecar_vehicles.json"));
+		File file = new File(iterationFile("vehicles", 0, "cablecar_vehicles.json.gz"));
 		assertThat(file).exists();
-		JsonNode root = new ObjectMapper().readTree(file);
+		JsonNode root;
+		try (InputStream in = new GZIPInputStream(new FileInputStream(file))) {
+			root = new ObjectMapper().readTree(in);
+		}
+		JsonNode features = new ObjectMapper()
+			.readTree(new File(iterationFile("vehicles", 0, "cablecar_trajectories.json"))).get("features");
 		assertThat(root.get("drtRequests").isArray()).isTrue();
 		JsonNode trips = root.get("trips");
 		assertThat(trips).hasSize(3); // fixture-6seat has three cabin runs
@@ -176,6 +184,20 @@ class GridAnalysisTest {
 			assertThat(trip.get("timestamps")).hasSize(n);
 			assertThat(trip.get("passengers")).hasSize(n);
 			assertThat(trip.get("occupancy")).hasSize(n);
+			// the points and times are those of the matching run in the trajectories: same order of lon and lat, same transform
+			JsonNode coordinates = null;
+			for (JsonNode feature : features) {
+				if (feature.get("properties").get("vehicle").asText().equals(trip.get("id").asText())) {
+					coordinates = feature.get("geometry").get("coordinates");
+				}
+			}
+			assertThat(coordinates).as("trajectory of " + trip.get("id")).isNotNull();
+			assertThat(coordinates).hasSize(n);
+			for (int i = 0; i < n; i++) {
+				assertThat(trip.get("path").get(i).get(0).asDouble()).isCloseTo(coordinates.get(i).get(0).asDouble(), within(1e-6));
+				assertThat(trip.get("path").get(i).get(1).asDouble()).isCloseTo(coordinates.get(i).get(1).asDouble(), within(1e-6));
+				assertThat(trip.get("timestamps").get(i).asDouble()).isCloseTo(coordinates.get(i).get(3).asDouble(), within(0.05));
+			}
 			for (JsonNode point : trip.get("path")) {
 				assertThat(point).hasSize(2); // [lon, lat]
 				assertThat(point.get(0).asDouble()).isBetween(-180.0, 180.0);

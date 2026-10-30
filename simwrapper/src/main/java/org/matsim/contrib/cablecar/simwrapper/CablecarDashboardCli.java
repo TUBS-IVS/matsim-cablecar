@@ -34,6 +34,7 @@ import java.util.stream.Stream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.cablecar.analysis.CablecarReanalysis;
+import org.matsim.contrib.cablecar.analysis.CablecarVehicleAnimationWriter;
 import org.matsim.simwrapper.SimWrapper;
 
 /**
@@ -92,7 +93,7 @@ public final class CablecarDashboardCli {
 				simWrapper.addDashboard(new CablecarDashboard());
 				simWrapper.generate(scratch);
 				Path yaml = out.resolve(DASHBOARD_FILE);
-				Files.move(scratch.resolve("dashboard-1.yaml"), yaml, StandardCopyOption.REPLACE_EXISTING);
+				Files.move(generated(scratch), yaml, StandardCopyOption.REPLACE_EXISTING);
 				return yaml;
 			} finally {
 				try (Stream<Path> files = Files.walk(scratch)) {
@@ -101,6 +102,18 @@ public final class CablecarDashboardCli {
 			}
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot write the dashboard to " + out, e);
+		}
+	}
+
+	/** The one dashboard file SimWrapper generated in {@code scratch}; anything else is an error. */
+	static Path generated(Path scratch) throws IOException {
+		try (Stream<Path> files = Files.list(scratch)) {
+			List<Path> yamls = files.filter(p -> p.getFileName().toString().matches("dashboard-.*\\.yaml")).toList();
+			if (yamls.size() != 1) {
+				throw new IllegalStateException("SimWrapper was expected to generate exactly one dashboard file, but made "
+						+ yamls.size() + ": " + yamls);
+			}
+			return yamls.getFirst();
 		}
 	}
 
@@ -126,7 +139,7 @@ public final class CablecarDashboardCli {
 		return reanalysed;
 	}
 
-	/** Whether {@code directory} has the over-iteration KPI file and the station file of some iteration. */
+	/** Whether {@code directory} has the over-iteration KPI file and, in some iteration, the station file and the animation file. */
 	static boolean hasAnalysisFiles(Path directory) {
 		if (!Files.isDirectory(directory)) {
 			return false;
@@ -140,7 +153,9 @@ public final class CablecarDashboardCli {
 		}
 		for (Path dir : iterationDirectories(directory)) {
 			try (Stream<Path> files = Files.list(dir)) {
-				if (files.anyMatch(p -> p.getFileName().toString().endsWith("cablecar_stations.csv"))) {
+				List<String> names = files.map(p -> p.getFileName().toString()).toList();
+				if (names.stream().anyMatch(n -> n.endsWith("cablecar_stations.csv"))
+						&& names.stream().anyMatch(n -> n.endsWith(CablecarVehicleAnimationWriter.FILE))) {
 					return true;
 				}
 			} catch (IOException e) {

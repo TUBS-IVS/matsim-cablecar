@@ -105,11 +105,48 @@ class CablecarDashboardTest {
 		root.get("subtabs").forEach(t -> tabs.add(t.get("title").asText()));
 		assertThat(tabs).containsExactly(CablecarDashboard.TABS);
 
-		List<String> references = new ArrayList<>();
-		collectFileReferences(root.get("layout"), references);
-		for (String reference : references) {
-			assertThat(yaml.resolveSibling(reference)).as("file named in the dashboard: " + reference).exists();
+		// a tab that has rows must show data: its rows name at least one file, and every file named exists
+		for (JsonNode tab : root.get("subtabs")) {
+			List<String> references = new ArrayList<>();
+			for (JsonNode row : tab.get("rows")) {
+				collectFileReferences(root.get("layout").get(row.asText()), references);
+			}
+			if (tab.get("rows").size() > 0) {
+				assertThat(references).as("files named in the tab " + tab.get("title").asText()).isNotEmpty();
+			}
+			for (String reference : references) {
+				assertThat(yaml.resolveSibling(reference)).as("file named in the dashboard: " + reference).exists();
+			}
 		}
+	}
+
+	/** The version of the module is that of the contrib, which this module's pom repeats as a literal. */
+	@Test
+	void theModuleHasTheVersionOfTheContrib() throws Exception {
+		assertThat(projectVersion(Path.of("pom.xml"))).isEqualTo(projectVersion(Path.of("..", "pom.xml")));
+	}
+
+	private static String projectVersion(Path pom) throws Exception {
+		org.w3c.dom.Document document = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+			.parse(pom.toFile());
+		for (org.w3c.dom.Node node = document.getDocumentElement().getFirstChild(); node != null; node = node.getNextSibling()) {
+			if ("version".equals(node.getNodeName())) {
+				return node.getTextContent().trim();
+			}
+		}
+		throw new IllegalStateException("no <version> in " + pom);
+	}
+
+	@Test
+	void aRunWithoutTheAnimationFileHasNoCompleteAnalysisFiles() throws IOException {
+		Path run = gridRun("noanimation");
+		assertThat(CablecarDashboardCli.hasAnalysisFiles(run)).isTrue();
+		try (Stream<Path> files = Files.walk(run)) {
+			for (Path file : files.filter(p -> p.getFileName().toString().endsWith("cablecar_vehicles.json.gz")).toList()) {
+				Files.delete(file);
+			}
+		}
+		assertThat(CablecarDashboardCli.hasAnalysisFiles(run)).isFalse();
 	}
 
 	private static void collectFileReferences(JsonNode node, List<String> references) {

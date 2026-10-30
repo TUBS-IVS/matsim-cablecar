@@ -15,6 +15,8 @@ Build the contrib first, then the module:
 ./mvnw -f simwrapper/pom.xml verify
 ```
 
+Release step: `simwrapper/pom.xml` repeats the version of the contrib's `pom.xml` as a literal, and the module is not built by `release.yml`. When the version in `pom.xml` changes, change it in `simwrapper/pom.xml` in the same commit; `CablecarDashboardTest.theModuleHasTheVersionOfTheContrib` fails otherwise. The contrib's test jar is built for the module's tests and left out of a release (profile `release`).
+
 The module needs the contrib's test classes in its own tests (the grid example); `./mvnw install` therefore also installs the contrib's `test-jar`.
 
 | Class | Job |
@@ -31,11 +33,13 @@ java -cp <classpath> org.matsim.contrib.cablecar.simwrapper.CablecarDashboardCli
 
 The command writes `dashboard-cablecar.yaml` into `--out`, by default into the run directory, where SimWrapper shows it beside the run's other files.
 
-If the run has no cable car analysis files, because it is a run of v1 or `cablecar.analysis` was off, the command first runs `CablecarReanalysis` over every iteration that has an events file `ITERS/it.N/N.events.xml[.gz|.zst]`. The files go to `<run dir>/cablecar-reanalysis`, and the dashboard reads them from there. A run that has neither analysis files nor events files is an error.
+If the run has no cable car analysis files, because it is a run of v1 or `cablecar.analysis` was off, the command first runs `CablecarReanalysis` over every iteration that has an events file `ITERS/it.N/N.events.xml[.gz|.zst]`. The files go to `<run dir>/cablecar-reanalysis`, and the dashboard reads them from there. A run counts as having analysis files only if it has the over-iteration `cablecar_stats.csv` and, in one iteration, both the station file and the animation file `cablecar_vehicles.json.gz`; a run from before the animation file existed is re-analysed too. A run that has neither analysis files nor events files is an error.
+
+The tabs are empty for now. Task 35 fills them, tab by tab; the module's test then checks for each tab that has rows that its views name at least one data file, and that every named file exists.
 
 ## The animation file
 
-`CablecarVehicleAnimationWriter` writes `cablecar_vehicles.json`, one cabin run per trip, in the same iterations as the trajectories (`ITERS/it.N/N.cablecar_vehicles.json`). It uses the geometry and the times of `CablecarTrajectoryExporter` (arrival and departure at the stations, every vertex of a section at the time that is proportional to its arc length), so both files show the same runs. The occupancy is that of the `cablecarStopVisitClosed` event of the visit, companions included.
+`CablecarVehicleAnimationWriter` writes `cablecar_vehicles.json.gz` (gzipped JSON), one cabin run per trip, in the same iterations as the trajectories (`ITERS/it.N/N.cablecar_vehicles.json.gz`). It uses the geometry and the times of `CablecarTrajectoryExporter` (arrival and departure at the stations, every vertex of a section at the time that is proportional to its arc length), so both files show the same runs. The occupancy is that of the `cablecarStopVisitClosed` event of the visit, companions included.
 
 ### The format of SimWrapper's vehicle animation
 
@@ -69,7 +73,7 @@ Sources, read on 2026-10-30:
 
 ### Decision: the Live tab uses the `vehicles` view
 
-The format can carry cabins. A cabin run is a path with timestamps, and the load is the `passengers` value. The Live tab therefore shows `cablecar_vehicles.json` in a `Vehicles` view, and does not link the kepler.gl file (design section 13.3). What the file does with the three limits of the format:
+The viewer reads the file gzipped: for a name that does not end in `json`, `VehicleAnimation.vue` loads the file as a blob and gunzips it (`loadFiles`), and the documentation's example names `drt-vehicles.json.gz`. A cabin run is a path with timestamps, and the load is the `passengers` value. The Live tab therefore shows `cablecar_vehicles.json.gz` in a `Vehicles` view, and does not link the kepler.gl file (design section 13.3). What the file does with the three limits of the format:
 
 - **Colours.** The viewer knows the load classes 0 to 4 only. A cabin holds more than four persons, so `passengers` is the load class of the cabin: 0 for an empty cabin, and 1, 2, 3 or 4 for a load up to 25, 50, 75 and 100 % of its capacity. The persons on board stay in the extra field `occupancy`, with the same indexing as `passengers`.
 - **Extra fields.** `occupancy`, `capacity`, `line`, `route` and `complete` per trip are not part of the format. The viewer ignores them.

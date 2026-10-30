@@ -19,18 +19,20 @@
 
 package org.matsim.contrib.cablecar.analysis;
 
-import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.GZIPOutputStream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Writes the cabin runs of an iteration in the data format of SimWrapper's {@code vehicles} view, the DRT vehicle
+ * Writes the cabin runs of an iteration, gzipped, in the data format of SimWrapper's {@code vehicles} view, the DRT vehicle
  * animation ({@code docs/dashboard.md} records the format and its sources):
  * <pre>
  * {"trips": [{"id": "...", "path": [[lon, lat], ...], "timestamps": [s, ...], "passengers": [0..4, ...], "vendor": 0, ...}],
@@ -45,7 +47,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 public final class CablecarVehicleAnimationWriter {
 
-	public static final String FILE = "cablecar_vehicles.json";
+	public static final String FILE = "cablecar_vehicles.json.gz";
 
 	/** The viewer knows the passenger classes 0 to {@value}. */
 	static final int MAX_CLASS = 4;
@@ -102,7 +104,9 @@ public final class CablecarVehicleAnimationWriter {
 		root.put("trips", trips);
 		root.put("drtRequests", List.of());
 		try {
-			new ObjectMapper().writeValue(new File(file), root);
+			try (OutputStream out = new GZIPOutputStream(new FileOutputStream(file))) {
+				new ObjectMapper().writeValue(out, root);
+			}
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot write " + file, e);
 		}

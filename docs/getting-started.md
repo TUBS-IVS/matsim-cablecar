@@ -39,7 +39,7 @@ Releases are published to GitHub Packages. From v1.1.0 on, add the repository an
 
 GitHub Packages needs a login even for reading. Put a `<server>` with the id `github`, your GitHub user name and a personal access token with the `read:packages` scope into `~/.m2/settings.xml`.
 
-A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag and deploys. A release contains the jar, its sources and its javadoc. Started by hand, the workflow only builds the runner jar and deploys nothing.
+A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag and deploys. A release contains the jar, its sources and its javadoc. Started by hand, the workflow only builds the runner jar and deploys nothing. The dashboard module `simwrapper/` is not part of the release. It repeats the version of `pom.xml` as a literal, so change `simwrapper/pom.xml` when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
 
 ## Runner jar
 
