@@ -119,9 +119,33 @@ The energy model inputs are also in the cable car blocks (they are the same at b
 | `ropeMassKgPerM` | 10 | 8 | 8 | 8 | same | A2 pdf p15 / printed p12, Table B-14: Förderseil 10 kg per m, Zugseil 8 kg per m. |
 | `kwhPerCabinHour` | 7.0 | 8.0 | 8.5 | 8.5 | MDG, TDG, TDG_TRI derived; BDG unsourced | MDG: Bonn 7.6, ski line 5.75. TDG: Wuppertal 8.6 (A8a pdf p17 / printed p11). BDG: interpolated. |
 | `kwPerKmOfLine` | 150 | 140 | 137 | 137 | same | MDG: Doha 125 to 150, Bonn 191. TDG: Wuppertal 2.2 GWh a year over 16 h x 365 on 2.75 km. BDG: interpolated. |
+| `calibrationFactor` | 1.57678 | 0.37657 | 0.37657 | 0.37657 | derived | B1, B4 (MDG), A8, A8a (TDG, BDG and TDG_TRI): see "Energy calibration" below |
 
-The cable car cost formulas are those of the design (section 12.2): capital is the sum over the three components of share x capex x AF(*i*, *n*) / 365, with AF(*i*, *n*) = *i* / (1 − (1 + *i*)^−*n*). With the default split and 1.7 % the blended factor is 0.0417 per year. The calibration factors of the energy model are added with the energy model.
+The cable car cost formulas are those of the design (section 12.2): capital is the sum over the three components of share x capex x AF(*i*, *n*) / 365, with AF(*i*, *n*) = *i* / (1 − (1 + *i*)^−*n*). With the default split and 1.7 % the blended factor is 0.0417 per year. The calibration factors of the energy model are explained under "Energy calibration".
 
+
+### Energy calibration
+
+The physics model of the hourly energy (design section 12.3, `CablecarEnergyModel`) is multiplied by a `calibrationFactor` per technology, so that it reproduces the average power of its anchor line with that line's inputs. The factor is computed once from the inputs below and written into the defaults (status `derived`). A test (`CablecarEnergyModelTest.calibrationFactorsReproduceTheAnchors`) recomputes it and checks that the model gives 725 kW (Bonn) and 377 kW (Wuppertal) within 0.5 kW.
+
+| Input | MDG, anchor Bonn (B1, B4) | TDG, anchor Wuppertal (A8, A8a) |
+|---|---|---|
+| Line length, stations, cabins in service | 3.8 km, 5, 95 | 2.75 km, 3, 44 |
+| Rope speed | 6 m/s | 7.5 m/s |
+| Hours of operation | 17 | 16 (assumed) |
+| Persons per cabin (average over the line) | 1.6 (15,000 a day) | 8 (assumed) |
+| Persons on the line at one time | 152 | 352 |
+| Flow, both directions together | 864 persons an hour | 3,456 persons an hour |
+| Height difference | none given, taken as 0 | 165 m; equal flows up and down, so the net gravity power is 0 |
+| Cabin mass, rope mass, auxiliaries per station | 500 kg, 10 kg/m, 15 kW (defaults) | 3,500 kg, 8 kg/m, 20 kW (defaults) |
+| Average power of the anchor | 725 kW (4.5 GWh a year) | 377 kW (2.2 GWh a year) |
+| Factor | 1.57678 | 0.37657 |
+
+- The MDG factor is above 1, as expected for the sourced resistance (design 12.3: the model is 17 to 36 % below Bonn). The TDG factor is below 1: with the Table B-14 cabin mass of 3,500 kg (3S guide value), 44 cabins and the sourced resistance, the uncalibrated model gives about 1,000 kW, 2.7 times the Wuppertal planning figure. The factor absorbs that, so for TDG it is a fitted constant and not a correction of a small gap.
+- BDG and TDG_TRI take the TDG factor, because bicable and tricable lines both run on track ropes (design 12.3). BDG masses are the TDG values, unscaled.
+- The factors change when the energy inputs change. If a cost file overrides a mass or the auxiliaries, the factor still fits the defaults' inputs, not the override.
+- The anchors are planning figures (status L), the Wuppertal hours, load and the height flows are assumptions, and Bonn's height difference is unknown.
+- The modes `perCabinHour` and `kwPerKm` do not use the factor. The caller of `CablecarEnergyModel.perHour` chooses the mode; the parameter file has no mode.
 ### Buses
 
 | Parameter | `diesel40ft_US` | `battery40ft_US` | `diesel12m_DE` | `battery12m_DE` |
@@ -180,6 +204,7 @@ The register of the research notes has 60 entries; these are the ones the defaul
 | A8, A8a | P | Wuppertal Seilbahn NKU: Anlage 03 "Standardisierte Bewertung, Nutzen-Kosten-Untersuchung", March 2017 (price base 2006); AE5 "Erwartbare Investitions- und Betriebskosten I" (2016); OPB Stellungnahme. https://www.wuppertal.de/pdf/Anlage_03_Standardisierte_Bewertung__Nutzen-Kosten-Untersuchung_.pdf | Maintenance 1.2 %, foundation lifetime 50 years, staffing, energy 2.2 GWh |
 | B1 | D | SWB Bus und Bahn, "Neuer Sachstand zur Bonner Seilbahn". https://www.swb-busundbahn.de/aktuelle-meldungen/details/neuer-sachstand-zur-bonner-seilbahn/ | Bonn 2026 figures (3.9 M EUR a year) |
 | B3 | S | Bonn, info poster "Nutzen-Kosten-Untersuchung, Die Rechnung". https://www.bonn.de/medien-global/amt-61/seilbahn/infoplakate/Seilbahn_Infoplakat_Nutzen-Kosten-Untersuchung_Rechnung.pdf | Bonn 2019: 66 M EUR including the 30 % buffer |
+| B4 | S | Bonn city page "Sicherheit, Betrieb und Technik". https://www.bonn.de/themen-entdecken/verkehr-mobilitaet/seilbahn/inhaltsseiten/zu-sicherheit-betrieb-und-technik-.php (the page returns 403; read through a search tool's text extraction) | Bonn energy (about 4.5 GWh a year, 725 kW average) and hours (17 h a day) |
 | B25 | B | Tahmasseby (2021), Doha cable car study, Journal of Unmanned Vehicle Systems. https://cdnsciencepub.com/doi/full/10.1139/juvs-2020-0028 | Insurance (Burnaby), Doha energy per km |
 | B27 | B | Szlosarek et al. (2019), Public Transport 11: 617-635. https://link.springer.com/article/10.1007/s12469-019-00212-1 | Energy model: μ, efficiency 0.90, 4 % air resistance, 80 kg per person |
 | C1 | D | NTD, data.transportation.gov, Sioux Area Metro (NTD ID 80002): `ekg5-frzt`, `wwdp-t4re`, `dkxx-zjd6`, `j5uj-anzx`, `8ehq-7his`, `nimp-626k`, `uyv8-9jek`, filtered by `ntd_id=80002` | Bus operations, maintenance, fuel economy, overhead, wages |

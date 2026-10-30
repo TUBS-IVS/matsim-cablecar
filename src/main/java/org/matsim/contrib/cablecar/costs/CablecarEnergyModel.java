@@ -1,0 +1,206 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.costs;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
+import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
+
+/**
+ * The hourly electric energy of a cable car line (design section 12.3).
+ *
+ * <p>
+ * The physics mode is the steady-state model of Szlosarek et al. (2019), per clock hour {@code h}:
+ *
+ * <pre>
+ * m_mov(h)  = ropeMass * 2L + cabinsInService * (cabinMass + passengersPerCabin(h) * paxMass)
+ * mu(v)     = rollingResistanceBase + rollingResistancePerMps * v
+ * P_roll(h) = mu(v) * g * m_mov(h) * v * (1 + airDragShareOfRolling)
+ * P_grav(h) = g * paxMass * sum over sections of dh_s * (upFlow_s(h) - downFlow_s(h)) / 3600
+ * P_el(h)   = calibrationFactor * (max(P_roll + P_grav, 0) + stations * stationAux) / driveEfficiency
+ *             - regenEnabled * regenEfficiency * max(-(P_roll + P_grav), 0)
+ * </pre>
+ *
+ * The passengers per cabin are the passengers on the line at one time (the flows times the section length over the
+ * rope speed) divided by the cabins in service. The other two modes are quick estimates: {@link Mode#PER_CABIN_HOUR}
+ * (a rate times the cabins in service) and {@link Mode#KW_PER_KM} (a rate times the line length). The caller chooses
+ * the mode, not the parameter file.
+ */
+public final class CablecarEnergyModel {
+
+	private static final double G = 9.81;
+
+	private CablecarEnergyModel() {
+	}
+
+	/** The way the energy of an hour is computed. */
+	public enum Mode {
+		PHYSICS, PER_CABIN_HOUR, KW_PER_KM
+	}
+
+	/**
+	 * The passengers of one section in one clock hour. A section is a stretch of the line between two stations, seen
+	 * from both directions at once.
+	 *
+	 * @param sectionId the section, the key of {@link EnergyInputs#sectionHeightDifferenceM()}
+	 * @param hour the clock hour
+	 * @param upPassengers the passengers travelling towards the higher end of the section in that hour
+	 * @param downPassengers the passengers travelling towards the lower end in that hour
+	 * @param lengthM the length of the section in metres
+	 */
+	public record SectionHourLoad(String sectionId, int hour, double upPassengers, double downPassengers, double lengthM) {
+	}
+
+	/**
+	 * What the model needs from the run.
+	 *
+	 * @param lineLengthM the length of the line in metres (one direction)
+	 * @param stations the number of stations
+	 * @param cabinsInService the cabins in service, round-trip time over headway
+	 * @param ropeSpeedMps the rope speed in m/s
+	 * @param loads the section loads of the hours; an hour without a load has no passengers
+	 * @param sectionHeightDifferenceM the height difference of a section in metres, positive when the "up" end is higher;
+	 *            a section without an entry is flat
+	 * @param firstHour the first clock hour of operation
+	 * @param lastHour the last clock hour of operation, inclusive
+	 */
+	public record EnergyInputs(double lineLengthM, int stations, int cabinsInService, double ropeSpeedMps, List<SectionHourLoad> loads,
+			Map<String, Double> sectionHeightDifferenceM, int firstHour, int lastHour) {
+
+		public EnergyInputs {
+			loads = List.copyOf(loads);
+			sectionHeightDifferenceM = Map.copyOf(sectionHeightDifferenceM);
+		}
+	}
+
+	/**
+	 * The parameters of the model, with the names of the parameter file.
+	 *
+	 * @param mode the mode
+	 * @param rollingResistanceBase the base of mu
+	 * @param rollingResistancePerMps the speed term of mu in s/m
+	 * @param driveEfficiency the efficiency of the drive
+	 * @param airDragShareOfRolling the air resistance as a share of the rolling power
+	 * @param paxMassKg the mass of a passenger
+	 * @param cabinMassKg the mass of a cabin
+	 * @param ropeMassKgPerM the mass of the rope per metre
+	 * @param stationAuxKw the auxiliary power per station
+	 * @param calibrationFactor the factor of the technology
+	 * @param regenEnabled whether regeneration is switched on
+	 * @param regenEfficiency the share of the downhill power that is fed back
+	 * @param kwhPerCabinHour the rate of {@link Mode#PER_CABIN_HOUR}
+	 * @param kwPerKmOfLine the rate of {@link Mode#KW_PER_KM}
+	 */
+	public record EnergyParameters(Mode mode, double rollingResistanceBase, double rollingResistancePerMps, double driveEfficiency,
+			double airDragShareOfRolling, double paxMassKg, double cabinMassKg, double ropeMassKgPerM, double stationAuxKw,
+			double calibrationFactor, boolean regenEnabled, double regenEfficiency, double kwhPerCabinHour, double kwPerKmOfLine) {
+
+		/** The parameters of the technology at the price level; physics mode, regeneration off. */
+		public static EnergyParameters of(CostParameters costs, String technology, PriceLevel level) {
+			CablecarCosts c = costs.cablecar(technology, level);
+			return new EnergyParameters(Mode.PHYSICS, c.rollingResistanceBase().value(), c.rollingResistancePerMps().value(),
+					c.driveEfficiency().value(), c.airDragShareOfRolling().value(), c.paxMassKg().value(), c.cabinMassKg().value(),
+					c.ropeMassKgPerM().value(), c.stationAuxKw().value(), c.calibrationFactor().value(), false,
+					c.regenEfficiency().value(), c.kwhPerCabinHour().value(), c.kwPerKmOfLine().value());
+		}
+
+		/** The parameters of the technology at the scenario's price level. */
+		public static EnergyParameters of(CostParameters costs, String technology) {
+			return of(costs, technology, costs.cablecarPriceLevel());
+		}
+
+		public EnergyParameters withMode(Mode newMode) {
+			return new EnergyParameters(newMode, rollingResistanceBase, rollingResistancePerMps, driveEfficiency, airDragShareOfRolling,
+					paxMassKg, cabinMassKg, ropeMassKgPerM, stationAuxKw, calibrationFactor, regenEnabled, regenEfficiency,
+					kwhPerCabinHour, kwPerKmOfLine);
+		}
+
+		public EnergyParameters withRegeneration(boolean enabled) {
+			return new EnergyParameters(mode, rollingResistanceBase, rollingResistancePerMps, driveEfficiency, airDragShareOfRolling,
+					paxMassKg, cabinMassKg, ropeMassKgPerM, stationAuxKw, calibrationFactor, enabled, regenEfficiency, kwhPerCabinHour,
+					kwPerKmOfLine);
+		}
+
+		public EnergyParameters withCalibrationFactor(double factor) {
+			return new EnergyParameters(mode, rollingResistanceBase, rollingResistancePerMps, driveEfficiency, airDragShareOfRolling,
+					paxMassKg, cabinMassKg, ropeMassKgPerM, stationAuxKw, factor, regenEnabled, regenEfficiency, kwhPerCabinHour,
+					kwPerKmOfLine);
+		}
+	}
+
+	/**
+	 * The energy of one clock hour. In the empirical modes only {@code pElKw} and {@code kWh} are set.
+	 *
+	 * @param hour the clock hour
+	 * @param pRollKw the rolling and air resistance power, before calibration
+	 * @param pGravKw the gravity power of the net upward flow; negative when more passengers go down
+	 * @param pAuxKw the auxiliary power of the stations
+	 * @param pElKw the electric power of the hour, after calibration and regeneration
+	 * @param regeneratedKw the power fed back, zero when regeneration is off
+	 * @param kWh the energy of the hour, {@code pElKw} over one hour
+	 */
+	public record HourEnergy(int hour, double pRollKw, double pGravKw, double pAuxKw, double pElKw, double regeneratedKw, double kWh) {
+	}
+
+	/** The energy of every clock hour from the first to the last hour of the inputs. */
+	public static List<HourEnergy> perHour(EnergyInputs inputs, EnergyParameters parameters) {
+		Map<Integer, List<SectionHourLoad>> byHour = new HashMap<>();
+		for (SectionHourLoad l : inputs.loads()) {
+			byHour.computeIfAbsent(l.hour(), h -> new ArrayList<>()).add(l);
+		}
+		List<HourEnergy> result = new ArrayList<>();
+		for (int hour = inputs.firstHour(); hour <= inputs.lastHour(); hour++) {
+			result.add(switch (parameters.mode()) {
+				case PHYSICS -> physics(hour, byHour.getOrDefault(hour, List.of()), inputs, parameters);
+				case PER_CABIN_HOUR -> empirical(hour, parameters.kwhPerCabinHour() * inputs.cabinsInService());
+				case KW_PER_KM -> empirical(hour, parameters.kwPerKmOfLine() * inputs.lineLengthM() / 1000.0);
+			});
+		}
+		return result;
+	}
+
+	private static HourEnergy empirical(int hour, double kw) {
+		return new HourEnergy(hour, 0, 0, 0, kw, 0, kw);
+	}
+
+	private static HourEnergy physics(int hour, List<SectionHourLoad> loads, EnergyInputs in, EnergyParameters p) {
+		double v = in.ropeSpeedMps();
+		double passengersOnLine = 0;
+		double netUpMetres = 0;
+		for (SectionHourLoad l : loads) {
+			passengersOnLine += (l.upPassengers() + l.downPassengers()) / 3600.0 * l.lengthM() / v;
+			netUpMetres += (l.upPassengers() - l.downPassengers()) * in.sectionHeightDifferenceM().getOrDefault(l.sectionId(), 0.0);
+		}
+		double passengersPerCabin = in.cabinsInService() > 0 ? passengersOnLine / in.cabinsInService() : 0;
+		double massKg = p.ropeMassKgPerM() * 2 * in.lineLengthM() + in.cabinsInService() * (p.cabinMassKg() + passengersPerCabin * p.paxMassKg());
+		double mu = p.rollingResistanceBase() + p.rollingResistancePerMps() * v;
+		double pRollKw = mu * G * massKg * v * (1 + p.airDragShareOfRolling()) / 1000.0;
+		double pGravKw = G * p.paxMassKg() * netUpMetres / 3600.0 / 1000.0;
+		double pAuxKw = in.stations() * p.stationAuxKw();
+		double mechanical = pRollKw + pGravKw;
+		double regeneratedKw = p.regenEnabled() ? p.regenEfficiency() * Math.max(-mechanical, 0) : 0;
+		double pElKw = p.calibrationFactor() * (Math.max(mechanical, 0) + pAuxKw) / p.driveEfficiency() - regeneratedKw;
+		return new HourEnergy(hour, pRollKw, pGravKw, pAuxKw, pElKw, regeneratedKw, pElKw);
+	}
+}

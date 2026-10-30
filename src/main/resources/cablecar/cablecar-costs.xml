@@ -28,6 +28,7 @@
 		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
 		<param name="kwhPerCabinHour" value="7.0" unit="kWh per cabin-hour" status="derived" source="R2, B1, B27: Bonn 7.6, ski line 5.75 kWh per cabin-hour"/>
 		<param name="kwPerKmOfLine" value="150" unit="kW/km" status="derived" source="R2, B25: Doha 125-150 kW/km, Bonn 191"/>
+		<param name="calibrationFactor" value="1.57678" unit="1" status="derived" source="B1, B4: 725 kW (Bonn, 4.5 GWh a year) divided by the physics model with the Bonn inputs of docs/costs.md (Energy calibration)"/>
 	</cablecar>
 	<cablecar technology="BDG" priceLevel="EU">
 		<param name="capexPerKmAllIn" value="30000000.0" unit="USD/km" status="unsourced" source="Unsourced: interpolated between MDG and TDG, no bicable cost data found; range 15-55 M"/>
@@ -54,6 +55,7 @@
 		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
 		<param name="kwhPerCabinHour" value="8.0" unit="kWh per cabin-hour" status="unsourced" source="Unsourced: interpolation between MDG and TDG"/>
 		<param name="kwPerKmOfLine" value="140" unit="kW/km" status="unsourced" source="Unsourced: interpolation between MDG and TDG"/>
+		<param name="calibrationFactor" value="0.37657" unit="1" status="derived" source="A8, A8a: the TDG factor, because bicable and tricable lines run on track ropes (design 12.3)"/>
 	</cablecar>
 	<cablecar technology="TDG" priceLevel="EU">
 		<param name="capexPerKmAllIn" value="40000000.0" unit="USD/km" status="derived" source="R1: median of Toulouse, Wuppertal, Koblenz, Burnaby; range 25-70 M"/>
@@ -80,6 +82,7 @@
 		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
 		<param name="kwhPerCabinHour" value="8.5" unit="kWh per cabin-hour" status="derived" source="A8a pdf p17 / printed p11: Wuppertal 8.6 kWh per cabin-hour"/>
 		<param name="kwPerKmOfLine" value="137" unit="kW/km" status="derived" source="A8a pdf p17 / printed p11: Wuppertal 2.2 GWh a year on 16 h x 365, 2.75 km"/>
+		<param name="calibrationFactor" value="0.37657" unit="1" status="derived" source="A8, A8a: 377 kW (Wuppertal, 2.2 GWh a year) divided by the physics model with the Wuppertal inputs of docs/costs.md (Energy calibration)"/>
 	</cablecar>
 	<cablecar technology="TDG_TRI" priceLevel="EU">
 		<param name="capexPerKmAllIn" value="40000000.0" unit="USD/km" status="derived" source="R1: same as TDG (designer's call, spec appendix A); range 25-70 M"/>
@@ -106,6 +109,7 @@
 		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
 		<param name="kwhPerCabinHour" value="8.5" unit="kWh per cabin-hour" status="derived" source="A8a: TDG value (Wuppertal 8.6 kWh per cabin-hour)"/>
 		<param name="kwPerKmOfLine" value="137" unit="kW/km" status="derived" source="A8a: TDG value (Wuppertal)"/>
+		<param name="calibrationFactor" value="0.37657" unit="1" status="derived" source="A8, A8a: the TDG factor, because bicable and tricable lines run on track ropes (design 12.3)"/>
 	</cablecar>
 	<cablecar technology="MDG" priceLevel="US">
 		<param name="capexPerKmAllIn" value="50000000.0" unit="USD/km" status="derived" source="R3, P1, P3, P5: median of US urban proposals (Austin, Branson, Burnaby, Georgetown-Rosslyn) about 54, rounded to 50; range 25-110 M (judgement)"/>
@@ -132,6 +136,7 @@
 		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
 		<param name="kwhPerCabinHour" value="7.0" unit="kWh per cabin-hour" status="derived" source="R2, B1, B27: Bonn 7.6, ski line 5.75 kWh per cabin-hour"/>
 		<param name="kwPerKmOfLine" value="150" unit="kW/km" status="derived" source="R2, B25: Doha 125-150 kW/km, Bonn 191"/>
+		<param name="calibrationFactor" value="1.57678" unit="1" status="derived" source="B1, B4: 725 kW (Bonn, 4.5 GWh a year) divided by the physics model with the Bonn inputs of docs/costs.md (Energy calibration)"/>
 	</cablecar>
 	<cablecar technology="BDG" priceLevel="US">
 		<param name="capexPerKmAllIn" value="60000000.0" unit="USD/km" status="unsourced" source="Unsourced: interpolation, no US bicable data; range 30-110 M (R3)"/>
@@ -158,6 +163,7 @@
 		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
 		<param name="kwhPerCabinHour" value="8.0" unit="kWh per cabin-hour" status="unsourced" source="Unsourced: interpolation between MDG and TDG"/>
 		<param name="kwPerKmOfLine" value="140" unit="kW/km" status="unsourced" source="Unsourced: interpolation between MDG and TDG"/>
+		<param name="calibrationFactor" value="0.37657" unit="1" status="derived" source="A8, A8a: the TDG factor, because bicable and tricable lines run on track ropes (design 12.3)"/>
 	</cablecar>
 	<cablecar technology="TDG" priceLevel="US">
 		<param name="capexPerKmAllIn" value="70000000.0" unit="USD/km" status="derived" source="R3, P1, P4, P5: Burnaby 58-72, Georgetown-Rosslyn 101-113, Portland 91 (upper check); range 45-120 M"/>
@@ -184,6 +190,7 @@
 		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
 		<param name="kwhPerCabinHour" value="8.5" unit="kWh per cabin-hour" status="derived" source="A8a pdf p17 / printed p11: Wuppertal 8.6 kWh per cabin-hour"/>
 		<param name="kwPerKmOfLine" value="137" unit="kW/km" status="derived" source="A8a pdf p17 / printed p11: Wuppertal 2.2 GWh a year on 16 h x 365, 2.75 km"/>
+		<param name="calibrationFactor" value="0.37657" unit="1" status="derived" source="A8, A8a: 377 kW (Wuppertal, 2.2 GWh a year) divided by the physics model with the Wuppertal inputs of docs/costs.md (Energy calibration)"/>
 	</cablecar>
 	<cablecar technology="TDG_TRI" priceLevel="US">
 		<param name="capexPerKmAllIn" value="70000000.0" unit="USD/km" status="derived" source="R3: same as TDG; range 45-120 M"/>
@@ -210,6 +217,7 @@
 		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
 		<param name="kwhPerCabinHour" value="8.5" unit="kWh per cabin-hour" status="derived" source="A8a: TDG value (Wuppertal 8.6 kWh per cabin-hour)"/>
 		<param name="kwPerKmOfLine" value="137" unit="kW/km" status="derived" source="A8a: TDG value (Wuppertal)"/>
+		<param name="calibrationFactor" value="0.37657" unit="1" status="derived" source="A8, A8a: the TDG factor, because bicable and tricable lines run on track ropes (design 12.3)"/>
 	</cablecar>
 	<busType id="diesel40ft_US">
 		<param name="purchasePrice" value="456000" unit="USD" status="derived" source="C4: US joint contract base price 414,391 USD (Arkansas 2022) times CPI 1.1001; options extra, so a lower bound"/>

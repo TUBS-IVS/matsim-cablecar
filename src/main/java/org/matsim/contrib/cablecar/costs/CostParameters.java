@@ -62,7 +62,7 @@ public final class CostParameters {
 	public static final String OVERHEAD_SHARE_OF_DIRECT_COSTS = "overheadShareOfDirectCosts";
 	public static final String ELECTRICITY_PRICE_PER_KWH = "electricityPricePerKWh";
 
-	// cable car, inputs of the energy model (design section 12.3); optional, the calibration factor is added by the energy model
+	// cable car, inputs of the energy model (design section 12.3); optional; the calibration factor is set by the energy model (Task 32)
 	public static final String ROLLING_RESISTANCE_BASE = "rollingResistanceBase";
 	public static final String ROLLING_RESISTANCE_PER_MPS = "rollingResistancePerMps";
 	public static final String DRIVE_EFFICIENCY = "driveEfficiency";
@@ -74,6 +74,7 @@ public final class CostParameters {
 	public static final String REGEN_EFFICIENCY = "regenEfficiency";
 	public static final String KWH_PER_CABIN_HOUR = "kwhPerCabinHour";
 	public static final String KW_PER_KM_OF_LINE = "kwPerKmOfLine";
+	public static final String CALIBRATION_FACTOR = "calibrationFactor";
 
 	// bus (design section 12.4)
 	public static final String PURCHASE_PRICE = "purchasePrice";
@@ -122,7 +123,8 @@ public final class CostParameters {
 	static {
 		Set<String> cablecar = new TreeSet<>(REQUIRED_CABLECAR);
 		cablecar.addAll(List.of(ROLLING_RESISTANCE_BASE, ROLLING_RESISTANCE_PER_MPS, DRIVE_EFFICIENCY, AIR_DRAG_SHARE_OF_ROLLING,
-				PAX_MASS_KG, CABIN_MASS_KG, ROPE_MASS_KG_PER_M, STATION_AUX_KW, REGEN_EFFICIENCY, KWH_PER_CABIN_HOUR, KW_PER_KM_OF_LINE));
+				PAX_MASS_KG, CABIN_MASS_KG, ROPE_MASS_KG_PER_M, STATION_AUX_KW, REGEN_EFFICIENCY, KWH_PER_CABIN_HOUR, KW_PER_KM_OF_LINE,
+				CALIBRATION_FACTOR));
 		KNOWN_CABLECAR = Set.copyOf(cablecar);
 		Set<String> bus = new TreeSet<>(REQUIRED_BUS);
 		bus.addAll(List.of(CHARGING_INFRASTRUCTURE_PER_BUS, VEHICLE_OPERATIONS_PER_REVENUE_HOUR, VEHICLE_MAINTENANCE_PER_REVENUE_MILE,
@@ -292,6 +294,11 @@ public final class CostParameters {
 
 		public Param kwPerKmOfLine() {
 			return param(KW_PER_KM_OF_LINE);
+		}
+
+		/** The factor that makes the physics model reproduce the anchor line of the technology (design section 12.3). */
+		public Param calibrationFactor() {
+			return param(CALIBRATION_FACTOR);
 		}
 
 		public Param stationStaffOnDuty() {
