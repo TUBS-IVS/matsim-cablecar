@@ -28,6 +28,10 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -38,6 +42,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
 import org.matsim.testcases.MatsimTestUtils;
 
 class CablecarXmlTest {
@@ -59,13 +64,21 @@ class CablecarXmlTest {
 
 	/** Writes a variant of the grid file, with one literal text replaced, and returns its URL. */
 	private URL variant(String name, String from, String to) throws IOException {
+		return variant(name, new String[] { from, to });
+	}
+
+	/** Like the single replacement, with several replacements given as from/to pairs. */
+	private URL variant(String name, String... pairs) throws IOException {
 		String text;
 		try (var in = resource("grid-cablecar.xml").openStream()) {
 			text = new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
 		}
-		assertThat(text).contains(from);
+		for (int i = 0; i < pairs.length; i += 2) {
+			assertThat(text).contains(pairs[i]);
+			text = text.replace(pairs[i], pairs[i + 1]);
+		}
 		File file = new File(utils.getOutputDirectory() + name);
-		Files.writeString(file.toPath(), text.replace(from, to), StandardCharsets.UTF_8);
+		Files.writeString(file.toPath(), text, StandardCharsets.UTF_8);
 		return file.toURI().toURL();
 	}
 
@@ -107,6 +120,46 @@ class CablecarXmlTest {
 		URL url = variant("rope.xml", " ropeCoupling=\"28\"", "");
 		Route ac = CablecarReader.read(url).lines().get(0).routes().get(0);
 		assertThat(ac.stops().get(0).ropeCoupling()).hasValue(24.0);
+	}
+
+	@Test
+	void stationTimesRoundTripThroughXml() throws IOException {
+		URL url = variant("times.xml", "<station id=\"B\" name=\"Middle\"", "<station id=\"B\" accessSeconds=\"60\" egressSeconds=\"30\" name=\"Middle\"");
+		CablecarSpecification first = CablecarReader.read(url);
+		assertThat(first.station("B").accessSeconds()).isEqualTo(60.0);
+		assertThat(first.station("B").egressSeconds()).isEqualTo(30.0);
+		CablecarWriter.write(first, utils.getOutputDirectory() + "times-roundtrip.xml");
+		assertThat(CablecarReader.read(fileUrl(utils.getOutputDirectory() + "times-roundtrip.xml"))).isEqualTo(first);
+	}
+
+	@Test
+	void defaultStationWritesNeitherTimeAndExplicitZeroEgressIsKept() throws IOException {
+		CablecarSpecification plain = CablecarReader.read(resource("grid-cablecar.xml"));
+		CablecarWriter.write(plain, utils.getOutputDirectory() + "plain.xml");
+		String text = Files.readString(new File(utils.getOutputDirectory() + "plain.xml").toPath());
+		assertThat(text).doesNotContain("accessSeconds").doesNotContain("egressSeconds");
+
+		URL url = variant("zero-egress.xml", "<station id=\"B\" name=\"Middle\"",
+				"<station id=\"B\" accessSeconds=\"60\" egressSeconds=\"0\" name=\"Middle\"");
+		CablecarSpecification spec = CablecarReader.read(url);
+		assertThat(spec.station("B").egressSeconds()).isZero();
+		CablecarWriter.write(spec, utils.getOutputDirectory() + "zero-egress-out.xml");
+		String out = Files.readString(new File(utils.getOutputDirectory() + "zero-egress-out.xml").toPath());
+		assertThat(out).contains("egressSeconds=\"0.0\"");
+		Station b = CablecarReader.read(fileUrl(utils.getOutputDirectory() + "zero-egress-out.xml")).station("B");
+		assertThat(b.accessSeconds()).isEqualTo(60.0);
+		assertThat(b.egressSeconds()).isZero();
+	}
+
+	@Test
+	void egressDefaultsToAccess() throws IOException {
+		URL url = variant("access.xml", "<station id=\"B\" name=\"Middle\"", "<station id=\"B\" accessSeconds=\"45\" name=\"Middle\"");
+		Station b = CablecarReader.read(url).station("B");
+		assertThat(b.accessSeconds()).isEqualTo(45.0);
+		assertThat(b.egressSeconds()).isEqualTo(45.0);
+		Station a = CablecarReader.read(resource("grid-cablecar.xml")).station("A");
+		assertThat(a.accessSeconds()).isZero();
+		assertThat(a.egressSeconds()).isZero();
 	}
 
 	@Test
@@ -255,5 +308,175 @@ class CablecarXmlTest {
 		assertThat(first.profile("e").supportMax()).isEqualTo(2.5);
 		CablecarWriter.write(first, utils.getOutputDirectory() + "profiles-out.xml");
 		assertThat(CablecarReader.read(fileUrl(utils.getOutputDirectory() + "profiles-out.xml"))).isEqualTo(first);
+	}
+
+	private static final String TECHNOLOGY_ELEMENTS = "<technology id=\"own\" basedOn=\"MDG\" capacity=\"12\" headwaySeconds=\"10\""
+			+ " ropeSpeedMps=\"6.5\" boardingProfile=\"board\" alightingProfile=\"alight\" ropeCouplingSeconds=\"5\"/>\n"
+			+ "\t<technology id=\"bare\"/>\n\t";
+
+	/** The grid file with two technologies, and a line that names one and gives no operation values. */
+	private URL technologyVariant(String name) throws IOException {
+		return variant(name, "<station id=\"A\"", TECHNOLOGY_ELEMENTS + "<station id=\"A\"",
+				"<line id=\"L1\" cabinType=\"cabin10\">", "<line id=\"L1\" technology=\"own\" cabins=\"4\">",
+				" travelTimeSeconds=\"240\" distanceMeters=\"1540\"", " distanceMeters=\"1540\"",
+				"<route id=\"AC\" firstDeparture=\"06:00:00\" lastDeparture=\"10:00:00\" headwaySeconds=\"12\">",
+				"<route id=\"AC\" firstDeparture=\"06:00:00\" lastDeparture=\"10:00:00\">");
+	}
+
+	@Test
+	void technologyElementsAndLineAttributesAreRead() throws IOException {
+		RawCablecarFile raw = CablecarReader.readRaw(technologyVariant("technology.xml"));
+		assertThat(raw.technologies()).containsExactly(
+				new Technology("own", Optional.of("MDG"), OptionalInt.of(12), OptionalDouble.of(10.0),
+						OptionalDouble.of(6.5), Optional.of("board"), Optional.of("alight"), OptionalDouble.of(5.0)),
+				new Technology("bare", Optional.empty(), OptionalInt.empty(), OptionalDouble.empty(),
+						OptionalDouble.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty()));
+		RawCablecarFile.RawLine line = raw.lines().get(0);
+		assertThat(line.technology()).contains("own");
+		assertThat(line.cabins()).hasValue(4);
+		assertThat(line.cabinType()).isEmpty();
+		assertThat(line.sections().get(0).travelTimeSeconds()).isEmpty();
+		assertThat(line.sections().get(0).distanceMeters()).hasValue(1540.0);
+		assertThat(line.sections().get(1).travelTimeSeconds()).hasValue(240.0);
+		assertThat(line.routes().get(0).headwaySeconds()).isEmpty();
+		assertThat(line.routes().get(1).headwaySeconds()).hasValue(12.0);
+	}
+
+	@Test
+	void stopWindowsAreOptionalInTheRawFile() throws IOException {
+		URL url = variant("windows.xml",
+				"<stop station=\"C\" alightingClose=\"12\" alightingProfile=\"alight\"/>\n\t\t</route>\n\t\t<route id=\"CA\"",
+				"<stop station=\"C\"/>\n\t\t</route>\n\t\t<route id=\"CA\"");
+		RawCablecarFile.RawStop bare = CablecarReader.readRaw(url).lines().get(0).routes().get(0).stops().get(2);
+		assertThat(bare.stationId()).isEqualTo("C");
+		assertThat(bare.alightingClose()).isEmpty();
+		assertThat(bare.boardingOpen()).isEmpty();
+		assertThat(bare.boardingClose()).isEmpty();
+		assertThat(bare.ropeCoupling()).isEmpty();
+		assertThat(bare.alightingProfile()).isEmpty();
+	}
+
+	@Test
+	void technologyFilesAreExpandedByTheReader() throws IOException {
+		URL url = variant("expanded.xml", "<station id=\"A\"", TECHNOLOGY_ELEMENTS + "<station id=\"A\"",
+				"<line id=\"L1\" cabinType=\"cabin10\">", "<line id=\"L1\" technology=\"own\" cabins=\"4\">",
+				" travelTimeSeconds=\"240\" distanceMeters=\"1540\"", " distanceMeters=\"1540\"",
+				" lastDeparture=\"10:00:00\" headwaySeconds=\"12\">", " lastDeparture=\"10:00:00\">");
+		CablecarSpecification spec = CablecarReader.read(url);
+		assertThat(spec.lines().get(0).technology()).contains("own");
+		assertThat(spec.lines().get(0).cabinTypeId()).isEqualTo("own");
+		assertThat(spec.cabinType("own").capacity()).isEqualTo(12);
+	}
+
+	@Test
+	void duplicateAndMisplacedTechnologyElementsFail() throws IOException {
+		URL twice = variant("tech-twice.xml", "<station id=\"A\"",
+				"<technology id=\"t\"/><technology id=\"t\"/><station id=\"A\"");
+		assertThatThrownBy(() -> CablecarReader.readRaw(twice)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("duplicate technology id 't'");
+		URL late = variant("tech-late.xml", "</line>", "</line><technology id=\"t\"/>");
+		assertThatThrownBy(() -> CablecarReader.readRaw(late)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("element 'technology' must come before 'line'");
+		URL attr = variant("tech-attr.xml", "<station id=\"A\"",
+				"<technology id=\"t\" foo=\"1\"/><station id=\"A\"");
+		assertThatThrownBy(() -> CablecarReader.readRaw(attr)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("unknown attribute 'foo'").hasMessageContaining("technology 't'");
+	}
+
+	@Test
+	void missingOperationValuesWithoutTechnologyStillFail() throws IOException {
+		URL url = variant("no-headway.xml", " headwaySeconds=\"12\">", ">");
+		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("missing attribute 'headwaySeconds'").hasMessageContaining("route 'AC'");
+	}
+
+	@Test
+	void technologiesAndLineAttributeRoundTripThroughTheWriter() {
+		CablecarSpecification base = CablecarReader.read(resource("grid-cablecar.xml"));
+		Technology own = new Technology("own", Optional.of("MDG"), OptionalInt.of(12), OptionalDouble.of(10.0),
+				OptionalDouble.of(6.5), Optional.of("board"), Optional.of("alight"), OptionalDouble.of(5.0));
+		Line l = base.lines().get(0);
+		Line withTechnology = new Line(l.id(), l.cabinTypeId(), Optional.of("own"), l.sections(), l.routes());
+		CablecarSpecification spec = new CablecarSpecification(base.geoAnchor(), base.cabinTypes(), base.profiles(),
+				base.sharingRules(), base.stations(), List.of(withTechnology), List.of(own));
+		CablecarWriter.write(spec, utils.getOutputDirectory() + "tech-out.xml");
+		RawCablecarFile raw = CablecarReader.readRaw(fileUrl(utils.getOutputDirectory() + "tech-out.xml"));
+		assertThat(raw.technologies()).containsExactly(own);
+		assertThat(raw.lines().get(0).technology()).contains("own");
+		assertThat(raw.lines().get(0).cabinType()).contains(l.cabinTypeId());
+	}
+
+	@Test
+	void aV1FileReadsToTheSameRawContentAsBefore() {
+		for (URL url : new URL[] { resource("grid-cablecar.xml"), fileUrl("scenarios/siouxfalls/cablecar.xml") }) {
+			CablecarSpecification spec = CablecarReader.read(url);
+			RawCablecarFile raw = CablecarReader.readRaw(url);
+			assertThat(raw.technologies()).isEmpty();
+			assertThat(raw.geoAnchor()).isEqualTo(spec.geoAnchor());
+			assertThat(raw.cabinTypes()).isEqualTo(spec.cabinTypes());
+			assertThat(raw.profiles()).isEqualTo(spec.profiles());
+			assertThat(raw.sharingRules()).isEqualTo(spec.sharingRules());
+			assertThat(raw.stations()).isEqualTo(spec.stations());
+			assertThat(raw.lines()).hasSameSizeAs(spec.lines());
+			for (int i = 0; i < spec.lines().size(); i++) {
+				Line line = spec.lines().get(i);
+				RawCablecarFile.RawLine r = raw.lines().get(i);
+				assertThat(r.id()).isEqualTo(line.id());
+				assertThat(r.cabinType()).contains(line.cabinTypeId());
+				assertThat(r.technology()).isEmpty();
+				assertThat(r.cabins()).isEmpty();
+				assertThat(r.sections()).hasSameSizeAs(line.sections());
+				for (int k = 0; k < line.sections().size(); k++) {
+					Section s = line.sections().get(k);
+					RawCablecarFile.RawSection rs = r.sections().get(k);
+					assertThat(rs.id()).isEqualTo(s.id());
+					assertThat(rs.fromStation()).isEqualTo(s.fromStation());
+					assertThat(rs.toStation()).isEqualTo(s.toStation());
+					assertThat(rs.travelTimeSeconds()).hasValue(s.travelTimeSeconds());
+					assertThat(rs.distanceMeters()).isEqualTo(s.distanceMeters());
+					assertThat(rs.geometry()).isEqualTo(s.geometry());
+				}
+				assertThat(r.routes()).hasSameSizeAs(line.routes());
+				for (int k = 0; k < line.routes().size(); k++) {
+					Route route = line.routes().get(k);
+					RawCablecarFile.RawRoute rr = r.routes().get(k);
+					assertThat(rr.id()).isEqualTo(route.id());
+					assertThat(rr.firstDeparture()).isEqualTo(route.firstDeparture());
+					assertThat(rr.lastDeparture()).isEqualTo(route.lastDeparture());
+					assertThat(rr.headwaySeconds()).hasValue(route.headwaySeconds());
+					assertThat(rr.stops()).hasSameSizeAs(route.stops());
+					for (int j = 0; j < route.stops().size(); j++) {
+						CablecarSpecification.RouteStop st = route.stops().get(j);
+						RawCablecarFile.RawStop rs = rr.stops().get(j);
+						assertThat(rs.stationId()).isEqualTo(st.stationId());
+						assertThat(rs.alightingClose().orElse(0.0)).isEqualTo(st.alightingClose());
+						assertThat(rs.boardingOpen()).isEqualTo(st.boardingOpen());
+						assertThat(rs.boardingClose()).isEqualTo(st.boardingClose());
+						assertThat(rs.ropeCoupling().isPresent() ? rs.ropeCoupling() : rs.boardingClose())
+								.isEqualTo(st.ropeCoupling());
+						assertThat(rs.alightingProfile()).isEqualTo(st.alightingProfile());
+						assertThat(rs.boardingProfile()).isEqualTo(st.boardingProfile());
+						assertThat(rs.sharingRule()).isEqualTo(st.sharingRule());
+						assertThat(rs.waitingAreaSquareMeters()).isEqualTo(st.waitingAreaSquareMeters());
+					}
+				}
+			}
+		}
+	}
+
+	@Test
+	void v1FilesAreWrittenByteIdenticalToBefore() throws IOException {
+		assertWriterOutput("grid-cablecar.xml", "grid.xml", resource("grid-cablecar.xml"));
+		assertWriterOutput("siouxfalls-cablecar.xml", "siouxfalls.xml", fileUrl("scenarios/siouxfalls/cablecar.xml"));
+	}
+
+	/** The golden files were written by the writer before technologies existed. */
+	private void assertWriterOutput(String out, String golden, URL input) throws IOException {
+		CablecarWriter.write(CablecarReader.read(input), utils.getOutputDirectory() + out);
+		byte[] expected;
+		try (var in = CablecarXmlTest.class.getResourceAsStream("/cablecar/writer-golden/" + golden)) {
+			expected = in.readAllBytes();
+		}
+		assertThat(Files.readAllBytes(new File(utils.getOutputDirectory() + out).toPath())).isEqualTo(expected);
 	}
 }

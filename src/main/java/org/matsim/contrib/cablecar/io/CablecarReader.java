@@ -27,10 +27,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.Stack;
 import java.util.stream.Stream;
 
+import org.matsim.contrib.cablecar.io.RawCablecarFile.RawLine;
+import org.matsim.contrib.cablecar.io.RawCablecarFile.RawRoute;
+import org.matsim.contrib.cablecar.io.RawCablecarFile.RawSection;
+import org.matsim.contrib.cablecar.io.RawCablecarFile.RawStop;
+import org.matsim.contrib.cablecar.specification.CablecarPresets;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
@@ -49,6 +55,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.StationVertex;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Truncation;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Vertex;
@@ -59,6 +66,9 @@ import org.xml.sax.Attributes;
 /**
  * Reads a {@code cablecar.xml} file. Throws {@link CablecarFormatException} for everything that violates the
  * format; semantic checks belong to the validator.
+ * <p>
+ * {@link #readRaw(URL)} returns the file as it stands, where the operation values may be left out for a technology to
+ * fill in. {@link #read(URL)} returns the explicit specification, expanded by {@link CablecarPresets}.
  */
 public final class CablecarReader extends MatsimXmlParser {
 
@@ -68,6 +78,7 @@ public final class CablecarReader extends MatsimXmlParser {
 	static final String PROFILE = "serviceTimeProfile";
 	static final String POINT = "point";
 	static final String SHARING_RULE = "sharingRule";
+	static final String TECHNOLOGY = "technology";
 	static final String STATION = "station";
 	static final String LINE = "line";
 	static final String SECTION = "section";
@@ -86,8 +97,10 @@ public final class CablecarReader extends MatsimXmlParser {
 					"truncMin", "truncMax")),
 			Map.entry(POINT, Set.of("value", "cumulativeProbability")),
 			Map.entry(SHARING_RULE, Set.of("id", "partySize", "aloneUpToQueue", "fullFromQueue")),
-			Map.entry(STATION, Set.of("id", "name", "x", "y", "z")),
-			Map.entry(LINE, Set.of("id", "cabinType")),
+			Map.entry(STATION, Set.of("id", "name", "x", "y", "z", "accessSeconds", "egressSeconds")),
+			Map.entry(TECHNOLOGY, Set.of("id", "basedOn", "capacity", "headwaySeconds", "ropeSpeedMps", "boardingProfile",
+					"alightingProfile", "ropeCouplingSeconds")),
+			Map.entry(LINE, Set.of("id", "cabinType", "technology", "cabins")),
 			Map.entry(SECTION, Set.of("id", "from", "to", "travelTimeSeconds", "distanceMeters")),
 			Map.entry(GEOMETRY, Set.of()),
 			Map.entry(VERTEX, Set.of("station", "x", "y", "z")),
@@ -99,20 +112,22 @@ public final class CablecarReader extends MatsimXmlParser {
 	/** Allowed parent per element. */
 	private static final Map<String, String> PARENTS = Map.ofEntries(
 			Map.entry(GEO_ANCHOR, CABLECAR), Map.entry(CABIN_TYPE, CABLECAR), Map.entry(PROFILE, CABLECAR),
-			Map.entry(POINT, PROFILE), Map.entry(SHARING_RULE, CABLECAR), Map.entry(STATION, CABLECAR),
+			Map.entry(POINT, PROFILE), Map.entry(SHARING_RULE, CABLECAR), Map.entry(TECHNOLOGY, CABLECAR),
+			Map.entry(STATION, CABLECAR),
 			Map.entry(LINE, CABLECAR), Map.entry(SECTION, LINE), Map.entry(GEOMETRY, SECTION),
 			Map.entry(VERTEX, GEOMETRY), Map.entry(SUPPORT, VERTEX), Map.entry(ROUTE, LINE), Map.entry(STOP, ROUTE));
 
 	/** Position of a top-level element in the required order; the elements of one kind may repeat. */
 	private static final Map<String, Integer> STAGES = Map.of(GEO_ANCHOR, 0, CABIN_TYPE, 1, PROFILE, 2,
-			SHARING_RULE, 3, STATION, 4, LINE, 5);
+			SHARING_RULE, 3, TECHNOLOGY, 4, STATION, 5, LINE, 6);
 
 	private GeoAnchor geoAnchor;
 	private final List<CabinType> cabinTypes = new ArrayList<>();
 	private final List<ProfileSpec> profiles = new ArrayList<>();
 	private final List<SharingRule> sharingRules = new ArrayList<>();
 	private final List<Station> stations = new ArrayList<>();
-	private final List<Line> lines = new ArrayList<>();
+	private final List<Technology> technologies = new ArrayList<>();
+	private final List<RawLine> lines = new ArrayList<>();
 	private final Set<String> lineIds = new HashSet<>();
 
 	private int stage = -1;
@@ -130,7 +145,16 @@ public final class CablecarReader extends MatsimXmlParser {
 		super(ValidationType.NO_VALIDATION);
 	}
 
+	/**
+	 * Reads the file as the explicit specification: {@link CablecarPresets#expand} applied to {@link #readRaw}. A file
+	 * without technologies gives the v1 specification.
+	 */
 	public static CablecarSpecification read(URL url) {
+		return CablecarPresets.expand(readRaw(url));
+	}
+
+	/** Reads the file as it stands, without applying technologies or the defaults of the v1 format. */
+	public static RawCablecarFile readRaw(URL url) {
 		CablecarReader reader = new CablecarReader();
 		try {
 			reader.parse(url);
@@ -145,11 +169,14 @@ public final class CablecarReader extends MatsimXmlParser {
 		return reader.finish();
 	}
 
-	private CablecarSpecification finish() {
-		if (cabinTypes.isEmpty()) {
+	private RawCablecarFile finish() {
+		// a line with a technology gets its cabin type and the built-in profiles from CablecarPresets
+		boolean technologyLines = lines.stream().anyMatch(l -> l.technology().isPresent());
+		boolean allTechnologyLines = lines.stream().allMatch(l -> l.technology().isPresent());
+		if (cabinTypes.isEmpty() && !allTechnologyLines) {
 			throw new CablecarFormatException("the file has no cabinType element");
 		}
-		if (profiles.isEmpty()) {
+		if (profiles.isEmpty() && !technologyLines) {
 			throw new CablecarFormatException("the file has no serviceTimeProfile element");
 		}
 		if (stations.isEmpty()) {
@@ -158,7 +185,7 @@ public final class CablecarReader extends MatsimXmlParser {
 		if (lines.isEmpty()) {
 			throw new CablecarFormatException("the file has no line element");
 		}
-		return new CablecarSpecification(geoAnchor, cabinTypes, profiles, sharingRules, stations, lines);
+		return new RawCablecarFile(geoAnchor, cabinTypes, profiles, sharingRules, technologies, stations, lines);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------
@@ -215,12 +242,22 @@ public final class CablecarReader extends MatsimXmlParser {
 				sharingRules.add(new SharingRule(id, a.reqInt("partySize"), a.reqInt("aloneUpToQueue"),
 						a.reqInt("fullFromQueue")));
 			}
+			case TECHNOLOGY -> {
+				enter(name, a);
+				String id = a.reqId();
+				unique(technologies.stream().map(Technology::id), "technology", id);
+				technologies.add(new Technology(id, a.opt("basedOn"), a.optInt("capacity"),
+						a.optDouble("headwaySeconds"), a.optDouble("ropeSpeedMps"), a.opt("boardingProfile"),
+						a.opt("alightingProfile"), a.optDouble("ropeCouplingSeconds")));
+			}
 			case STATION -> {
 				enter(name, a);
 				String id = a.reqId();
 				unique(stations.stream().map(Station::id), "station", id);
+				double access = a.has("accessSeconds") ? a.reqDouble("accessSeconds") : 0.0;
+				double egress = a.has("egressSeconds") ? a.reqDouble("egressSeconds") : access;
 				stations.add(new Station(id, a.opt("name").orElse(id), a.reqDouble("x"), a.reqDouble("y"),
-						a.optDouble("z")));
+						a.optDouble("z"), access, egress));
 			}
 			case LINE -> {
 				enter(name, a);
@@ -228,9 +265,10 @@ public final class CablecarReader extends MatsimXmlParser {
 				if (!lineIds.add(line.id)) {
 					throw new CablecarFormatException("duplicate line id '" + line.id + "'");
 				}
-				if (cabinTypes.stream().noneMatch(c -> c.id().equals(line.cabinTypeId))) {
+				if (line.cabinTypeId.isPresent()
+						&& cabinTypes.stream().noneMatch(c -> c.id().equals(line.cabinTypeId.get()))) {
 					throw new CablecarFormatException(
-							"unknown cabin type '" + line.cabinTypeId + "' in line '" + line.id + "'");
+							"unknown cabin type '" + line.cabinTypeId.get() + "' in line '" + line.id + "'");
 				}
 			}
 			case SECTION -> section = line.startSection(a);
@@ -348,6 +386,10 @@ public final class CablecarReader extends MatsimXmlParser {
 
 		boolean has(String name) {
 			return atts.get(name) != null;
+		}
+
+		OptionalInt optInt(String name) {
+			return has(name) ? OptionalInt.of(reqInt(name)) : OptionalInt.empty();
 		}
 
 		double reqDouble(String name) {
@@ -494,15 +536,19 @@ public final class CablecarReader extends MatsimXmlParser {
 
 	private final class LineBuilder {
 		final String id;
-		final String cabinTypeId;
-		final List<Section> sections = new ArrayList<>();
-		final List<Route> routes = new ArrayList<>();
+		final Optional<String> cabinTypeId;
+		final Optional<String> technology;
+		final OptionalInt cabins;
+		final List<RawSection> sections = new ArrayList<>();
+		final List<RawRoute> routes = new ArrayList<>();
 		final Set<String> sectionIds = new HashSet<>();
 		final Set<String> routeIds = new HashSet<>();
 
 		LineBuilder(Attrs a) {
 			this.id = a.reqId();
-			this.cabinTypeId = a.req("cabinType");
+			this.cabinTypeId = a.opt("cabinType");
+			this.technology = a.opt("technology");
+			this.cabins = a.optInt("cabins");
 		}
 
 		SectionBuilder startSection(Attrs a) {
@@ -528,7 +574,7 @@ public final class CablecarReader extends MatsimXmlParser {
 
 		/** Routes may precede the sections they use, so the joins are checked at the end of the line. */
 		void checkRoutes() {
-			for (Route r : routes) {
+			for (RawRoute r : routes) {
 				for (int i = 1; i < r.stops().size(); i++) {
 					String from = r.stops().get(i - 1).stationId();
 					String to = r.stops().get(i).stationId();
@@ -540,8 +586,8 @@ public final class CablecarReader extends MatsimXmlParser {
 			}
 		}
 
-		Line build() {
-			return new Line(id, cabinTypeId, sections, routes);
+		RawLine build() {
+			return new RawLine(id, cabinTypeId, technology, cabins, sections, routes);
 		}
 	}
 
@@ -549,7 +595,7 @@ public final class CablecarReader extends MatsimXmlParser {
 		final String id;
 		final String from;
 		final String to;
-		final double travelTime;
+		final OptionalDouble travelTime;
 		final OptionalDouble distance;
 		Optional<Geometry> geometry = Optional.empty();
 
@@ -563,7 +609,7 @@ public final class CablecarReader extends MatsimXmlParser {
 							"unknown station '" + station + "' in section '" + id + "' of line '" + lineId + "'");
 				}
 			}
-			this.travelTime = a.reqDouble("travelTimeSeconds");
+			this.travelTime = a.optDouble("travelTimeSeconds");
 			this.distance = a.optDouble("distanceMeters");
 		}
 
@@ -585,8 +631,8 @@ public final class CablecarReader extends MatsimXmlParser {
 			geometry = Optional.of(new Geometry(vertices));
 		}
 
-		Section build() {
-			return new Section(id, from, to, travelTime, distance, geometry);
+		RawSection build() {
+			return new RawSection(id, from, to, travelTime, distance, geometry);
 		}
 	}
 
@@ -636,15 +682,15 @@ public final class CablecarReader extends MatsimXmlParser {
 		final String lineId;
 		final double firstDeparture;
 		final double lastDeparture;
-		final double headway;
-		final List<RouteStop> stops = new ArrayList<>();
+		final OptionalDouble headway;
+		final List<RawStop> stops = new ArrayList<>();
 
 		RouteBuilder(Attrs a, LineBuilder line) {
 			this.id = a.reqId();
 			this.lineId = line.id;
 			this.firstDeparture = a.reqTime("firstDeparture");
 			this.lastDeparture = a.reqTime("lastDeparture");
-			this.headway = a.reqDouble("headwaySeconds");
+			this.headway = a.optDouble("headwaySeconds");
 		}
 
 		void addStop(Attrs a) {
@@ -665,10 +711,8 @@ public final class CablecarReader extends MatsimXmlParser {
 			if (sharing.isPresent() && !hasSharingRule(sharing.get())) {
 				throw new CablecarFormatException("unknown sharing rule '" + sharing.get() + "'" + where);
 			}
-			OptionalDouble boardingClose = a.optDouble("boardingClose");
-			OptionalDouble ropeCoupling = a.has("ropeCoupling") ? a.optDouble("ropeCoupling") : boardingClose;
-			stops.add(new RouteStop(station, a.has("alightingClose") ? a.reqDouble("alightingClose") : 0.0,
-					a.optDouble("boardingOpen"), boardingClose, ropeCoupling, alighting, boarding, sharing,
+			stops.add(new RawStop(station, a.optDouble("alightingClose"), a.optDouble("boardingOpen"),
+					a.optDouble("boardingClose"), a.optDouble("ropeCoupling"), alighting, boarding, sharing,
 					a.optDouble("waitingAreaSquareMeters")));
 		}
 
@@ -678,8 +722,8 @@ public final class CablecarReader extends MatsimXmlParser {
 			}
 		}
 
-		Route build() {
-			return new Route(id, firstDeparture, lastDeparture, headway, stops);
+		RawRoute build() {
+			return new RawRoute(id, firstDeparture, lastDeparture, headway, stops);
 		}
 	}
 }

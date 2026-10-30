@@ -40,6 +40,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.StationVertex;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Truncation;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Vertex;
@@ -49,6 +50,7 @@ import org.matsim.core.utils.io.MatsimXmlWriter;
 /**
  * Writes a {@link CablecarSpecification} as {@code cablecar.xml}. Numbers are printed with
  * {@link Double#toString(double)} and times as hh:mm:ss, so that reading the file gives an equal specification.
+ * Technologies and the technology of a line are written only when present, so a v1 specification gives a v1 file.
  */
 public final class CablecarWriter extends MatsimXmlWriter {
 
@@ -83,6 +85,7 @@ public final class CablecarWriter extends MatsimXmlWriter {
 								createTuple("fullFromQueue", r.fullFromQueue())),
 						true);
 			}
+			spec.technologies().forEach(this::writeTechnology);
 			spec.stations().forEach(this::writeStation);
 			spec.lines().forEach(this::writeLine);
 			writeEndTag(CablecarReader.CABLECAR);
@@ -91,10 +94,28 @@ public final class CablecarWriter extends MatsimXmlWriter {
 		}
 	}
 
+	private void writeTechnology(Technology t) {
+		List<Tuple<String, String>> a = attrs(createTuple("id", t.id()));
+		t.basedOn().ifPresent(b -> a.add(createTuple("basedOn", b)));
+		t.capacity().ifPresent(c -> a.add(createTuple("capacity", c)));
+		optional(a, "headwaySeconds", t.headwaySeconds());
+		optional(a, "ropeSpeedMps", t.ropeSpeedMps());
+		t.boardingProfile().ifPresent(p -> a.add(createTuple("boardingProfile", p)));
+		t.alightingProfile().ifPresent(p -> a.add(createTuple("alightingProfile", p)));
+		optional(a, "ropeCouplingSeconds", t.ropeCouplingSeconds());
+		writeStartTag(CablecarReader.TECHNOLOGY, a, true);
+	}
+
 	private void writeStation(Station s) {
 		List<Tuple<String, String>> a = attrs(createTuple("id", s.id()), createTuple("name", s.name()),
 				num("x", s.x()), num("y", s.y()));
 		s.z().ifPresent(z -> a.add(num("z", z)));
+		if (s.accessSeconds() != 0.0) {
+			a.add(num("accessSeconds", s.accessSeconds()));
+		}
+		if (s.egressSeconds() != s.accessSeconds()) {
+			a.add(num("egressSeconds", s.egressSeconds()));
+		}
 		writeStartTag(CablecarReader.STATION, a, true);
 	}
 
@@ -149,8 +170,9 @@ public final class CablecarWriter extends MatsimXmlWriter {
 	}
 
 	private void writeLine(Line line) {
-		writeStartTag(CablecarReader.LINE,
-				attrs(createTuple("id", line.id()), createTuple("cabinType", line.cabinTypeId())));
+		List<Tuple<String, String>> a = attrs(createTuple("id", line.id()), createTuple("cabinType", line.cabinTypeId()));
+		line.technology().ifPresent(t -> a.add(createTuple("technology", t)));
+		writeStartTag(CablecarReader.LINE, a);
 		line.sections().forEach(this::writeSection);
 		line.routes().forEach(this::writeRoute);
 		writeEndTag(CablecarReader.LINE);

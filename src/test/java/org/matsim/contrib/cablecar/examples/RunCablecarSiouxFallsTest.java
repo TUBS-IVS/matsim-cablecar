@@ -175,6 +175,19 @@ class RunCablecarSiouxFallsTest {
 	}
 
 	@Test
+	void cablecarOptionReplacesTheFileOfTheConfigAndTheUsageNamesIt() {
+		assertThat(RunCablecarSiouxFalls.USAGE).contains("--cablecar <file>");
+		RunCablecarSiouxFalls.Options options = RunCablecarSiouxFalls.parse(new String[] {"--cablecar", "scenarios/siouxfalls/cablecar-6seat.xml",
+			"--output", "o", "--iterations", "0"});
+
+		Config config = RunCablecarSiouxFalls.createConfig(options);
+
+		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile())
+			.isEqualTo(Path.of("scenarios/siouxfalls/cablecar-6seat.xml").toAbsolutePath().toString());
+		assertThat(RunCablecarSiouxFalls.parse(new String[] {"--output", "o", "--iterations", "0"}).cablecarFile()).isNull();
+	}
+
+	@Test
 	void noCablecarKeepsTheFare() {
 		Config config = RunCablecarSiouxFalls.createConfig(RunCablecarSiouxFalls.parse(new String[] {"--no-cablecar", "--output", "o", "--iterations", "0"}));
 
