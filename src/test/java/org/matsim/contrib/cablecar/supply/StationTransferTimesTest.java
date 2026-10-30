@@ -272,11 +272,11 @@ class StationTransferTimesTest {
 				sections.add(new Section(a + b, a, b, 30, OptionalDouble.empty(), Optional.empty()));
 			}
 		}
-		return new Line(id, "cab", sections, List.of(routes));
+		return new Line(id, "cab", Optional.empty(), sections, List.of(routes));
 	}
 
 	private static CablecarSpecification spec(List<Station> stations, Line... lines) {
-		return new CablecarSpecification(null, List.of(new CabinType("cab", 4)), List.of(), List.of(), stations, List.of(lines));
+		return new CablecarSpecification(null, List.of(new CabinType("cab", 4)), List.of(), List.of(), stations, List.of(lines), List.of());
 	}
 
 	/** All minimal transfer times of the schedule as "from>to" to seconds. */

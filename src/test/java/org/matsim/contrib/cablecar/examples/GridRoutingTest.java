@@ -239,7 +239,7 @@ class GridRoutingTest {
 			}).toList();
 			String file = outputDirectory + "timed-cablecar.xml";
 			CablecarWriter.write(new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(),
-				spec.sharingRules(), stations, spec.lines()), file);
+				spec.sharingRules(), stations, spec.lines(), spec.technologies()), file);
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(Path.of(file).toAbsolutePath().toString());
 		}
 		scenario = CreateCablecarGridExample.createScenario(config);

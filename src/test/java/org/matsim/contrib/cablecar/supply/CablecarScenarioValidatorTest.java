@@ -82,7 +82,7 @@ class CablecarScenarioValidatorTest {
 
 	private static CablecarSpecification with(CablecarSpecification s, List<ProfileSpec> profiles, List<SharingRule> rules,
 			List<Line> lines) {
-		return new CablecarSpecification(s.geoAnchor(), s.cabinTypes(), profiles, rules, s.stations(), lines);
+		return new CablecarSpecification(s.geoAnchor(), s.cabinTypes(), profiles, rules, s.stations(), lines, s.technologies());
 	}
 
 	private static List<ProfileSpec> replaceProfile(CablecarSpecification s, String id, ProfileSpec replacement) {
@@ -90,7 +90,7 @@ class CablecarScenarioValidatorTest {
 	}
 
 	private static CablecarSpecification mapRoute(CablecarSpecification s, String routeId, UnaryOperator<Route> f) {
-		List<Line> lines = s.lines().stream().map(l -> new Line(l.id(), l.cabinTypeId(), l.sections(),
+		List<Line> lines = s.lines().stream().map(l -> new Line(l.id(), l.cabinTypeId(), l.technology(), l.sections(),
 				l.routes().stream().map(r -> r.id().equals(routeId) ? f.apply(r) : r).toList())).toList();
 		return with(s, s.profiles(), s.sharingRules(), lines);
 	}
@@ -101,7 +101,7 @@ class CablecarScenarioValidatorTest {
 	}
 
 	private static CablecarSpecification mapSection(CablecarSpecification s, String sectionId, UnaryOperator<Section> f) {
-		List<Line> lines = s.lines().stream().map(l -> new Line(l.id(), l.cabinTypeId(),
+		List<Line> lines = s.lines().stream().map(l -> new Line(l.id(), l.cabinTypeId(), l.technology(),
 				l.sections().stream().map(x -> x.id().equals(sectionId) ? f.apply(x) : x).toList(), l.routes())).toList();
 		return with(s, s.profiles(), s.sharingRules(), lines);
 	}
@@ -184,7 +184,7 @@ class CablecarScenarioValidatorTest {
 	void geoTransformIsReportedForAnUnknownCrsWithoutAnchorAndWhileOutputsAreOn() throws Exception {
 		init();
 		CablecarSpecification noAnchor = new CablecarSpecification(null, spec.cabinTypes(), spec.profiles(),
-				spec.sharingRules(), spec.stations(), spec.lines());
+				spec.sharingRules(), spec.stations(), spec.lines(), spec.technologies());
 		config.global().setCoordinateSystem("Atlantis");
 
 		List<ValidationProblem> problems = CablecarScenarioValidator.validate(config, noAnchor);
@@ -456,7 +456,7 @@ class CablecarScenarioValidatorTest {
 				.map(s -> s.id().equals("A") ? new CablecarSpecification.Station("A", s.name(), s.x(), s.y(), s.z(), -5, 2.5) : s)
 				.toList();
 		CablecarSpecification bad = new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(),
-				spec.sharingRules(), stations, spec.lines());
+				spec.sharingRules(), stations, spec.lines(), spec.technologies());
 		assertThat(CablecarScenarioValidator.validateSpecification(bad)).extracting(ValidationProblem::code, ValidationProblem::location)
 				.containsExactly(tuple(Code.ACCESS_TIME, "station A"), tuple(Code.ACCESS_TIME, "station A"));
 		assertThat(CablecarScenarioValidator.validateSpecification(spec)).isEmpty();

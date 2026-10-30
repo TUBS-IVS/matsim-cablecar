@@ -23,15 +23,17 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 /**
  * The cable car specification of one scenario, as read from {@code cablecar.xml}. The records only hold data and
  * keep the order of the file. Semantic checks belong to the validator.
  *
  * @param geoAnchor geographic position of the coordinate origin, or {@code null} if the file gives none
+ * @param technologies the technologies the file defines; empty for a file that defines none
  */
 public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTypes, List<ProfileSpec> profiles,
-		List<SharingRule> sharingRules, List<Station> stations, List<Line> lines) {
+		List<SharingRule> sharingRules, List<Station> stations, List<Line> lines, List<Technology> technologies) {
 
 	/** Key of the specification as a scenario element. */
 	public static final String ELEMENT_NAME = "cablecarSpecification";
@@ -42,6 +44,7 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 		sharingRules = List.copyOf(sharingRules);
 		stations = List.copyOf(stations);
 		lines = List.copyOf(lines);
+		technologies = List.copyOf(technologies);
 	}
 
 	public Station station(String id) {
@@ -82,7 +85,18 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 			double egressSeconds) {
 	}
 
-	public record Line(String id, String cabinTypeId, List<Section> sections, List<Route> routes) {
+	/**
+	 * A technology of the file (design section 7): the operation values a line takes over when the file leaves them out.
+	 * Every value is optional; {@code basedOn} names the technology that supplies what this one leaves out.
+	 */
+	public record Technology(String id, Optional<String> basedOn, OptionalInt capacity, OptionalDouble headwaySeconds,
+			OptionalDouble ropeSpeedMps, Optional<String> boardingProfile, Optional<String> alightingProfile,
+			OptionalDouble ropeCouplingSeconds) {
+	}
+
+	/** A line; {@code technology} is the technology it names, if any. */
+	public record Line(String id, String cabinTypeId, Optional<String> technology, List<Section> sections,
+			List<Route> routes) {
 		public Line {
 			sections = List.copyOf(sections);
 			routes = List.copyOf(routes);

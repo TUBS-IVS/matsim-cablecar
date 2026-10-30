@@ -171,7 +171,7 @@ class CablecarSupplyBuilderTest {
 		Station b = new Station("B", "B", 100, 0, OptionalDouble.empty(), 0, 0);
 		Station c = new Station("C", "C", 0, 100, OptionalDouble.empty(), 0, 0);
 		return new CablecarSpecification(null, List.of(new CabinType("cab", 4)), List.of(), List.of(), List.of(a, b, c),
-				List.of(line("L1", "AB", "A", "B", first, last, headway), line("L2", "AC", "A", "C", first, last, headway)));
+				List.of(line("L1", "AB", "A", "B", first, last, headway), line("L2", "AC", "A", "C", first, last, headway)), List.of());
 	}
 
 	@Test
@@ -199,7 +199,7 @@ class CablecarSupplyBuilderTest {
 		List<Station> stations = base.stations().stream()
 				.map(st -> st.id().equals("A") ? new Station("A", "A", 0, 0, OptionalDouble.empty(), access, egress) : st).toList();
 		Scenario s = emptyScenario();
-		CablecarSupplyBuilder.build(s, new CablecarSpecification(null, base.cabinTypes(), List.of(), List.of(), stations, base.lines()));
+		CablecarSupplyBuilder.build(s, new CablecarSpecification(null, base.cabinTypes(), List.of(), List.of(), stations, base.lines(), List.of()));
 		return s;
 	}
 
@@ -209,7 +209,7 @@ class CablecarSupplyBuilderTest {
 				Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty());
 		RouteStop s1 = new RouteStop(to, 5, OptionalDouble.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
 				Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty());
-		return new Line(lineId, "cab", List.of(section), List.of(new Route(routeId, first, last, headway, List.of(s0, s1))));
+		return new Line(lineId, "cab", Optional.empty(), List.of(section), List.of(new Route(routeId, first, last, headway, List.of(s0, s1))));
 	}
 
 	/** A to B to C; B only lets people alight (alighting close 12) and the cabin leaves it at that close. */
@@ -224,12 +224,12 @@ class CablecarSupplyBuilderTest {
 				Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty());
 		RouteStop s2 = new RouteStop("C", 5, OptionalDouble.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
 				Optional.empty(), Optional.empty(), Optional.empty(), OptionalDouble.empty());
-		Line line = new Line("L1", "cab", List.of(new Section("AB", "A", "B", 60, OptionalDouble.empty(), Optional.empty()),
+		Line line = new Line("L1", "cab", Optional.empty(), List.of(new Section("AB", "A", "B", 60, OptionalDouble.empty(), Optional.empty()),
 				new Section("BC", "B", "C", 10, OptionalDouble.empty(), Optional.empty())),
 				List.of(new Route("ABC", 100, 100, 60, List.of(s0, s1, s2))));
 		Scenario s = emptyScenario();
 		CablecarSupplyBuilder.build(s, new CablecarSpecification(null, List.of(new CabinType("cab", 4)), List.of(), List.of(),
-				List.of(a, b, c), List.of(line)));
+				List.of(a, b, c), List.of(line), List.of()));
 		TransitRoute r = route(s, "cc_L1", "cc_ABC");
 		assertOffsets(r.getStops().get(0), 0, 10);
 		// arrival at B: departure 10 + (rope coupling 16 - boarding close 10) + 60

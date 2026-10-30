@@ -154,7 +154,7 @@ class CablecarGeometryExporterTest {
 		Section same = new Section("AB", "A", "B", 30, OptionalDouble.empty(), Optional.empty());
 		Section apart = new Section("BC", "B", "C", 30, OptionalDouble.empty(), Optional.empty());
 		CablecarSpecification onePoint = new CablecarSpecification(null, List.of(), List.of(), List.of(), List.of(a, b, c),
-				List.of(new Line("L1", "cab", List.of(same, apart), List.of())));
+				List.of(new Line("L1", "cab", Optional.empty(), List.of(same, apart), List.of())), List.of());
 		String file = utils.getOutputDirectory() + "one_point_geometry.geojson";
 
 		CablecarGeometryExporter.write(onePoint, new IdentityTransformation(), file);

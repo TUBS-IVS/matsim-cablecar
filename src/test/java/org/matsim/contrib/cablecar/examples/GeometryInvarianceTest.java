@@ -122,10 +122,10 @@ class GeometryInvarianceTest {
 		for (Line line : spec.lines()) {
 			List<Section> sections = line.sections().stream().map(s -> new Section(s.id(), s.fromStation(), s.toStation(),
 					s.travelTimeSeconds(), s.distanceMeters(), Optional.empty())).toList();
-			lines.add(new Line(line.id(), line.cabinTypeId(), sections, line.routes()));
+			lines.add(new Line(line.id(), line.cabinTypeId(), line.technology(), sections, line.routes()));
 		}
 		return new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(), spec.sharingRules(),
-				spec.stations(), lines);
+				spec.stations(), lines, spec.technologies());
 	}
 
 	private static String eventsFile(String output, int iteration) {
