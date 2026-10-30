@@ -259,14 +259,15 @@ class StopServiceInvariantTest {
 		}
 
 		// (6) with a waiting area of C persons, person j is inside from max(firstSeen(j), start(j - C)) and starts no
-		// earlier than 10.1's eligibility; a walk-in is reported exactly for those inside after their first-seen time
+		// earlier than 10.1's eligibility; a walk-in is reported exactly for those inside after their first-seen time,
+		// with outsideSince = firstSeen(j) and virtualTime = inside(j)
 		if (s.waitingArea().isPresent()) {
 			int c = s.waitingArea().getAsInt();
 			Map<Integer, Double> startByPosition = new HashMap<>();
 			for (ServiceRecord r : e.boardingRecords()) {
 				startByPosition.put(queuePosition(r.passenger()), r.virtualStart());
 			}
-			int walkingIn = 0;
+			Map<String, List<Double>> expectedWalkIns = new HashMap<>();
 			for (ServiceRecord r : e.boardingRecords()) {
 				int j = queuePosition(r.passenger());
 				double firstSeen = e.firstSeenAtBoardingStart().get(r.passenger().personId().toString());
@@ -276,10 +277,13 @@ class StopServiceInvariantTest {
 					inside = Math.max(firstSeen, startByPosition.get(j - c));
 				}
 				double eligible = inside > firstSeen ? inside + s.walkIn() : firstSeen;
-				walkingIn += inside > firstSeen ? 1 : 0;
+				if (inside > firstSeen) {
+					expectedWalkIns.put(r.passenger().personId().toString(), List.of(firstSeen, inside));
+				}
 				assertThat(r.virtualStart()).as("(6) start of %s", r).isGreaterThanOrEqualTo(eligible);
 			}
-			assertThat(e.walkIns()).as("(6) walk-ins").hasSize(walkingIn);
+			assertThat(e.walkInTimes()).as("(6) walk-ins").isEqualTo(expectedWalkIns);
+			assertThat(e.walkIns()).as("(6) one walk-in per person").hasSameSizeAs(expectedWalkIns.keySet());
 		} else {
 			assertThat(e.walkIns()).as("(6) no walk-ins without a limit").isEmpty();
 		}

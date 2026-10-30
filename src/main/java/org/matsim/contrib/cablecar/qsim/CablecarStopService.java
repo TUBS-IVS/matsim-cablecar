@@ -55,7 +55,10 @@ public final class CablecarStopService implements BoardingCabin {
 	private record InService(PassengerRef passenger, ServiceProcess process, double start, double end) {
 	}
 
-	/** A head that waits for a later cabin; {@code walkingIn} if its walk-in alone keeps it out of this cabin (§10.1). */
+	/**
+	 * A head that waits for a later cabin, because it does not fit or the sharing rule holds it; {@code walkingIn} if its
+	 * walk-in alone keeps it out of this cabin (§10.1), which makes the close reason {@code WALK_IN} in either case.
+	 */
 	private record Deferred(PassengerRef head, double duration, boolean walkingIn) {
 	}
 
@@ -146,7 +149,7 @@ public final class CablecarStopService implements BoardingCabin {
 			double earliest = earliestStart(head);
 			if (earliest == Double.POSITIVE_INFINITY) {
 				// the head declines this cabin for now under the sharing rule (§5.7)
-				held = new Deferred(head, d, false);
+				held = new Deferred(head, d, stillWalkingIn(head, d));
 				deferred = null;
 			} else if (earliest + d > windows.boardingClose() + END_TOLERANCE) {
 				// full fit (§5.3): the head does not fit this cabin
@@ -310,8 +313,11 @@ public final class CablecarStopService implements BoardingCabin {
 		if (port.onBoard() == capacity) {
 			return CloseReason.FULL;
 		}
+		if (deferred != null && deferred.walkingIn() || deferred == null && held != null && held.walkingIn()) {
+			return CloseReason.WALK_IN;
+		}
 		if (deferred != null) {
-			return deferred.walkingIn() ? CloseReason.WALK_IN : CloseReason.HEAD_DID_NOT_FIT;
+			return CloseReason.HEAD_DID_NOT_FIT;
 		}
 		if (held != null) {
 			return CloseReason.SHARING_LIMIT;

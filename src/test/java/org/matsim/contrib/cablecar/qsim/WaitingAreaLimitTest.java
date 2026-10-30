@@ -217,6 +217,21 @@ class WaitingAreaLimitTest {
 		assertThat(e.walkIns()).containsExactly("p3@c2: outside 0.0 to 5.0", "p4@c2: outside 0.0 to 6.0");
 	}
 
+	@ParameterizedTest
+	@EnumSource(CallOrder.class)
+	void aHeadHeldByTheSharingRuleWhileWalkingInClosesWithWalkIn(CallOrder order) {
+		// as above, but c1 closes at 12: the sharing rule holds p3, and p3's walk-in alone (start 15) misses the close,
+		// so WALK_IN wins over SHARING_LIMIT
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0)).withRule(new SharingRule("r", 2, 4, 8))
+				.withWaitingArea(OptionalInt.of(2), 10)
+				.cabin("c1", thereFromZero(5, 12), 0, 0).cabin("c2", firstStation(14, 60), 0, 0).waiting(4, 0.0);
+		e.run(0, 65, order);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2");
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.WALK_IN);
+		assertThat(e.boardedBy("c2")).containsExactly("p3", "p4");
+		assertThat(e.boardingRecords()).extracting(ServiceRecord::virtualStart).containsExactly(5.0, 6.0, 15.0, 16.0);
+	}
+
 	/** Passed after {@link CablecarModule}, so it overrides the keyed source. */
 	private static AbstractModule durations(ServiceDurationSource source) {
 		return new AbstractModule() {

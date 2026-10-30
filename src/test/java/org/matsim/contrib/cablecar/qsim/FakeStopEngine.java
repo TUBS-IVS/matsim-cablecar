@@ -127,6 +127,7 @@ final class FakeStopEngine {
 		@Override
 		public void walkedIn(PassengerRef p, double outsideSince, double virtualTime) {
 			walkIns.add(p.personId() + "@" + cabin.id + ": outside " + outsideSince + " to " + virtualTime);
+			walkInTimes.put(p.personId().toString(), List.of(outsideSince, virtualTime));
 		}
 
 		@Override
@@ -154,6 +155,7 @@ final class FakeStopEngine {
 	private final Map<String, Integer> closeSeconds = new HashMap<>();
 	private final List<Integer> occupanciesAfterCompletions = new ArrayList<>();
 	private final List<String> walkIns = new ArrayList<>();
+	private final Map<String, List<Double>> walkInTimes = new HashMap<>();
 	private final Map<String, Double> firstSeenAtBoardingStart = new HashMap<>();
 	private SharingRule rule;
 	private int nextWaiting = 1;
@@ -305,6 +307,11 @@ final class FakeStopEngine {
 	/** Every walk-in reported through a port: {@code <person>@<cabin>: outside <since> to <virtual walk-in>}. */
 	List<String> walkIns() {
 		return List.copyOf(walkIns);
+	}
+
+	/** {@code outsideSince} and {@code virtualTime} of every walk-in, by person. */
+	Map<String, List<Double>> walkInTimes() {
+		return Map.copyOf(walkInTimes);
 	}
 
 	/** The first-seen time the station held for each person when the person's boarding started. */

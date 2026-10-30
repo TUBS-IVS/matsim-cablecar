@@ -45,6 +45,13 @@ A related caveat for the statistics: at stops with parallel boarding, `stillWait
 
 At stops with parallel boarding, a closing cabin chooses its queue head from the engine's candidate list. The engine cuts this list at the start of the call, so the cabin can miss a waiting person whom the earliest-start rule would give to it. The outcome then depends on the order in which the engine calls the cabins within that second. `ParallelBoardingTest.aClosingCabinCanMissTheHeadDependingOnTheCallOrder` pins the small case, and [Model](model.md#parallel-boarding) explains it. From v2 phase 3 (Task 28) on, the queue head comes from the full waiting list.
 
+## Waiting area limit
+
+Two consequences of how the stop handler sees the waiting area limit, see [Model](model.md#waiting-area-limit):
+
+- **Walk-ins are reported at the boarding start.** The `WALKED_IN` event and the score for waiting outside (`cablecar.outsideWaitingUtilsPerHour`) are thrown in the engine call in which the person's boarding starts, with the exact virtual walk-in time. A person who is still waiting outside, or who walked in but has not started boarding, when the run ends gets neither, so the outside waits of the last minutes of a run are missing from the events and the scores.
+- **A burst seen at one cabin arrival.** The stop handler sees arrivals only when a cabin calls. People who arrive while no cabin is at the station are all first seen when the next cabin arrives. If that cabin starts its first boarding at once, the person *C* places behind it is inside from its first-seen time and gets no walk-in, although it waited outside before. Stations served without gaps (a boarding window at least as long as the headway, as in the grid and Sioux Falls examples) are not affected.
+
 ## Why the extension needs its own stop handler
 
 A gondola cabin leaves after a fixed time, whether everyone got on or not. The stock SBB engine with the default stop handler does not behave like that. The core binds `ComplexTransitStopHandlerFactory` when transit runs in the mobsim. Its handler takes the vehicle type's access time per boarding passenger and keeps a cabin at the stop past its scheduled departure, so cabins that meet waiting passengers leave late.

@@ -550,8 +550,9 @@ public final class CablecarScenarioValidator {
 				problems.add(new ValidationProblem(Code.WAITING_AREA, where, "waitingAreaCapacity must be at least 1, but is " + persons));
 			}
 		}
-		if (stop.walkInSeconds() < 0) {
-			problems.add(new ValidationProblem(Code.WAITING_AREA, where, "walkInSeconds must not be negative, but is " + stop.walkInSeconds()));
+		if (!(stop.walkInSeconds() >= 0) || Double.isInfinite(stop.walkInSeconds())) {
+			problems.add(new ValidationProblem(Code.WAITING_AREA, where,
+					"walkInSeconds must be finite and not negative, but is " + stop.walkInSeconds()));
 		}
 	}
 

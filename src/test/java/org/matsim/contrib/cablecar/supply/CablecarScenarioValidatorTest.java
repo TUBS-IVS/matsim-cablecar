@@ -601,9 +601,21 @@ class CablecarScenarioValidatorTest {
 		assertThat(problems).extracting(ValidationProblem::code, ValidationProblem::location, ValidationProblem::message)
 				.containsExactly(
 						tuple(Code.WAITING_AREA, "route AC, stop A", "waitingAreaCapacity must be at least 1, but is 0"),
-						tuple(Code.WAITING_AREA, "route AC, stop A", "walkInSeconds must not be negative, but is -1.0"),
+						tuple(Code.WAITING_AREA, "route AC, stop A", "walkInSeconds must be finite and not negative, but is -1.0"),
 						tuple(Code.WAITING_AREA, "route AC, stop C",
 								"a waiting area capacity is given, but the stop does not board"));
+	}
+
+	@Test
+	void walkInSecondsMustBeFinite() throws Exception {
+		init();
+		for (double walkIn : new double[] { Double.NaN, Double.POSITIVE_INFINITY }) {
+			CablecarSpecification s = mapStop(spec, "AC", "A", st -> withWaitingArea(st, 20, walkIn));
+			assertThat(CablecarScenarioValidator.validateSpecification(s))
+					.extracting(ValidationProblem::code, ValidationProblem::location, ValidationProblem::message)
+					.containsExactly(tuple(Code.WAITING_AREA, "route AC, stop A",
+							"walkInSeconds must be finite and not negative, but is " + walkIn));
+		}
 	}
 
 	@Test
