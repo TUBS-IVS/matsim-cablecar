@@ -41,7 +41,7 @@ public record StationMeasures(String stationId, String routeId, Id<TransitStopFa
 		int closedBySharingLimit, double meanOccupancyAtDeparture, List<Double> censoredMinimumWaits,
 		List<MinuteStats> minutes, int maxInside, int maxOutside, List<Double> outsideWaits) {
 
-	/** A station without a waiting area limit: everybody waits inside, nobody outside. */
+	/** For tests only: a station without a waiting area limit, everybody waits inside, nobody outside. */
 	public StationMeasures(String stationId, String routeId, Id<TransitStopFacility> facilityId, int boardings,
 			int alightings, List<Double> waits, List<Double> waitsUntilBoarded, List<Double> waitsUntilDeparture,
 			int maxWaiting, int waitsOfLongTrips, int waitsOfOpenTrips, int cabinsLeftWithFreeSeatsWhileWaiting,
@@ -68,7 +68,7 @@ public record StationMeasures(String stationId, String routeId, Id<TransitStopFa
 			int waitingAtEnd, double meanInService, double meanWaitOfEntries, double maxWaitOfEntries,
 			int waitsAtLeast20Min, int[] entriesByGrade, double waitingInside, double waitingOutside) {
 
-		/** A minute without a waiting area limit: everybody waits inside. */
+		/** For tests only: a minute without a waiting area limit, everybody waits inside. */
 		public MinuteStats(int minute, int queueEntries, int servicesStarted, double meanWaiting, int maxWaiting,
 				int waitingAtEnd, double meanInService, double meanWaitOfEntries, double maxWaitOfEntries,
 				int waitsAtLeast20Min, int[] entriesByGrade) {

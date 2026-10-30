@@ -593,41 +593,50 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		}
 
 		/**
-		 * Spreads the outside intervals over the minutes and finds the largest numbers outside and inside. The
-		 * intervals can start long before the event that reports them, so they are not part of the buffered curve.
-		 * Without a walk-in nobody was outside, and the people inside are all who wait.
+		 * Splits the waiting people into inside and outside at a stop with a waiting area capacity <i>C</i> (§10.3) and
+		 * spreads the outside time over the minutes: {@code outside(t) = max(waiting(t) − C, 0) + walkingIn(t)}, where
+		 * {@code walkingIn} counts the people in their walk-in, the {@code walkInSeconds} from their
+		 * {@code WALKED_IN} {@code virtualTime} on. They hold a place but are not in the area yet. This is the physical
+		 * bound: it also covers people still outside at the end, who have no walk-in event. Without a limit nobody is
+		 * outside and the people inside are all who wait.
 		 */
 		void integrateOutside(double endTime) {
-			if (outside.isEmpty()) {
+			if (stop.waitingAreaCapacity().isEmpty()) {
 				maxInside = maxWaiting;
 				return;
 			}
-			TreeMap<Double, Integer> deltas = new TreeMap<>();
+			int cap = stop.waitingAreaCapacity().getAsInt();
+			TreeMap<Double, Integer> walking = new TreeMap<>();
 			for (double[] iv : outside) {
-				double from = Math.min(iv[0], endTime);
-				double to = Math.min(iv[1], endTime);
-				for (double s = from; s < to;) {
-					int m = minuteOf(s);
-					double e = Math.min(to, 60.0 * (m + 1));
-					minute(m).outsideSeconds += e - s;
-					s = e;
-				}
-				deltas.merge(from, 1, Integer::sum);
-				deltas.merge(to, -1, Integer::sum);
+				walking.merge(iv[1], 1, Integer::sum);
+				walking.merge(iv[1] + stop.walkInSeconds(), -1, Integer::sum);
 			}
 			TreeMap<Double, Double> levels = new TreeMap<>();
 			for (double[] c : curve) {
 				levels.put(c[0], c[1]);
 			}
-			TreeSet<Double> times = new TreeSet<>(deltas.keySet());
-			times.addAll(levels.keySet());
-			int out = 0;
-			for (double t : times) {
-				out += deltas.getOrDefault(t, 0);
+			TreeSet<Double> all = new TreeSet<>(walking.keySet());
+			all.addAll(levels.keySet());
+			all.add(endTime);
+			Double previous = null;
+			int walkingNow = 0;
+			int outNow = 0;
+			for (double t : all.headSet(endTime, true)) {
+				if (previous != null && outNow > 0) {
+					for (double s = previous; s < t;) {
+						int m = minuteOf(s);
+						double e = Math.min(t, 60.0 * (m + 1));
+						minute(m).outsideSeconds += outNow * (e - s);
+						s = e;
+					}
+				}
+				walkingNow += walking.getOrDefault(t, 0);
 				Map.Entry<Double, Double> level = levels.floorEntry(t);
-				int in = (level == null ? 0 : level.getValue().intValue()) - out;
-				maxOutside = Math.max(maxOutside, out);
-				maxInside = Math.max(maxInside, in);
+				int waitingNow = level == null ? 0 : level.getValue().intValue();
+				outNow = Math.max(waitingNow - cap, 0) + walkingNow;
+				maxOutside = Math.max(maxOutside, outNow);
+				maxInside = Math.max(maxInside, waitingNow - outNow);
+				previous = t;
 			}
 		}
 

@@ -97,15 +97,18 @@ class GridKpiTest {
 		String text = Files.readString(file, StandardCharsets.UTF_8);
 		assertThat(text).contains("boardingProfile=\"one\"/>");
 		Files.writeString(file, text.replace("boardingProfile=\"one\"/>",
-			"boardingProfile=\"one\" waitingAreaSquareMeters=\"60\" waitingAreaCapacity=\"1\"/>"), StandardCharsets.UTF_8);
+			"boardingProfile=\"one\" waitingAreaSquareMeters=\"60\" waitingAreaCapacity=\"1\" walkInSeconds=\"2\"/>"), StandardCharsets.UTF_8);
 		run("limit", config, 13);
 
 		String stations = iterationFile("limit", 0, "cablecar_stations.csv");
 		CSVRecord a = parse(stations, ";").stream().filter(r -> r.get("station").equals("A")).findFirst().orElseThrow();
 		int walkIns = Integer.parseInt(a.get("walkIns"));
 		assertThat(walkIns).isPositive();
-		assertThat(Integer.parseInt(a.get("maxOutside"))).isPositive()
-			.isLessThanOrEqualTo(Integer.parseInt(a.get("maxWaiting")));
+		// one place inside: everybody waiting beyond it is outside, so the most outside is one less than the most waiting
+		assertThat(Integer.parseInt(a.get("maxOutside"))).isEqualTo(Integer.parseInt(a.get("maxWaiting")) - 1);
+		// at most one person stands inside on the 60 m²
+		assertThat(Double.parseDouble(a.get("areaPerPersonAtPeak"))).isEqualTo(60.0);
+		assertThat(a.get("areaLos")).isEqualTo("A");
 		assertThat(Double.parseDouble(a.get("outsideWaitMean"))).isPositive()
 			.isLessThanOrEqualTo(Double.parseDouble(a.get("outsideWaitMax")));
 		// the stop at B has no queue: nobody waits outside there
@@ -129,7 +132,7 @@ class GridKpiTest {
 
 		// the operation file counts the cabins that left because a head was walking in
 		assertThat(parse(iterationFile("limit", 0, "cablecar_operation.csv"), ";").stream()
-			.mapToInt(r -> Integer.parseInt(r.get("walkIn"))).sum()).isNotNegative();
+			.mapToInt(r -> Integer.parseInt(r.get("walkIn"))).sum()).isEqualTo(2);
 		assertThat(new File(iterationFile("limit", 0, "cablecar_queue_L1.png"))).exists();
 	}
 

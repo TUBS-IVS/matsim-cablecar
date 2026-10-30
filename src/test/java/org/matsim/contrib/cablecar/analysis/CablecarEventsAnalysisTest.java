@@ -358,10 +358,51 @@ class CablecarEventsAnalysisTest {
 		assertThat(a.maxWaiting()).isEqualTo(2);
 		assertThat(a.maxInside()).isEqualTo(1);
 		MinuteStats minute = a.minutes().get(0);
-		// waiting is 2 for 10 s and 1 for 10 s, and one person is outside for 10 s
+		// waiting is 2 for 10 s and 1 for 10 s; p2 is outside for 10 s, then walks in (10 s, still outside the area)
 		assertThat(minute.meanWaiting() * 60).isEqualTo(30.0);
-		assertThat(minute.waitingOutside() * 60).isEqualTo(10.0);
-		assertThat(minute.waitingInside() * 60).isEqualTo(20.0);
+		assertThat(minute.waitingOutside() * 60).isEqualTo(20.0);
+		assertThat(minute.waitingInside() * 60).isEqualTo(10.0);
+	}
+
+	/** Three people wait from 0 on and nobody boards: two are outside to the end, and none has a WALKED_IN event. */
+	@Test
+	void peopleStillOutsideAtTheEndCountAsOutside() {
+		limitAtA(1, 1.2);
+		Result result = run(60, waits(0, "p1"), waits(0, "p2"), waits(0, "p3"));
+
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.walkIns()).isZero();
+		assertThat(a.outsideWaits()).isEmpty();
+		assertThat(a.maxWaiting()).isEqualTo(3);
+		assertThat(a.maxOutside()).isEqualTo(2);
+		assertThat(a.maxInside()).isEqualTo(1);
+		MinuteStats minute = a.minutes().get(0);
+		assertThat(minute.waitingOutside()).isEqualTo(2.0);
+		assertThat(minute.waitingInside()).isEqualTo(1.0);
+	}
+
+	/** p2 walks in from 55 to 65: its walk-in and the wait outside before it are split at the minute edge. */
+	@Test
+	void aWalkInThatSpansAMinuteBoundaryIsSplit() {
+		limitAtA(1, 1.2);
+		Result result = run(70,
+			waits(0, "p1"), waits(0, "p2"),
+			boarding(55, "p1", 55, 56), enters(56, "p1"),
+			walkedIn(65, "p2", 0, 55), boarding(65, "p2", 65, 66));
+
+		StationMeasures a = result.measures().get(0);
+		// minute 0: waiting 2 for 55 s and 1 for 5 s; outside 1 for 55 s (excess) and 1 for 5 s (walking in)
+		MinuteStats first = a.minutes().get(0);
+		assertThat(first.meanWaiting() * 60).isEqualTo(115.0);
+		assertThat(first.waitingOutside() * 60).isEqualTo(60.0);
+		assertThat(first.waitingInside() * 60).isEqualTo(55.0);
+		// minute 1: p2 waits 5 s more and is outside, walking in, for all of it
+		MinuteStats second = a.minutes().get(1);
+		assertThat(second.meanWaiting() * 60).isEqualTo(5.0);
+		assertThat(second.waitingOutside() * 60).isEqualTo(5.0);
+		assertThat(second.waitingInside()).isZero();
+		assertThat(a.outsideWaits()).containsExactly(55.0);
+		assertThat(a.maxOutside()).isEqualTo(1);
 	}
 
 	@Test

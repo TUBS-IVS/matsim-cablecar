@@ -227,7 +227,7 @@ public final class CablecarKpis {
 			String peakSection, OptionalInt peakHour, int cabinsLeftWithFreeSeatsWhileWaiting, int censored,
 			Map<String, Integer> tripsByModeBefore, int maxOutside) {
 
-		/** A line without a waiting area limit: nobody waits outside. */
+		/** For tests only: a line without a waiting area limit, nobody waits outside. */
 		public LineStats(int iteration, String lineId, int rides, double passengerKm, double transferShare,
 				double ptTripShare, double waitMean, double waitMedian, double waitP95, double waitMax, double[] losShares,
 				int waitsAtLeast20Min, int maxQueue, Optional<Grade> worstAreaLos, int cabinRuns, double cabinKm,
