@@ -28,10 +28,19 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.LoggerConfig;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
@@ -401,6 +410,7 @@ class CablecarPresetsTest {
 		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(268.0);
 		assertThat(line.routes().get(0).stops().get(0).boardingClose()).hasValue(12.0); // ceil(6 x 2.0)
 		assertThat(spec.technologies()).extracting(Technology::id).containsExactly("MDG");
+		assertThat(spec.profiles()).extracting(CablecarSpecification.ProfileSpec::id).contains("v1-board", "v1-alight");
 		// the written file reads back to the same specification
 		String file = utils.getOutputDirectory() + "self-out.xml";
 		CablecarWriter.write(spec, file);
@@ -409,10 +419,45 @@ class CablecarPresetsTest {
 
 	@Test
 	void aCabinTypeWithTheTechnologyIdIsUsedEvenIfItsCapacityDiffers() throws IOException {
-		CablecarSpecification spec = CablecarPresets.expand(
-				raw("same-id.xml", "<cabinType id=\"MDG\" capacity=\"6\"/>\n", line("technology=\"MDG\"", "")));
+		RawCablecarFile raw = raw("same-id.xml", "<cabinType id=\"MDG\" capacity=\"6\"/>\n", line("technology=\"MDG\"", ""));
+		List<String> warnings = new ArrayList<>();
+		String loggerName = CablecarPresets.class.getName();
+		LoggerContext context = (LoggerContext) LogManager.getContext(false);
+		LoggerConfig loggerConfig = context.getConfiguration().getLoggerConfig(loggerName);
+		AbstractAppender appender = new AbstractAppender("cablecarPresetsWarnings", null, null, true, Property.EMPTY_ARRAY) {
+			@Override
+			public void append(LogEvent event) {
+				if (event.getLoggerName().equals(loggerName) && event.getLevel() == Level.WARN) {
+					warnings.add(event.getMessage().getFormattedMessage());
+				}
+			}
+		};
+		appender.start();
+		loggerConfig.addAppender(appender, Level.WARN, null);
+		context.updateLoggers();
+		CablecarSpecification spec;
+		try {
+			spec = CablecarPresets.expand(raw);
+		} finally {
+			loggerConfig.removeAppender(appender.getName());
+			context.updateLoggers();
+			appender.stop();
+		}
+		assertThat(warnings).singleElement().asString().contains("line L1").contains("capacity 6").contains("capacity 8");
 		assertThat(spec.cabinTypes()).containsExactly(new CablecarSpecification.CabinType("MDG", 6));
 		assertThat(spec.lines().get(0).routes().get(0).stops().get(0).boardingClose()).hasValue(12.0);
+	}
+
+	@Test
+	void theSameMissingProfileOnTwoLinesIsReportedForBoth() throws IOException {
+		String definitions = "<technology id=\"np\" capacity=\"8\" headwaySeconds=\"8\" ropeSpeedMps=\"6\" ropeCouplingSeconds=\"4\"/>\n";
+		String second = line("technology=\"np\"", "").replace("id=\"L1\"", "id=\"L2\"").replace("\"SN\"", "\"SN2\"")
+				.replace("\"NS\"", "\"NS2\"");
+		RawCablecarFile raw = raw("np2.xml", definitions, line("technology=\"np\"", "") + second);
+		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class,
+				() -> CablecarPresets.expand(raw));
+		assertThat(e.problems()).filteredOn(p -> p.message().contains("boardingProfile")).hasSize(2)
+				.extracting(p -> p.location().split(",")[0]).containsExactly("line L1", "line L2");
 	}
 
 	@Test

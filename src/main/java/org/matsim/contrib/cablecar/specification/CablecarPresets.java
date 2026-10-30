@@ -203,9 +203,12 @@ public final class CablecarPresets {
 					lines, technologies);
 		}
 
-		/** Records a problem; the same message is reported once, so a missing profile is not repeated per stop. */
+		/**
+		 * Records a problem; the same message is reported once per line or technology, so a missing profile is not
+		 * repeated for every stop, but is for every line.
+		 */
 		private void problem(String location, String message) {
-			if (!problemMessages.add(message)) {
+			if (!problemMessages.add(location.split(",")[0] + "|" + message)) {
 				return;
 			}
 			problems.add(new ValidationProblem(Code.TECHNOLOGY, location, message));
