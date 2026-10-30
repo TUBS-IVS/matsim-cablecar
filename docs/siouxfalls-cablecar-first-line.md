@@ -71,8 +71,9 @@ preset gives the cabin, the headway, the travel times (`ceil(distance / rope spe
 [Technologies](configuration.md#technologies). The MDG travel times equal the v1 values of `cablecar.xml`.
 
 The 6-seat file keeps the 12 s headway of the reference, so only the cabin size differs: 1,800 persons per hour and
-direction instead of 3,000. Its windows follow the full-cabin rule (boarding 12 s, alighting 8 s). The boarding windows
-of the reference are unchanged. The waiting areas are 60 m2 in every file.
+direction instead of 3,000. Its windows follow the full-cabin rule (boarding 12 s, alighting 8 s). The reference keeps
+its 24 s windows (wider than the 20 s a full 10-seat cabin needs), and only the 6-seat file uses the full-cabin
+rule. The waiting areas are 60 m2 in every file.
 
 ## Setup and command
 

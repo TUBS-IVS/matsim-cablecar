@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -67,6 +69,17 @@ class SiouxFallsCablecarInputTest {
 	}
 
 	@Test
+	void everyVariantHasA60SquareMetreWaitingAreaAtItsBoardingStops() throws Exception {
+		for (String file : VARIANTS) {
+			for (Route route : read(file).lines().get(0).routes()) {
+				// the first and the middle stop of each route board
+				assertThat(route.stops().get(0).waitingAreaSquareMeters()).as(file + " " + route.id() + " first").hasValue(60.0);
+				assertThat(route.stops().get(1).waitingAreaSquareMeters()).as(file + " " + route.id() + " middle").hasValue(60.0);
+			}
+		}
+	}
+
+	@Test
 	void theSixSeatVariantHasTheChosenOperation() throws Exception {
 		CablecarSpecification spec = read("cablecar-6seat.xml");
 		Line line = spec.lines().get(0);
@@ -81,14 +94,20 @@ class SiouxFallsCablecarInputTest {
 			assertThat(first.boardingOpen()).hasValue(0.0);
 			assertThat(first.boardingClose()).hasValue(12.0);
 			assertThat(first.ropeCoupling()).hasValue(16.0);
+			assertThat(first.boardingProfile()).contains("board");
+			assertThat(first.alightingProfile()).isEmpty();
 			RouteStop middle = route.stops().get(1);
 			assertThat(middle.alightingClose()).isEqualTo(8.0);
 			assertThat(middle.boardingOpen()).hasValue(8.0);
 			assertThat(middle.boardingClose()).hasValue(20.0);
 			assertThat(middle.ropeCoupling()).hasValue(24.0);
+			assertThat(middle.alightingProfile()).contains("alight");
+			assertThat(middle.boardingProfile()).contains("board");
 			RouteStop last = route.stops().get(2);
 			assertThat(last.alightingClose()).isEqualTo(8.0);
 			assertThat(last.boardingOpen()).isEmpty();
+			assertThat(last.alightingProfile()).contains("alight");
+			assertThat(last.boardingProfile()).isEmpty();
 		}
 	}
 
@@ -99,6 +118,21 @@ class SiouxFallsCablecarInputTest {
 		assertThat(line.technology()).contains("MDG");
 		// ceil(1606 / 6) and ceil(2241 / 6), the travel times of the v1 file
 		assertThat(line.sections()).extracting(CablecarSpecification.Section::travelTimeSeconds).containsExactly(268.0, 374.0);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"cablecar-bdg.xml, 230, 321, 34, 52", "cablecar-tdg.xml, 215, 299, 74, 116"})
+	void bdgAndTdgVariantsGiveTheirTravelTimesAndRopeCouplings(String file, double sm, double mn, double firstRope,
+			double middleRope) throws Exception {
+		// BDG: ceil(1606 / 7) and ceil(2241 / 7); TDG: ceil(1606 / 7.5) and ceil(2241 / 7.5)
+		// windows: first stop boards 0 to B with the rope at B + 4; middle stop alights 0 to A, boards A to A + B, rope at A + B + 4
+		CablecarSpecification spec = read(file);
+		Line line = spec.lines().get(0);
+		assertThat(line.sections()).extracting(CablecarSpecification.Section::travelTimeSeconds).containsExactly(sm, mn);
+		for (Route route : line.routes()) {
+			assertThat(route.stops().get(0).ropeCoupling()).as(file + " " + route.id() + " first").hasValue(firstRope);
+			assertThat(route.stops().get(1).ropeCoupling()).as(file + " " + route.id() + " middle").hasValue(middleRope);
+		}
 	}
 
 	@Test
