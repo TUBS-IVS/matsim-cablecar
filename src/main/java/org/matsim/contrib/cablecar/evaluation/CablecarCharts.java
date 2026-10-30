@@ -39,7 +39,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jfree.chart.plot.PlotOrientation;
 import org.jfree.chart.plot.XYPlot;
-import org.jfree.chart.title.TextTitle;
 import org.jfree.data.Range;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.SectionHour;
@@ -74,7 +73,7 @@ public final class CablecarCharts {
 	}
 
 	/**
-	 * Draws the seven charts of every line over the iterations of {@code history}. A chart that fails is logged and the
+	 * Draws the six charts of every line over the iterations of {@code history}. A chart that fails is logged and the
 	 * others are still drawn.
 	 *
 	 * @param outputFile maps a file name such as {@code cablecar_stats_rides_L1.png} to the path to write
@@ -106,8 +105,8 @@ public final class CablecarCharts {
 				saveStats(chart, outputFile.apply(name("waits", l)));
 			});
 			draw(l, "los", outputFile, () -> {
-				StackedBarChart chart = new StackedBarChart("Cable car " + l + ": waiting time LOS (Flesser et al. 2024)",
-						"iteration", "share [%]", categories);
+				StackedBarChart chart = new StackedBarChart("Cable car " + l + ": waiting time LOS", "iteration",
+						"share [%]", categories);
 				for (int g = 0; g < GRADES.length; g++) {
 					int grade = g;
 					chart.addSeries("LOS " + GRADES[g], stats.stream()
@@ -128,20 +127,6 @@ public final class CablecarCharts {
 				series(chart, "rides with another pt line before or after", stats, s -> 100 * s.transferShare());
 				series(chart, "pt trips that use the cable car", stats, s -> 100 * s.ptTripShare());
 				saveStats(chart, outputFile.apply(name("transfers", l)));
-			});
-			draw(l, "mode_shift", outputFile, () -> {
-				StackedBarChart chart = new StackedBarChart(
-						"Cable car " + l + ": mode of the same trip in iteration " + stats.get(0).iteration(),
-						"iteration", "cable car trips", categories);
-				TreeSet<String> modes = new TreeSet<>(CablecarKpis.MODE_ORDER);
-				stats.forEach(s -> modes.addAll(s.tripsByModeBefore().keySet()));
-				for (String mode : modes) {
-					chart.addSeries(mode, stats.stream()
-							.mapToDouble(s -> s.tripsByModeBefore().getOrDefault(mode, 0)).toArray());
-				}
-				chart.getChart().addSubtitle(new TextTitle(
-						"Read it as the effect of the cable car only if the run starts from the output plans of a run without it."));
-				saveStats(chart, outputFile.apply(name("mode_shift", l)));
 			});
 			draw(l, "load", outputFile, () -> {
 				XYLineChart chart = new XYLineChart("Cable car " + l + ": seat load factor and busiest section",
