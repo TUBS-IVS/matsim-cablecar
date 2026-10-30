@@ -32,9 +32,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.population.Person;
+import org.matsim.api.core.v01.population.Population;
 import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.qsim.Companions;
+import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -43,6 +48,8 @@ import org.matsim.core.controler.Controler;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
+import org.matsim.vehicles.VehicleCapacity;
+import org.matsim.vehicles.VehicleType;
 
 /**
  * Runs the calibrated Sioux Falls scenario of {@code scenarios/siouxfalls} with the first cable car line of
@@ -61,7 +68,7 @@ public final class RunCablecarSiouxFalls {
 	}
 
 	static final String USAGE = "usage: RunCablecarSiouxFalls [run] --output <dir> --iterations <n> [--config <file>] [--cablecar <file>]"
-		+ " [--no-cablecar] [--yaml <file>] [--plans <file>] [--runId <id>] [--config:<module>.<param>=<value> ...] [--help]"
+		+ " [--no-cablecar] [--yaml <file>] [--plans <file>] [--runId <id>] [--sample <f>] [--config:<module>.<param>=<value> ...] [--help]"
 		+ System.lineSeparator() + "  run                  accepted and ignored (the protocol of the calibration tool)"
 		+ System.lineSeparator() + "  --output <dir>       output directory (an existing one is deleted), written as gzip"
 		+ System.lineSeparator() + "  --iterations <n>     last iteration"
@@ -72,6 +79,10 @@ public final class RunCablecarSiouxFalls {
 		+ System.lineSeparator() + "  --yaml <file>        mode constants from scoring.scoringParameters[0].modeParams[] (mode, constant)"
 		+ System.lineSeparator() + "  --plans <file>       input plans file, overrides plans.inputPlansFile"
 		+ System.lineSeparator() + "  --runId <id>         run id, prefixes the output files"
+		+ System.lineSeparator() + "  --sample <f>         run a population sample f in [0.001, 1]: keeps a person with a keyed draw on global.randomSeed, sets the"
+		+ System.lineSeparator() + "                       flow and storage capacity factors and cablecar.sampleSize to f, scales the seats and standing room of the"
+		+ System.lineSeparator() + "                       transit vehicle types by f (rounded, at least 1) and, below 1, switches swissRailRaptor.useCapacityConstraints"
+		+ System.lineSeparator() + "                       off unless --config: sets it"
 		+ System.lineSeparator() + "  --config:<m>.<p>=<v> set a config parameter, applied last, passed on as written: a path in it is resolved like any"
 		+ System.lineSeparator() + "                       config value, relative to the directory of the config file"
 		+ System.lineSeparator() + "                       (--cablecar, --yaml and --plans paths are relative to the working directory)"
@@ -79,13 +90,20 @@ public final class RunCablecarSiouxFalls {
 
 	/**
 	 * The values of the command line. {@code cablecarFile}, {@code yaml}, {@code plans} and {@code runId} may be null; {@code overrides} holds
-	 * the {@code --config:<module>.<param>=<value>} arguments as written.
+	 * the {@code --config:<module>.<param>=<value>} arguments as written. {@code sample} is the sample size of {@code --sample}, or null
+	 * for the whole population.
 	 */
 	public record Options(String configFile, String cablecarFile, boolean noCablecar, String yaml, String plans, String output,
-						  String runId, int iterations, List<String> overrides) {
+						  String runId, int iterations, List<String> overrides, Double sample) {
 
 		public Options {
 			overrides = List.copyOf(overrides);
+		}
+
+		/** Options without a sample. */
+		public Options(String configFile, String cablecarFile, boolean noCablecar, String yaml, String plans, String output,
+					   String runId, int iterations, List<String> overrides) {
+			this(configFile, cablecarFile, noCablecar, yaml, plans, output, runId, iterations, overrides, null);
 		}
 
 		/** The defaults of {@link RunCablecarSiouxFalls}: the Sioux Falls config, the cable car of the config, no overrides. */
@@ -118,6 +136,7 @@ public final class RunCablecarSiouxFalls {
 		String yaml = null;
 		String plans = null;
 		String runId = null;
+		Double sample = null;
 		List<String> overrides = new ArrayList<>();
 		for (int i = 0; i < args.length; i++) {
 			if (i == 0 && args[i].equals("run")) {
@@ -136,6 +155,7 @@ public final class RunCablecarSiouxFalls {
 				case "--yaml" -> yaml = absolute(value(args, ++i));
 				case "--plans" -> plans = absolute(value(args, ++i));
 				case "--runId" -> runId = value(args, ++i);
+				case "--sample" -> sample = Double.valueOf(value(args, ++i));
 				default -> throw new IllegalArgumentException("Unknown argument " + args[i] + System.lineSeparator() + USAGE);
 			}
 		}
@@ -145,7 +165,11 @@ public final class RunCablecarSiouxFalls {
 		if (noCablecar && cablecar != null) {
 			throw new IllegalArgumentException("--cablecar and --no-cablecar exclude each other" + System.lineSeparator() + USAGE);
 		}
-		return new Options(config, cablecar, noCablecar, yaml, plans, output, runId, iterations, overrides);
+		if (sample != null && !Companions.isValidSampleSize(sample)) {
+			throw new IllegalArgumentException("--sample must lie in [" + Companions.MIN_SAMPLE_SIZE + ", 1], but is " + sample
+				+ System.lineSeparator() + USAGE);
+		}
+		return new Options(config, cablecar, noCablecar, yaml, plans, output, runId, iterations, overrides, sample);
 	}
 
 	private static String absolute(String path) {
@@ -191,6 +215,9 @@ public final class RunCablecarSiouxFalls {
 		if (options.runId() != null) {
 			config.controller().setRunId(options.runId());
 		}
+		if (options.sample() != null) {
+			applySample(config, options.sample(), options.noCablecar());
+		}
 		config.controller().setOutputDirectory(options.output());
 		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
 		config.controller().setCompressionType(CompressionType.gzip);
@@ -202,6 +229,25 @@ public final class RunCablecarSiouxFalls {
 			ConfigUtils.applyCommandline(config, options.overrides().toArray(new String[0]));
 		}
 		return config;
+	}
+
+	/**
+	 * The sample size f in the config: flow and storage capacity factors f and, with a cable car, {@code cablecar.sampleSize} f. Below 1
+	 * capacity learning is switched off, because it does not support scaled vehicles with companions; a {@code --config:} override is
+	 * applied afterwards, so an explicit {@code true} stays and the validator refuses the run.
+	 */
+	private static void applySample(Config config, double f, boolean noCablecar) {
+		config.qsim().setFlowCapFactor(f);
+		config.qsim().setStorageCapFactor(f);
+		if (!noCablecar) {
+			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(f);
+		}
+		SwissRailRaptorConfigGroup raptor = ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class);
+		if (f < 1 && raptor.isUseCapacityConstraints()) {
+			raptor.setUseCapacityConstraints(false);
+			LOG.info("Sample {}: swissRailRaptor.useCapacityConstraints set to false, capacity learning on scaled vehicles is not supported"
+				+ " (a --config: override of it is applied afterwards)", f);
+		}
 	}
 
 	/** Sets the mode constants of {@code scoring.scoringParameters[0].modeParams[]}; an entry without mode or constant is left alone. */
@@ -230,11 +276,61 @@ public final class RunCablecarSiouxFalls {
 
 	/** Loads the scenario of the config; with {@code noCablecar} it gets no cable car supply. */
 	static Scenario loadScenario(Config config, boolean noCablecar) {
+		return loadScenario(config, noCablecar, null);
+	}
+
+	/**
+	 * As {@link #loadScenario(Config, boolean)}; with a {@code sample} it keeps the share of the persons of {@link #keepSample} and scales
+	 * the transit vehicle types of the schedule by it, before the cable car supply adds the cable car types, which keep their capacity.
+	 */
+	static Scenario loadScenario(Config config, boolean noCablecar, Double sample) {
 		Scenario scenario = ScenarioUtils.loadScenario(config);
+		if (sample != null) {
+			keepSample(scenario.getPopulation(), sample, config.global().getRandomSeed());
+			scaleVehicleTypes(scenario, sample);
+		}
 		if (!noCablecar) {
 			CablecarSupplyBuilder.addCablecars(scenario);
 		}
 		return scenario;
+	}
+
+	/**
+	 * Keeps a person if a keyed uniform draw of the seed and the person id is below f, and removes the others. The draw does not depend on
+	 * the order of the population or on the other persons. The kept share is f with the usual binomial spread.
+	 *
+	 * @return the number of persons kept
+	 */
+	static int keepSample(Population population, double f, long seed) {
+		List<Id<Person>> remove = new ArrayList<>();
+		for (Id<Person> id : population.getPersons().keySet()) {
+			if (KeyedRandomDurationSource.uniform(seed, "sample|" + id) >= f) {
+				remove.add(id);
+			}
+		}
+		remove.forEach(population::removePerson);
+		LOG.info("Sample {}: kept {} persons, removed {}", f, population.getPersons().size(), remove.size());
+		return population.getPersons().size();
+	}
+
+	/**
+	 * Multiplies seats and standing room of every transit vehicle type by f, rounded and at least 1 (a room of 0 stays 0). Types of
+	 * the cable car supply are not in the schedule's vehicles at this point.
+	 */
+	static void scaleVehicleTypes(Scenario scenario, double f) {
+		for (VehicleType type : scenario.getTransitVehicles().getVehicleTypes().values()) {
+			VehicleCapacity capacity = type.getCapacity();
+			int seats = scaled(capacity.getSeats(), f);
+			int standing = scaled(capacity.getStandingRoom(), f);
+			LOG.info("Sample {}: vehicle type {} seats {} -> {}, standing room {} -> {}", f, type.getId(), capacity.getSeats(), seats,
+				capacity.getStandingRoom(), standing);
+			capacity.setSeats(seats);
+			capacity.setStandingRoom(standing);
+		}
+	}
+
+	private static int scaled(int value, double f) {
+		return value == 0 ? 0 : Math.max(1, (int) Math.round(value * f));
 	}
 
 	public static void run(String output, int iterations) {
@@ -247,7 +343,7 @@ public final class RunCablecarSiouxFalls {
 
 	public static void run(Options options) {
 		Config config = createConfig(options);
-		Scenario scenario = loadScenario(config, options.noCablecar());
+		Scenario scenario = loadScenario(config, options.noCablecar(), options.sample());
 		Controler controler = new Controler(scenario);
 		Cablecar.install(controler);
 		controler.run();

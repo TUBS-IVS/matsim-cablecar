@@ -153,7 +153,7 @@ Command line, the protocol of the calibration scripts:
 
 ```
 [run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
-      [--runId <id>] --iterations <n> [--config:<module>.<param>=<value> ...]
+      [--runId <id>] [--sample <f>] --iterations <n> [--config:<module>.<param>=<value> ...]
 ```
 
 | Option | Meaning |
@@ -165,6 +165,7 @@ Command line, the protocol of the calibration scripts:
 | `--yaml <file>` | Sets the mode constants from `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`). |
 | `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
 | `--runId <id>` | Run id; it prefixes the output files. |
+| `--sample <f>` | Runs a population sample *f*, 0.001 to 1, for example `--sample 0.1`. See [Samples](samples.md). |
 | `--config:<module>.<param>=<value>` | Sets any config parameter, applied last. |
 
 The output is written as gzip. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.

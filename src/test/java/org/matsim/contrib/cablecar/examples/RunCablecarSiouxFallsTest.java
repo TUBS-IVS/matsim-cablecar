@@ -35,6 +35,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
+import org.matsim.contrib.cablecar.supply.ValidationProblem;
+import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
@@ -192,5 +195,109 @@ class RunCablecarSiouxFallsTest {
 		Config config = RunCablecarSiouxFalls.createConfig(RunCablecarSiouxFalls.parse(new String[] {"--no-cablecar", "--output", "o", "--iterations", "0"}));
 
 		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getFareParameters().getFare()).isEqualTo(1.5);
+	}
+
+	private static final List<String> BASE = List.of("--output", "o", "--iterations", "0");
+
+	private static RunCablecarSiouxFalls.Options options(String... extra) {
+		List<String> args = new java.util.ArrayList<>(List.of(extra));
+		args.addAll(BASE);
+		return RunCablecarSiouxFalls.parse(args.toArray(new String[0]));
+	}
+
+	private static java.util.Set<String> keptIds(Scenario scenario) {
+		return scenario.getPopulation().getPersons().keySet().stream().map(Object::toString).collect(java.util.stream.Collectors.toSet());
+	}
+
+	@Test
+	void theSampleKeepsAboutTheShareOfPersonsAndIsDeterministic() {
+		RunCablecarSiouxFalls.Options options = options("--no-cablecar", "--sample", "0.1");
+		assertThat(options.sample()).isEqualTo(0.1);
+		Config config = RunCablecarSiouxFalls.createConfig(options);
+		Scenario first = RunCablecarSiouxFalls.loadScenario(config, true, options.sample());
+		Scenario second = RunCablecarSiouxFalls.loadScenario(RunCablecarSiouxFalls.createConfig(options), true, options.sample());
+		Scenario all = RunCablecarSiouxFalls.loadScenario(RunCablecarSiouxFalls.createConfig(options("--no-cablecar")), true, null);
+
+		assertThat(all.getPopulation().getPersons()).hasSize(84_110);
+		assertThat(first.getPopulation().getPersons().size()).isBetween(8_411 - 100, 8_411 + 100);
+		assertThat(keptIds(first)).isEqualTo(keptIds(second)).isSubsetOf(keptIds(all));
+	}
+
+	@Test
+	void theDrawIsIndependentOfThePopulationOrder() {
+		org.matsim.api.core.v01.population.Population forward = org.matsim.core.population.PopulationUtils.createPopulation(ConfigUtils.createConfig());
+		org.matsim.api.core.v01.population.Population backward = org.matsim.core.population.PopulationUtils.createPopulation(ConfigUtils.createConfig());
+		for (int i = 0; i < 2_000; i++) {
+			forward.addPerson(forward.getFactory().createPerson(org.matsim.api.core.v01.Id.createPersonId("p" + i)));
+			backward.addPerson(backward.getFactory().createPerson(org.matsim.api.core.v01.Id.createPersonId("p" + (1_999 - i))));
+		}
+		RunCablecarSiouxFalls.keepSample(forward, 0.25, 4711L);
+		RunCablecarSiouxFalls.keepSample(backward, 0.25, 4711L);
+
+		assertThat(forward.getPersons().keySet()).isEqualTo(backward.getPersons().keySet());
+		assertThat(forward.getPersons().size()).isBetween(400, 600);
+	}
+
+	@Test
+	void busCapacitiesAreScaled() {
+		RunCablecarSiouxFalls.Options options = options("--sample", "0.1");
+		Config config = RunCablecarSiouxFalls.createConfig(options);
+		config.plans().setInputFile(null);
+		Scenario scaled = RunCablecarSiouxFalls.loadScenario(config, false, 0.1);
+		Config plainConfig = RunCablecarSiouxFalls.createConfig(options());
+		plainConfig.plans().setInputFile(null);
+		Scenario plain = RunCablecarSiouxFalls.loadScenario(plainConfig, false, null);
+
+		org.matsim.vehicles.VehicleType bus = scaled.getTransitVehicles().getVehicleTypes().get(
+			org.matsim.api.core.v01.Id.create("Bus MAN NL323F", org.matsim.vehicles.VehicleType.class));
+		assertThat(bus.getCapacity().getSeats()).isEqualTo(4);
+		assertThat(bus.getCapacity().getStandingRoom()).isEqualTo(5);
+		// the cable car types keep the real cabin capacity
+		assertThat(plain.getTransitVehicles().getVehicleTypes().keySet()).hasSizeGreaterThan(1);
+		for (org.matsim.vehicles.VehicleType type : plain.getTransitVehicles().getVehicleTypes().values()) {
+			if (!type.getId().toString().equals("Bus MAN NL323F")) {
+				org.matsim.vehicles.VehicleType other = scaled.getTransitVehicles().getVehicleTypes().get(type.getId());
+				assertThat(other.getCapacity().getSeats()).isEqualTo(type.getCapacity().getSeats());
+				assertThat(other.getCapacity().getStandingRoom()).isEqualTo(type.getCapacity().getStandingRoom());
+			}
+		}
+	}
+
+	@Test
+	void aSampleSetsTheFactorsAndSwitchesCapacityLearningOff() {
+		Config config = RunCablecarSiouxFalls.createConfig(options("--sample", "0.1", "--config:swissRailRaptor.useCapacityConstraints=false"));
+		assertThat(config.qsim().getFlowCapFactor()).isEqualTo(0.1);
+		assertThat(config.qsim().getStorageCapFactor()).isEqualTo(0.1);
+		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getSampleSize()).isEqualTo(0.1);
+
+		// no override: the sample alone turns capacity learning off and the validator has nothing to say
+		Config plain = RunCablecarSiouxFalls.createConfig(options("--sample", "0.1"));
+		assertThat(ConfigUtils.addOrGetModule(plain, SwissRailRaptorConfigGroup.class).isUseCapacityConstraints()).isFalse();
+		assertThat(CablecarScenarioValidator.validateConfig(plain)).extracting(ValidationProblem::code).doesNotContain(Code.SAMPLE_SIZE);
+		assertThat(CablecarScenarioValidator.sampleSizeWarnings(plain)).isEmpty();
+	}
+
+	@Test
+	void anExplicitCapacityLearningStaysAndTheValidatorRefusesIt() {
+		Config config = RunCablecarSiouxFalls.createConfig(options("--sample", "0.1", "--config:swissRailRaptor.useCapacityConstraints=true"));
+
+		assertThat(ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).isUseCapacityConstraints()).isTrue();
+		assertThat(CablecarScenarioValidator.validateConfig(config)).extracting(ValidationProblem::code).contains(Code.SAMPLE_SIZE);
+	}
+
+	@Test
+	void aSampleWorksWithoutACableCarAndRejectsValuesOutOfRange() {
+		RunCablecarSiouxFalls.Options options = options("--no-cablecar", "--sample", "0.5");
+		Config config = RunCablecarSiouxFalls.createConfig(options);
+		config.plans().setInputFile(null);
+		Scenario scenario = RunCablecarSiouxFalls.loadScenario(config, true, options.sample());
+
+		assertThat(config.qsim().getFlowCapFactor()).isEqualTo(0.5);
+		assertThat(scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME)).isNull();
+		assertThat(scenario.getTransitVehicles().getVehicleTypes().values()).allSatisfy(t -> assertThat(t.getId().toString()).doesNotStartWith("cc"));
+		for (String bad : List.of("0", "0.0005", "1.5", "-1")) {
+			assertThatThrownBy(() -> options("--sample", bad)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("--sample");
+		}
+		assertThat(RunCablecarSiouxFalls.USAGE).contains("--sample <f>");
 	}
 }

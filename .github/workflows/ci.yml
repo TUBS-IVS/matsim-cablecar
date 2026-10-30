@@ -44,3 +44,5 @@ jobs:
       - run: ./mvnw -B -Prunner -DskipTests package
       - run: java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out --iterations 1
       - run: scripts/ci/check-siouxfalls-smoke.sh out
+      - run: java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out-sample --iterations 1 --sample 0.1
+      - run: scripts/ci/check-siouxfalls-smoke.sh out-sample
