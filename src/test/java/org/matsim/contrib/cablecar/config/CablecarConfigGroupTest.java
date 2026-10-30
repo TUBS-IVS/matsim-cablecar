@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -30,8 +31,12 @@ import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.ConfigWriter;
+import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.testcases.MatsimTestUtils;
 
 class CablecarConfigGroupTest {
@@ -61,6 +66,11 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
+	void raptorOccupancyFixDefaultsToTrue() {
+		assertThat(new CablecarConfigGroup().isRaptorOccupancyFix()).isTrue();
+	}
+
+	@Test
 	void analysisDefaultsToTrue() {
 		assertThat(new CablecarConfigGroup().isAnalysis()).isTrue();
 	}
@@ -75,9 +85,57 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
-	void missingFileIsRejected() {
+	void cablecarFileIsOptionalWithoutACablecar() {
 		Config config = ConfigUtils.createConfig();
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
-		assertThatThrownBy(config::checkConsistency).hasMessageContaining("cablecarFile");
+		config.checkConsistency();
+
+		Scenario scenario = ScenarioUtils.createScenario(config);
+		assertThatThrownBy(() -> CablecarSupplyBuilder.addCablecars(scenario)).isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("cablecarFile is required");
+	}
+
+	@Test
+	void fareIsOffByDefault() {
+		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup().getFareParameters();
+		assertThat(fare.getFare()).isZero();
+		assertThat(fare.getCablecarSurcharge()).isZero();
+		assertThat(fare.isSurchargeInRouting()).isTrue();
+		assertThat(fare.getTransactionPartner()).isEqualTo("pt operator");
+		assertThat(fare.getFareClasses()).isEmpty();
+	}
+
+	@Test
+	void theFareParameterSetsSurviveAWriteAndRead() throws IOException {
+		Config config = ConfigUtils.createConfig();
+		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup.FareParameterSet();
+		fare.setFare(1.5);
+		fare.setCablecarSurcharge(0.5);
+		fare.setSurchargeInRouting(false);
+		fare.setTransactionPartner("SAM");
+		for (int[] ages : new int[][] {{65, 200}, {11, 18}}) {
+			CablecarConfigGroup.FareClassParameterSet fareClass = new CablecarConfigGroup.FareClassParameterSet();
+			fareClass.setMinAge(ages[0]);
+			fareClass.setMaxAge(ages[1]);
+			fareClass.setFare(ages[0] == 65 ? 0.75 : 0);
+			fare.addParameterSet(fareClass);
+		}
+		group.addParameterSet(fare);
+
+		Path dir = Path.of(utils.getOutputDirectory());
+		Files.createDirectories(dir);
+		Path file = dir.resolve("config.xml");
+		new ConfigWriter(config).write(file.toString());
+		Config read = ConfigUtils.loadConfig(file.toUri().toURL(), new CablecarConfigGroup());
+
+		CablecarConfigGroup.FareParameterSet back = ConfigUtils.addOrGetModule(read, CablecarConfigGroup.class).getFareParameters();
+		assertThat(back.getFare()).isEqualTo(1.5);
+		assertThat(back.getCablecarSurcharge()).isEqualTo(0.5);
+		assertThat(back.isSurchargeInRouting()).isFalse();
+		assertThat(back.getTransactionPartner()).isEqualTo("SAM");
+		assertThat(back.getFareClasses()).extracting(CablecarConfigGroup.FareClassParameterSet::getMinAge,
+				CablecarConfigGroup.FareClassParameterSet::getMaxAge, CablecarConfigGroup.FareClassParameterSet::getFare)
+				.containsExactly(tuple(65, 200, 0.75), tuple(11, 18, 0.0));
 	}
 }

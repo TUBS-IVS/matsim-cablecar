@@ -16,7 +16,7 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 .\mvnw verify
 ```
 
-`verify` builds the project and runs the tests of the default build. The default build skips `CapacityLearningTest`, see [Known limitations](limitations.md#capacity-learning).
+`verify` builds the project and runs the tests of the default build. The default build includes `CapacityLearningTest`, which needs the workaround for matsim-org/matsim-libs#5236, see [Known limitations](limitations.md#capacity-learning).
 
 ## Use as a dependency
 
@@ -138,7 +138,7 @@ In a POSIX shell, use `./mvnw` instead of `.\mvnw`.
 | `routed` | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | 1 | SwissRailRaptor. |
 | `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | 11 (iterations 0 to 10), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
 
-The `learning` profile switches capacity learning on. See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
+The `learning` profile switches capacity learning on; `Cablecar.install` then also installs the workaround for matsim-org/matsim-libs#5236 (`cablecar.raptorOccupancyFix`, default true). See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
 
 ### Sioux Falls example
 
@@ -148,6 +148,28 @@ The `learning` profile switches capacity learning on. See [Known limitations](li
 $env:MAVEN_OPTS = '-Xmx8g'
 .\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls" "-Dexec.args=--output output/siouxfalls-example --iterations 100"
 ```
+
+Command line, the protocol of the calibration scripts:
+
+```
+[run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
+      [--runId <id>] --iterations <n> [--config:<module>.<param>=<value> ...]
+```
+
+| Option | Meaning |
+|---|---|
+| `run` | A leading `run` is accepted and ignored. |
+| `--config <file>` | The MATSim config, default `scenarios/siouxfalls/config.xml`. |
+| `--cablecar <file>` | The cable car file, replaces `cablecarFile` of the `cablecar` module. |
+| `--no-cablecar` | Runs without a cable car. The fare of the config stays, so this is the base run of a calibration with prices but without the cable car. Not combinable with `--cablecar`. |
+| `--yaml <file>` | Sets the mode constants from `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`). |
+| `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
+| `--runId <id>` | Run id; it prefixes the output files. |
+| `--config:<module>.<param>=<value>` | Sets any config parameter, applied last. |
+
+The output is written as gzip. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+
+The prices of the config are the v2 prices of design section 9: car `monetaryDistanceRate` -0.00015, a pt fare of 1.5 per trip (`cablecar` module, parameter set `fare`), and the mode constants car -0.246 and pt 0.052. The constants are start values for the calibration (section 9.4), not calibrated ones. See [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
 
 The documented run used `MAVEN_OPTS=-Xmx8g` and took about 40 minutes for iterations 0 to 100 on the development machine. The [Sioux Falls example](siouxfalls-cablecar-first-line.md#setup-and-command) page has the command in POSIX form, which also uses Maven's offline mode (`-o`), and the results of the run.
 

@@ -19,8 +19,8 @@ jobs:
           cache: maven
       - run: ./mvnw -B verify
 
-  capacity-learning:
-    if: ${{ vars.MATSIM_FIXED_VERSION != '' }}
+  matsim-weekly:
+    if: ${{ vars.MATSIM_WEEKLY_VERSION != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - run: ./mvnw -B verify -Pcapacity-learning -Dmatsim.version=${{ vars.MATSIM_FIXED_VERSION }}
+      - run: ./mvnw -B verify -Dmatsim.version=${{ vars.MATSIM_WEEKLY_VERSION }}
 
   siouxfalls-smoke:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
@@ -42,5 +42,5 @@ jobs:
           java-version: '25'
           cache: maven
       - run: ./mvnw -B -Prunner -DskipTests package
-      - run: java -Xmx6g -jar target/cablecar-*-runner.jar --config scenarios/siouxfalls/config.xml --output out --iterations 1
+      - run: java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out --iterations 1
       - run: scripts/ci/check-siouxfalls-smoke.sh out

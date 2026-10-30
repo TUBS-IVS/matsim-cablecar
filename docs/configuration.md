@@ -2,13 +2,13 @@
 
 [← Documentation index](README.md)
 
-The `cablecar` config group has four parameters. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
+The `cablecar` config group has four parameters and the parameter set `fare`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
 
 ## Config group `cablecar`
 
 | Parameter | Type and default | Meaning |
 |---|---|---|
-| `cablecarFile` | string, required | Path to `cablecar.xml`, relative to the config file. |
+| `cablecarFile` | string, required for `CablecarSupplyBuilder.addCablecars` | Path to `cablecar.xml`, relative to the config file. A run without a cable car (only the fare) needs none. |
 | `writeAnalysisInterval` | int >= 0, 1 | Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (`cablecar_stats.csv` and others) are written in every iteration. Operation and events are not affected. |
 | `writeGeometry` | boolean, true | Write the geometry once at startup. A section with one point after removing repeated points is left out, with a warning, because a LineString needs two. |
 | `analysis` | boolean, true | Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off. |
@@ -24,9 +24,44 @@ In a config file the group looks like this:
 </module>
 ```
 
-The config check rejects a missing `cablecarFile` and a negative `writeAnalysisInterval`. The cabin trajectories are written in the same iterations as the per-iteration analysis files.
+The config check rejects a negative `writeAnalysisInterval`; `addCablecars` fails with `cablecar.cablecarFile is required` if the file is missing. The cabin trajectories are written in the same iterations as the per-iteration analysis files.
 
 The KPI files and charts add no parameters. They use three settings of other groups: `controller.createGraphsInterval` decides in which iterations the charts are drawn (0 switches them off), `global.defaultDelimiter` is the separator of every CSV file, and `controller.firstIteration` is the baseline of the mode before in `cablecar_mode_shift.csv`. The last iteration is the one the controller reports as last, so a run that a termination criterion ends early still writes its last iteration. The files and charts are in [Analysis](analysis.md).
+
+## Pt fare
+
+The parameter set `fare` of the `cablecar` group charges one pt fare per trip, with an optional surcharge for trips with a cable car ride. `Cablecar.install` always installs it, with or without a cable car; with the fare off (the default) it binds nothing and no money event is thrown.
+
+| Parameter | Type and default | Meaning |
+|---|---|---|
+| `fare` | number >= 0, 0 (off) | Money per pt trip. |
+| `cablecarSurcharge` | number >= 0, 0 | Extra money per pt trip with at least one cable car ride. |
+| `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge: it adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. |
+| `transactionPartner` | string, `pt operator` | Written into the money events. |
+| parameter set `fareClass` | none | A fare by age: `minAge`, `maxAge` (both inclusive) and `fare`. The age is the person attribute `age`. A person without the attribute, or outside all classes, pays `fare`. |
+
+```xml
+<module name="cablecar">
+	<parameterset type="fare">
+		<param name="fare" value="1.5" />
+		<param name="cablecarSurcharge" value="0.0" />
+		<parameterset type="fareClass">
+			<param name="minAge" value="65" />
+			<param name="maxAge" value="200" />
+			<param name="fare" value="0.75" />
+		</parameterset>
+	</parameterset>
+</module>
+```
+
+How it charges:
+
+- **One fare per trip.** A trip runs from one real activity to the next; stage activities such as `pt interaction` do not end it. Transfers inside a trip are free, bus to bus and bus to cable car. A trip with transit rides pays at its first boarding, a trip of walk legs only pays nothing, and the transit drivers never pay.
+- **Surcharge.** One surcharge per trip with a cable car ride, thrown at the first cable car boarding, however many cable car rides the trip has. It does not depend on the fare class: a person of a free class pays the surcharge too.
+- **Money events.** `PersonMoneyEvent` with a negative amount, the purpose `pt fare` or `cablecar surcharge`, the transaction partner, and the reference `trip n` (n counts the person's trips in the iteration from 1). An amount of 0 (a free fare class) throws no event. The score adds `marginalUtilityOfMoney` times the amount.
+- **Revenue by line.** `PtFareHandler.revenueByLine()` splits each fare over the rides of the trip by passenger-km: a cable car ride counts the lengths of the network links of its sections, a bus ride the lengths of the links of the transit route between the boarding and the alighting stop's link. The surcharge goes to the cable car line. A ride still on board at the time of asking counts up to the last facility its vehicle arrived at. A trip without any passenger-km splits equally; the log counts these trips.
+
+The validator reports the code `FARE` for a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, and two classes whose ages overlap. With the surcharge in routing and capacity learning on, it gives a warning with the code `FARE`, not a problem: The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. The money event stays, so the revenue is unchanged. `FareModule` checks it at install time too.
 
 ## Required settings
 

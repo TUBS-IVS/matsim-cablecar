@@ -80,7 +80,7 @@ public final class CablecarSupplyBuilder {
 	/**
 	 * Reads the file named in the {@code cablecar} config group, validates the configuration and the specification,
 	 * and builds the supply. Runners call it before they create the {@code Controler}. The warnings of
-	 * {@link CablecarScenarioValidator#warnings} are logged and never stop the run.
+	 * {@link CablecarScenarioValidator#warnings} and {@link CablecarScenarioValidator#fareWarnings} are logged and never stop the run.
 	 *
 	 * @throws CablecarValidationException with all problems, before anything is changed, if the validation fails
 	 */
@@ -90,6 +90,7 @@ public final class CablecarSupplyBuilder {
 		CablecarSpecification spec = CablecarReader.read(url);
 		CablecarScenarioValidator.requireValid(CablecarScenarioValidator.validate(scenario.getConfig(), spec));
 		CablecarScenarioValidator.warnings(spec).forEach(w -> LOG.warn("warning in the cable car specification, {}", w));
+		CablecarScenarioValidator.fareWarnings(scenario.getConfig()).forEach(w -> LOG.warn("warning in the fare settings, {}", w));
 		build(scenario, spec);
 	}
 

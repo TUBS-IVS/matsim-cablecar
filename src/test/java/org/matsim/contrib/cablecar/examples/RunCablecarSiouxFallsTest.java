@@ -27,9 +27,17 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
 
 class RunCablecarSiouxFallsTest {
 
@@ -60,5 +68,116 @@ class RunCablecarSiouxFallsTest {
 			.hasMessageContaining("Unknown argument --bogus")
 			.hasMessageContaining("--output");
 		assertThat(Files.exists(output)).isFalse();
+	}
+
+	@Test
+	void yamlSetsTheModeConstants() throws Exception {
+		Path yaml = tmp.resolve("run7.yaml");
+		Files.writeString(yaml, String.join("\n",
+			"scoring:",
+			"  scoringParameters:",
+			"  - modeParams:",
+			"    - mode: car",
+			"      constant: -0.19211930109292855",
+			"    - mode: pt",
+			"      constant: -0.04074454530231969",
+			"    - mode: walk",
+			"      constant: 0.0", ""));
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
+			false, yaml.toString(), null, tmp.resolve("out").toString(), null, 0, List.of()));
+
+		assertThat(config.scoring().getModes().get("car").getConstant()).isEqualTo(-0.19211930109292855);
+		assertThat(config.scoring().getModes().get("pt").getConstant()).isEqualTo(-0.04074454530231969);
+		assertThat(config.scoring().getModes().get("walk").getConstant()).isEqualTo(0.0);
+	}
+
+	@Test
+	void noCablecarSkipsTheSupplyAndTheModule() {
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
+			true, null, null, tmp.resolve("out").toString(), null, 0, List.of()));
+		config.plans().setInputFile(null);
+		Scenario scenario = RunCablecarSiouxFalls.loadScenario(config, true);
+
+		assertThat(scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME)).isNull();
+	}
+
+	@Test
+	void configOverridesApply() {
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
+			false, null, null, tmp.resolve("out").toString(), null, 0,
+			List.of("--config:global.numberOfThreads=8", "--config:qsim.numberOfThreads=1")));
+
+		assertThat(config.global().getNumberOfThreads()).isEqualTo(8);
+		assertThat(config.qsim().getNumberOfThreads()).isEqualTo(1);
+	}
+
+	@Test
+	void outputIsGzipAndPrefixedByTheRunId() {
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
+			false, null, "plans.xml.gz", tmp.resolve("out").toString(), "007", 3, List.of()));
+
+		assertThat(config.controller().getCompressionType()).isEqualTo(CompressionType.gzip);
+		assertThat(config.controller().getRunId()).isEqualTo("007");
+		assertThat(config.plans().getInputFile()).isEqualTo("plans.xml.gz");
+		assertThat(config.controller().getLastIteration()).isEqualTo(3);
+	}
+
+	@Test
+	void theCapacityLearningOverrideReachesTheRaptorModule() {
+		RunCablecarSiouxFalls.Options options = RunCablecarSiouxFalls.parse(new String[] {"run", "--config", "scenarios/siouxfalls/config.xml",
+			"--output", "o", "--iterations", "1", "--config:swissRailRaptor.useCapacityConstraints=true"});
+
+		Config config = RunCablecarSiouxFalls.createConfig(options);
+
+		assertThat(ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).isUseCapacityConstraints()).isTrue();
+	}
+
+	@Test
+	void parseReadsTheVectorOfThePtoptTool() {
+		RunCablecarSiouxFalls.Options options = RunCablecarSiouxFalls.parse(new String[] {"run", "--config", "scenarios/siouxfalls/config.xml",
+			"--yaml", "params/run7.yaml", "--output", "runs/007", "--runId", "007", "--iterations", "500",
+			"--config:global.numberOfThreads=8", "--config:qsim.numberOfThreads=1", "--config:plans.inputPlansFile=runs/006/006.output_plans.xml.gz"});
+
+		assertThat(options.configFile()).isEqualTo("scenarios/siouxfalls/config.xml");
+		assertThat(options.yaml()).isEqualTo(Path.of("params/run7.yaml").toAbsolutePath().toString());
+		assertThat(options.output()).isEqualTo("runs/007");
+		assertThat(options.runId()).isEqualTo("007");
+		assertThat(options.iterations()).isEqualTo(500);
+		assertThat(options.noCablecar()).isFalse();
+		assertThat(options.overrides()).containsExactly("--config:global.numberOfThreads=8", "--config:qsim.numberOfThreads=1",
+			"--config:plans.inputPlansFile=runs/006/006.output_plans.xml.gz");
+	}
+
+	@Test
+	void runIsIgnoredOnlyAtIndexZero() {
+		assertThat(RunCablecarSiouxFalls.parse(new String[] {"run", "--output", "o", "--iterations", "1"}).output()).isEqualTo("o");
+		assertThatThrownBy(() -> RunCablecarSiouxFalls.parse(new String[] {"--output", "o", "run", "--iterations", "1"}))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Unknown argument run");
+	}
+
+	@Test
+	void cablecarAndNoCablecarExcludeEachOther() {
+		assertThatThrownBy(() -> RunCablecarSiouxFalls.parse(new String[] {"--cablecar", "c.xml", "--no-cablecar", "--output", "o", "--iterations", "1"}))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("exclude each other");
+	}
+
+	@Test
+	void relativePlansYamlAndCablecarPathsBecomeAbsolute() {
+		RunCablecarSiouxFalls.Options options = RunCablecarSiouxFalls.parse(new String[] {"--plans", "p/plans.xml.gz", "--yaml", "y.yaml",
+			"--cablecar", "c.xml", "--output", "o", "--iterations", "1"});
+
+		assertThat(Path.of(options.plans())).isAbsolute().isEqualTo(Path.of("p/plans.xml.gz").toAbsolutePath());
+		assertThat(Path.of(options.yaml())).isAbsolute();
+		assertThat(Path.of(options.cablecarFile())).isAbsolute();
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(options.configFile(), options.cablecarFile(), false,
+			null, options.plans(), "o", null, 1, List.of()));
+		assertThat(Path.of(config.plans().getInputFile())).isAbsolute();
+	}
+
+	@Test
+	void noCablecarKeepsTheFare() {
+		Config config = RunCablecarSiouxFalls.createConfig(RunCablecarSiouxFalls.parse(new String[] {"--no-cablecar", "--output", "o", "--iterations", "0"}));
+
+		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getFareParameters().getFare()).isEqualTo(1.5);
 	}
 }
