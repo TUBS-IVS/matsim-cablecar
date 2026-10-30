@@ -44,13 +44,17 @@ import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
+import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.TerminationCriterion;
+import org.matsim.core.events.EventsUtils;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.testcases.MatsimTestUtils;
@@ -146,7 +150,9 @@ class GridKpiTest {
 	void kpiConsistencyRulesHoldWithCompanions() throws IOException {
 		Config config = config("sampled", "fixture-6seat.xml");
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(0.5);
-		run("sampled", config, 6);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 6, 0.0, 0.0, "fixed_");
+		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
 
 		int persons = 12; // six agents, six companions
 		AnalysisFiles.StationRow a = stationsRow(iterationFile("sampled", 0, "cablecar_stations.csv"), "A", "AB");
@@ -169,6 +175,21 @@ class GridKpiTest {
 		assertThat(parse(outputFile("sampled", "cablecar_mode_shift.csv"), ";"))
 			.extracting(r -> r.get("modeBefore"), r -> r.get("cablecarTrips"))
 			.containsOnly(tuple("cablecar", Integer.toString(persons)));
+		// the trip counts agree: the mode-shift total is the line's cable car trips, each agent trip weighted by
+		// 1 + the companions of its first cable car leg; the pt trip share above stays per agent
+		CablecarRideAnalysis rides = new CablecarRideAnalysis(CablecarServiceIndex.build(
+			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
+			scenario.getTransitSchedule()), scenario);
+		rides.startIteration(0);
+		EventsManager manager = EventsUtils.createEventsManager();
+		manager.addHandler(rides);
+		manager.initProcessing();
+		events.iteration(0).forEach(manager::processEvent);
+		manager.finishProcessing();
+		CablecarRideAnalysis.LineRides line = rides.finish().lines().getFirst();
+		assertThat(line.cablecarTrips()).isEqualTo(
+			sumColumn(outputFile("sampled", "cablecar_mode_shift.csv"), "cablecarTrips")).isEqualTo(persons);
+		assertThat(line.agentCablecarTrips()).isEqualTo(persons / 2);
 		List<String> passengers = AnalysisFiles.readPassengerColumn(
 			iterationFile("sampled", 0, "cablecar_passengers.csv.gz"), "person");
 		assertThat(passengers).hasSize(persons).filteredOn(p -> p.endsWith("#c1")).hasSize(persons / 2);

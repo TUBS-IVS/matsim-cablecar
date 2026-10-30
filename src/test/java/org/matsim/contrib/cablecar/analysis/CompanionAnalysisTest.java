@@ -137,7 +137,8 @@ class CompanionAnalysisTest {
 
 	/**
 	 * grid-cablecar: x1 comes by the feeder bus to A and rides to B with one companion, then walks. The companion's ride
-	 * is a ride with x1's access (feeder), egress (walk) and mode before; the trip and the pt trip stay x1's alone.
+	 * is a ride with x1's access (feeder), egress (walk) and mode before. x1's trip counts as 1 + 1 cable car trips;
+	 * the pt trips stay x1's alone.
 	 */
 	@Test
 	void ridesIncludeCompanionsWithTheirAgentsCategories() {
@@ -180,8 +181,12 @@ class CompanionAnalysisTest {
 		assertThat(l1.rides()).isEqualTo(2);
 		assertThat(l1.ridesWithTransfer()).isEqualTo(2);
 		assertThat(l1.passengerKm()).isCloseTo(2 * 1.540, within(1e-9));
-		assertThat(l1.cablecarTrips()).isEqualTo(1);                              // the pt trip share stays per agent
+		// x1's trip weighs 1 + the companions of its first cable car leg; the pt trip share stays per agent
+		assertThat(l1.cablecarTrips()).isEqualTo(2);
+		assertThat(l1.agentCablecarTrips()).isEqualTo(1);
 		assertThat(l1.tripsByModeBefore()).containsExactly(entry("cablecar", 2)); // the companion takes x1's mode before
+		assertThat(l1.tripsByModeBefore().values().stream().mapToInt(Integer::intValue).sum())
+			.isEqualTo(l1.cablecarTrips());
 		FacilityRides atA = facility(r, "cc_AC_A");
 		assertThat(atA.boardings()).isEqualTo(2);
 		assertThat(atA.boardingsWithTransitAccess()).isEqualTo(2);

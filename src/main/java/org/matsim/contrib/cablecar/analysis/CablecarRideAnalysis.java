@@ -104,9 +104,11 @@ import org.matsim.vehicles.Vehicle;
  * when the visit of the cabin in which its boarding service started closes, at its virtual service end, as in
  * {@link CablecarEventsAnalysis}; it alights at the stop of its alighting service, at that service's virtual end. Its
  * access, egress and mode before are those of its agent's ride on that leg. Companion rides count in the rides,
- * passenger-km, transfers, OD, boardings and alightings, and every companion who rode a line counts as one cable car
- * trip of the line in the trips by mode before. They do not change the agent's trip: its mode, the pt trips and
- * {@link LineRides#cablecarTrips()} stay per agent, so the pt trip share is a ratio of the sample.
+ * passenger-km, transfers, OD, boardings and alightings. Companions are drawn per leg, so a companion trip is defined
+ * by the agent's first cable car leg: an agent's cable car trip of a line weighs 1 + the companions of the first cable
+ * car leg of the trip, in {@link LineRides#cablecarTrips()} and in the trips by mode before, with the agent's mode
+ * before. The two counts therefore agree. Companions do not change the mode of the agent's trip or the pt trips, and
+ * the pt trip share uses {@link LineRides#agentCablecarTrips()}, a ratio of the sample.
  */
 public final class CablecarRideAnalysis implements TransitDriverStartsEventHandler, AgentWaitingForPtEventHandler,
 		PersonDepartureEventHandler, PersonEntersVehicleEventHandler, PersonLeavesVehicleEventHandler,
@@ -142,14 +144,15 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	 * @param rides persons entering a cabin of the line at one of its facilities, companions included
 	 * @param passengerKm sum over the rides of the length between boarding and alighting stop; 0 for rides still on board
 	 * @param ridesWithTransfer rides whose access or egress category is a transit line
-	 * @param cablecarTrips agents' trips with at least one ride on this line; companions are not counted, so this is the
-	 *            numerator of the pt trip share
-	 * @param tripsByModeBefore the cable car trips by the mode of the same trip in the first iteration of the run; below
-	 *            a sample size of 1 with one trip per companion who rode the line in the agent's trip, by the agent's
-	 *            mode before
+	 * @param cablecarTrips trips with at least one ride on this line; below a sample size of 1 each agent trip weighs
+	 *            1 + the companions of its first cable car leg (§11.2)
+	 * @param tripsByModeBefore the cable car trips, weighted as {@code cablecarTrips}, by the mode of the same trip in
+	 *            the first iteration of the run; they sum to {@code cablecarTrips}
+	 * @param agentCablecarTrips the agents' trips with at least one ride on this line, unweighted: the numerator of the
+	 *            pt trip share, whose denominator counts agents only
 	 */
 	public record LineRides(String lineId, int rides, double passengerKm, int ridesWithTransfer, int cablecarTrips,
-			Map<String, Integer> tripsByModeBefore) {
+			Map<String, Integer> tripsByModeBefore, int agentCablecarTrips) {
 	}
 
 	/**
@@ -347,7 +350,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		if (boarding == null || service == null || !service.route().routeId().equals(boarding.routeId())) {
 			return;
 		}
-		Ride ride = new Ride(service.route(), boarding, trip.legs.size() - 1, event.getTime(), vehicle, null);
+		Ride ride = new Ride(service.route(), boarding, trip.legs.size() - 1, event.getTime(), vehicle);
 		trip.rides.add(ride);
 		trip.onBoard = ride;
 	}
@@ -383,6 +386,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 			if (trip == null || stop == null) {
 				return;
 			}
+			trip.companionsByLeg.merge(trip.legs.size() - 1, event.getCount(), Integer::sum);
 			for (int k = 1; k <= event.getCount(); k++) {
 				Id<Person> companion = Companions.companionId(event.getPersonId(), k);
 				companionsWaiting.put(new CompanionAtStop(companion, event.getStopId()),
@@ -425,7 +429,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 			if (service == null || !service.route().routeId().equals(b.stop.routeId())) {
 				continue;
 			}
-			Ride ride = new Ride(service.route(), b.stop, b.leg, b.boardingTime, b.vehicle, b.companion);
+			Ride ride = new Ride(service.route(), b.stop, b.leg, b.boardingTime, b.vehicle);
 			b.trip.companionRides.add(ride);
 			if (!b.trip.open && !b.trip.booked) {
 				// the agent's trip ended before its companion's ride began
@@ -531,20 +535,16 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		final int leg;
 		final double boardingTime;
 		final Id<Vehicle> vehicle;
-		/** The companion who rides (§11.2); {@code null} for the agent's own ride. */
-		final Id<Person> companion;
 		/** {@code null} while on board, or if the cabin's last arrival was not at a stop of the route. */
 		StopTemplate alighting;
 		double alightingTime = Double.NaN;
 
-		Ride(RouteTemplate route, StopTemplate boarding, int leg, double boardingTime, Id<Vehicle> vehicle,
-				Id<Person> companion) {
+		Ride(RouteTemplate route, StopTemplate boarding, int leg, double boardingTime, Id<Vehicle> vehicle) {
 			this.route = route;
 			this.boarding = boarding;
 			this.leg = leg;
 			this.boardingTime = boardingTime;
 			this.vehicle = vehicle;
-			this.companion = companion;
 		}
 	}
 
@@ -557,6 +557,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		final List<Ride> rides = new ArrayList<>();
 		/** The rides of the agent's companions (§11.2); they do not change the mode of the trip. */
 		final List<Ride> companionRides = new ArrayList<>();
+		/** The companions who joined the agent, by the leg on which it waited (§11.2). */
+		final Map<Integer, Integer> companionsByLeg = new HashMap<>();
 		/** The cable car stop of the person's latest wait, {@code null} if it was elsewhere or consumed by an entry. */
 		StopTemplate waitingAt;
 		Ride onBoard;
@@ -624,6 +626,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		double passengerMeters;
 		int ridesWithTransfer;
 		int cablecarTrips;
+		int agentCablecarTrips;
 		final TreeMap<String, Integer> modeBefore = new TreeMap<>();
 	}
 
@@ -672,20 +675,21 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 				ridden.add(ride.route.lineId());
 				addRide(trip, ride);
 			}
-			// one trip per companion who rode the line, by id: a companion id recurs at each station of the agent
-			Map<String, Set<Id<Person>>> companionTrips = new LinkedHashMap<>();
 			for (Ride ride : trip.companionRides) {
-				companionTrips.computeIfAbsent(ride.route.lineId(), l -> new HashSet<>()).add(ride.companion);
 				addRide(trip, ride);
 			}
-			String modeBefore = ridden.isEmpty() && companionTrips.isEmpty() ? null : modeBefore(trip);
+			if (ridden.isEmpty()) {
+				return;
+			}
+			// companions are drawn per leg, so a companion trip is defined by the first cable car leg (§11.2)
+			int weight = 1 + trip.companionsByLeg.getOrDefault(trip.rides.getFirst().leg, 0);
+			String modeBefore = modeBefore(trip);
 			for (String lineId : ridden) {
 				LineAcc line = lines.get(lineId);
-				line.cablecarTrips++;
-				line.modeBefore.merge(modeBefore, 1, Integer::sum);
+				line.cablecarTrips += weight;
+				line.agentCablecarTrips++;
+				line.modeBefore.merge(modeBefore, weight, Integer::sum);
 			}
-			companionTrips.forEach((lineId, companions) -> lines.get(lineId).modeBefore.merge(modeBefore,
-					companions.size(), Integer::sum));
 		}
 
 		/** Books one ride, of the agent or of a companion, with the access and egress of the agent's leg. */
@@ -732,7 +736,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		Result result(int ptTrips) {
 			List<LineRides> lineRides = new ArrayList<>();
 			lines.forEach((id, l) -> lineRides.add(new LineRides(id, l.rides, l.passengerMeters / 1000.0,
-					l.ridesWithTransfer, l.cablecarTrips, l.modeBefore)));
+					l.ridesWithTransfer, l.cablecarTrips, l.modeBefore, l.agentCablecarTrips)));
 			List<FacilityRides> facilityRides = new ArrayList<>();
 			for (FacilityAcc f : facilities.values()) {
 				facilityRides.add(new FacilityRides(f.route.lineId(), f.route.routeId(), f.stop.stationId(),

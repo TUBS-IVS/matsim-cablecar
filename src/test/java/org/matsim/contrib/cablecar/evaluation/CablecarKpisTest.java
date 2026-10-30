@@ -135,8 +135,8 @@ class CablecarKpisTest {
 				measures("C", "CA", 2, 0, List.of(5.0, 5.0), 200, 0, List.of(), 420, new int[] {2, 0, 0, 0, 0, 0}, 0)),
 				spec);
 		CablecarRideAnalysis.Result rides = new CablecarRideAnalysis.Result(20,
-				List.of(new LineRides("L1", 6, 9.0, 3, 5, Map.of("car", 2, "cablecar", 3)),
-						new LineRides("L2", 0, 0, 0, 0, Map.of())),
+				List.of(new LineRides("L1", 6, 9.0, 3, 5, Map.of("car", 2, "cablecar", 3), 5),
+						new LineRides("L2", 0, 0, 0, 0, Map.of(), 0)),
 				List.of(facilityRides("A", "AC", 3, 0, 2, 0), facilityRides("B", "AC", 1, 1, 0, 1),
 						facilityRides("C", "CA", 2, 0, 0, 0)),
 				List.of());

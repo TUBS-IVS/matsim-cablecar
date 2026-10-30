@@ -145,7 +145,7 @@ public final class CablecarKpis {
 
 		double passengerKm = lineRides == null ? 0.0 : lineRides.passengerKm();
 		double transferShare = lineRides == null ? Double.NaN : ratio(lineRides.ridesWithTransfer(), lineRides.rides());
-		double ptTripShare = lineRides == null ? Double.NaN : ratio(lineRides.cablecarTrips(), ptTrips);
+		double ptTripShare = lineRides == null ? Double.NaN : ratio(lineRides.agentCablecarTrips(), ptTrips);
 		Map<String, Integer> modes = lineRides == null ? Map.of() : lineRides.tripsByModeBefore();
 
 		SectionHour peak = null;
