@@ -649,9 +649,9 @@ One dashboard, seven tabs **(designer's call)**:
 | Overview | KPI tiles: rides a day, transfer share, mean and 95th-percentile wait, LOS A share, peak section load, cost per ride, kWh per passenger-km. A line map with stations sized by boardings and sections coloured by peak load. Rides over the iterations. | `Tile`, `MapPlot`, `Line` |
 | Live | Animated cabins over the day, coloured by occupancy. People waiting at the stations as growing points. The whole pt network with the cable car highlighted. | `Vehicles`, `XYTime`, `TransitViewer` |
 | Stations | Queue per minute (inside and outside, §10). Waits per 15 min against the LOS bands. LOS A–F per station for the day and the peak hour. Area grade. λ against μ. | `Area`, `Line`, `Bar`, `Plotly` |
-| Riders | Access to station to egress as a Sankey. Station-to-station flows on the map. Mode before over the iterations. Transfer table. | `Sankey`, `FlowMap`, `Bar`, `Table` |
+| Riders | Access to station to egress as a Sankey. Station-to-station flows on the map. Transfer table. | `Sankey`, `FlowMap`, `Table` |
 | Operation & costs | Section load per hour as a heatmap against capacity. Load factor. Costs per day by component, cable car beside bus. Cost per passenger-km. Energy per hour, with recuperation. | `Heatmap`, `Bar`, `Area`, `Table` |
-| Convergence | The over-iteration KPI history: rides, waits, LOS shares, mode shift. | `Line`, `Bar` |
+| Convergence | The over-iteration KPI history: rides, waits, LOS shares. | `Line`, `Bar` |
 | Setup | Technology, windows, profiles, access times, sample size, fare, cost assumptions, read from `output_cablecar.xml` and the config. | `Table`, `TextBlock` |
 
 **Look.**

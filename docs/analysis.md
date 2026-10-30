@@ -201,7 +201,6 @@ The charts are in the output directory, 800 × 600 px, one per line. `<line>` is
 | `cablecar_stats_los_<line>.png` | Stacked bars of `losA` … `losF` per iteration, in %. |
 | `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at 0.30 m² per person, the LOS D/E limit; the axis includes it. There is no marker if no stop of the line has a waiting area. |
 | `cablecar_stats_transfers_<line>.png` | `transferShare` and `ptTripShare` in %. |
-| `cablecar_stats_mode_shift_<line>.png` | Stacked bars per iteration: the cable car trips of the line by mode before. The subtitle says to read it as the effect of the cable car only if the run starts from the output plans of a run without it. |
 | `cablecar_stats_load_<line>.png` | `loadFactor` and `peakSectionLoad` in %, on one axis. |
 
 ## One day in detail

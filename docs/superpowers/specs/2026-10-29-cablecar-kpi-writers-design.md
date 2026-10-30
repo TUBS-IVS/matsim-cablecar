@@ -26,9 +26,9 @@ Why now: the next Sioux Falls runs will use 6-seat cabins and a configuration in
 
 ### 2.1 Goals
 
-- The 17 outputs of §6, as shown in the mockups **(decided)**: seven over-iteration CSVs and charts (§6.1) and eight per-iteration files with six charts (§6.2).
+- The outputs of §6 **(decided)**: three over-iteration CSVs with six charts (§6.1) and eight per-iteration files with six charts (§6.2).
 - Flesser's measures (LOS A–F, waiting area, waits of 20 min or more) appear in the over-iteration history and in the charts **(decided)**.
-- A mode-shift KPI: for each cable car trip, the mode of the same trip in the first iteration of the run **(decided: iteration 0 as the baseline, with a note in the docs and in the chart)**.
+- A mode-shift KPI: for each cable car trip, the mode of the same trip in the first iteration of the run **(decided: iteration 0 as the baseline, with a note in the docs)**.
 - Everything follows MATSim's conventions: `OutputDirectoryHierarchy`, `global.defaultDelimiter`, `controller.createGraphsInterval`, `event.isLastIteration()`.
 - Every label in the files and charts is in English **(decided)**.
 
@@ -43,7 +43,7 @@ Why now: the next Sioux Falls runs will use 6-seat cabins and a configuration in
 
 - **Influencing the simulation.** The new analysis only observes events, like the v1 analysis.
 - **Heavy dependencies.** Charts use MATSim core's chart classes (JFreeChart 1.5.6, already part of core). No new library.
-- **A misleading KPI without its caveat.** The mode-shift KPI counts every change since the first iteration, including the run's own relaxation. The chart and the docs say so (§6.1, §13).
+- **A misleading KPI without its caveat.** The mode-shift KPI counts every change since the first iteration, including the run's own relaxation. The docs say so (§13).
 - **Breaking the documentation's figures.** The existing analysis files keep their names, columns and compression (§6.3), because `scripts/figures/` reads them.
 - **A chart that stops a run.** A failure to draw a chart is logged and the run goes on.
 
@@ -64,8 +64,8 @@ Why now: the next Sioux Falls runs will use 6-seat cabins and a configuration in
 5. The over-iteration history and the charts are wanted ("das wäre super"), Flesser's measures included.
 6. The charts look like MATSim's own PNGs: the same chart classes, MATSim logo, gray plot background.
 7. All labels in English.
-8. A mode-shift KPI is added: where do the cable car riders come from (car, walk, bus)? The baseline is the first iteration of the same run, with a clear note in the chart and the docs.
-9. The mockups' 17 outputs are the scope.
+8. A mode-shift KPI is added: where do the cable car riders come from (car, walk, bus)? The baseline is the first iteration of the same run, with a clear note in the docs.
+9. The outputs of §6 are the scope.
 
 ## 5. Definitions
 
@@ -127,7 +127,7 @@ The files are rewritten in every iteration from a history kept in memory, as cor
 
 **2 · `cablecar_station_stats.csv`** has one row per iteration and facility, with the columns `iteration`, `line`, `route`, `station`, `stopFacility`, `boardings`, `alightings`, `transferShare`, `waitMean`, `waitMedian`, `waitP95`, `waitMax`, `losA` … `losF`, `maxQueue`, `areaLos`, `censored`. It has no chart.
 
-**Mode before · `cablecar_mode_shift.csv`** has one row per iteration, line and mode before, with the columns `iteration`, `line`, `modeBefore`, `cablecarTrips`. It is the data of chart 8.
+**Mode before · `cablecar_mode_shift.csv`** has one row per iteration, line and mode before, with the columns `iteration`, `line`, `modeBefore`, `cablecarTrips`. It has no chart.
 
 The charts are XY line charts unless noted. They are 800 × 600 px, like `modestats.png`:
 
@@ -138,7 +138,6 @@ The charts are XY line charts unless noted. They are 800 × 600 px, like `modest
 | 5 | `cablecar_stats_los_<line>.png` | Stacked bars of `losA` … `losF` per iteration, in % (core's `StackedBarChart`, as `modestats_stackedbar.png`). |
 | 6 | `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at 0.30 m² per person, the LOS D/E limit. There is no marker if no facility has an area. |
 | 7 | `cablecar_stats_transfers_<line>.png` | `transferShare` and `ptTripShare` in %. |
-| 8 | `cablecar_stats_mode_shift_<line>.png` | Stacked bars per iteration: the line's cable car trips by mode before. A subtitle says: "Mode of the same trip in iteration *first*. Read it as the effect of the cable car only if the run starts from the output plans of a run without it." |
 | 9 | `cablecar_stats_load_<line>.png` | `loadFactor` and `peakSectionLoad` in % **(designer's call: both on one axis, since both are shares)**. |
 
 ### 6.2 One day in detail (`ITERS/it.N/N.<file>`)
