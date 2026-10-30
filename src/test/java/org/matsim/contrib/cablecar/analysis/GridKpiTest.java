@@ -27,6 +27,9 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 
@@ -84,6 +87,50 @@ class GridKpiTest {
 		assertThat(sumColumn(iterationFile("kpi", 1, "cablecar_od.csv"), "rides")).isEqualTo(boardings);
 		assertThat(events.ofType(TransitDriverStartsEvent.class))
 			.anySatisfy(e -> assertThat(e.getVehicleId().toString()).startsWith("cc_"));
+	}
+
+	/** C11: with a waiting area of one person at A, people wait outside, and every file reports them the same way. */
+	@Test
+	void kpiConsistencyRulesHoldWithAWaitingAreaLimit() throws IOException {
+		Config config = config("limit", "fixture-6seat.xml");
+		Path file = Path.of(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile());
+		String text = Files.readString(file, StandardCharsets.UTF_8);
+		assertThat(text).contains("boardingProfile=\"one\"/>");
+		Files.writeString(file, text.replace("boardingProfile=\"one\"/>",
+			"boardingProfile=\"one\" waitingAreaSquareMeters=\"60\" waitingAreaCapacity=\"1\"/>"), StandardCharsets.UTF_8);
+		run("limit", config, 13);
+
+		String stations = iterationFile("limit", 0, "cablecar_stations.csv");
+		CSVRecord a = parse(stations, ";").stream().filter(r -> r.get("station").equals("A")).findFirst().orElseThrow();
+		int walkIns = Integer.parseInt(a.get("walkIns"));
+		assertThat(walkIns).isPositive();
+		assertThat(Integer.parseInt(a.get("maxOutside"))).isPositive()
+			.isLessThanOrEqualTo(Integer.parseInt(a.get("maxWaiting")));
+		assertThat(Double.parseDouble(a.get("outsideWaitMean"))).isPositive()
+			.isLessThanOrEqualTo(Double.parseDouble(a.get("outsideWaitMax")));
+		// the stop at B has no queue: nobody waits outside there
+		CSVRecord b = parse(stations, ";").stream().filter(r -> r.get("station").equals("B")).findFirst().orElseThrow();
+		assertThat(b.get("walkIns")).isEqualTo("0");
+		assertThat(b.get("maxOutside")).isEqualTo("0");
+		assertThat(b.get("outsideWaitMean")).isEmpty();
+
+		// the line KPI is the largest station value, and the boardings do not change
+		List<CSVRecord> stats = parse(outputFile("limit", "cablecar_stats.csv"), ";");
+		assertThat(stats.getFirst().get("maxOutside")).isEqualTo(a.get("maxOutside"));
+		assertThat(stats.getFirst().get("rides")).isEqualTo(a.get("boardings"));
+
+		// per minute: inside and outside add up to the mean waiting, and somebody waits outside
+		List<CSVRecord> minutes = parse(iterationFile("limit", 0, "cablecar_queue_per_minute.csv"), ";").stream()
+			.filter(r -> r.get("station").equals("A")).toList();
+		assertThat(minutes).allSatisfy(r -> assertThat(Double.parseDouble(r.get("waitingInside"))
+			+ Double.parseDouble(r.get("waitingOutside"))).isCloseTo(Double.parseDouble(r.get("meanWaiting")),
+				org.assertj.core.api.Assertions.within(1e-9)));
+		assertThat(minutes).anySatisfy(r -> assertThat(Double.parseDouble(r.get("waitingOutside"))).isPositive());
+
+		// the operation file counts the cabins that left because a head was walking in
+		assertThat(parse(iterationFile("limit", 0, "cablecar_operation.csv"), ";").stream()
+			.mapToInt(r -> Integer.parseInt(r.get("walkIn"))).sum()).isNotNegative();
+		assertThat(new File(iterationFile("limit", 0, "cablecar_queue_L1.png"))).exists();
 	}
 
 	/** grid-cablecar.xml with GridRoutingTest.t14's transferring travelers: 7 "xfer_" travelers come by bus F. */

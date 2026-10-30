@@ -84,12 +84,26 @@ class CablecarStatsWriterTest {
 				"transferShare", "ptTripShare", "waitMean", "waitMedian", "waitP95", "waitMax", "losA", "losB", "losC",
 				"losD", "losE", "losF", "waitsAtLeast20Min", "maxQueue", "worstAreaLos", "cabinRuns", "cabinKm",
 				"cabinHours", "seatKm", "loadFactor", "peakSectionLoad", "peakRoute", "peakSection", "peakHour",
-				"cabinsLeftWithFreeSeatsWhileWaiting", "censored"));
+				"cabinsLeftWithFreeSeatsWhileWaiting", "censored", "maxOutside"));
+		assertThat(r.get("maxOutside")).isEqualTo("4");
+		assertThat(rows.get(1).get("maxOutside")).isEqualTo("0");
 		assertThat(parse(shift, ",")).filteredOn(x -> x.get("line").equals("L1"))
 				.extracting(x -> x.get("iteration"), x -> x.get("modeBefore"), x -> x.get("cablecarTrips"))
 				.containsExactly(tuple("0", "cablecar", "3"), tuple("0", "car", "0"), tuple("1", "cablecar", "2"),
 						tuple("1", "car", "1"));
 		assertThat(parse(stations, ",")).hasSize(2 * it0.stations().size());
+	}
+
+	@Test
+	void newColumnsComeLastAndOldColumnsKeepTheirOrder() {
+		assertThat(CablecarReportWriter.STATION_COLUMNS).startsWith("station", "route", "stopFacility", "boardings")
+				.containsSequence("queueAtPeakHourEnd", "drainMinutes", "censored", "maxOutside", "walkIns",
+						"outsideWaitMean", "outsideWaitMax")
+				.endsWith("maxOutside", "walkIns", "outsideWaitMean", "outsideWaitMax");
+		assertThat(CablecarReportWriter.MINUTE_COLUMNS).containsSequence("losA", "losB", "losC", "losD", "losE", "losF")
+				.endsWith("losF", "waitingInside", "waitingOutside");
+		assertThat(CablecarStatsWriter.STATS_COLUMNS).containsSequence("cabinsLeftWithFreeSeatsWhileWaiting", "censored")
+				.endsWith("censored", "maxOutside");
 	}
 
 	@Test
@@ -129,7 +143,7 @@ class CablecarStatsWriterTest {
 	private static IterationKpis kpis(int iteration, Map<String, Integer> modes) {
 		LineStats l1 = new LineStats(iteration, "L1", 6, 9.0, 0.5, 0.25, 1640 / 6.0, 10.0, 1300.0, 1300.0,
 				new double[] { 4 / 6.0, 1 / 6.0, 0, 0, 1 / 6.0, 0 }, 1, 200, Optional.of(Grade.E), 10, 300.0, 13.9,
-				3000.0, 0.0015, 0.5, "AC", "BC", OptionalInt.of(7), 2, 1, modes);
+				3000.0, 0.0015, 0.5, "AC", "BC", OptionalInt.of(7), 2, 1, modes, 4);
 		LineStats l2 = new LineStats(iteration, "L2", 0, 0.0, Double.NaN, 0.0, Double.NaN, Double.NaN, Double.NaN,
 				Double.NaN, nan(6), 0, 0, Optional.empty(), 0, 0.0, 0.0, 0.0, Double.NaN, Double.NaN, "", "",
 				OptionalInt.empty(), 0, 0, Map.of());

@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import com.google.inject.Inject;
 import org.matsim.api.core.v01.Id;
@@ -221,11 +222,20 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		if (advanceClock(event.getTime())) {
 			return;
 		}
-		if (event.getKind() != CablecarPassengerServiceEvent.Kind.SERVICE_STARTED) {
-			return;
-		}
 		FacilityState f = facilities.get(event.getStopId());
 		if (f == null) {
+			return;
+		}
+		if (event.getKind() == CablecarPassengerServiceEvent.Kind.WALKED_IN) {
+			Episode walker = queued.get(event.getPersonId());
+			if (walker == null || walker.facility != f) {
+				unmatchedEvents++;
+				return;
+			}
+			f.outside.add(new double[] { event.getOutsideSince(), event.getVirtualTime() });
+			return;
+		}
+		if (event.getKind() != CablecarPassengerServiceEvent.Kind.SERVICE_STARTED) {
 			return;
 		}
 		if (event.getProcess() == ServiceProcess.ALIGHTING) {
@@ -360,6 +370,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		List<StationMeasures> measures = new ArrayList<>();
 		for (FacilityState f : facilityOrder) {
 			f.integrateUntil(endTime);
+			f.integrateOutside(endTime);
 			measures.add(f.measures());
 		}
 		sink = PassengerRowSink.NONE;
@@ -454,6 +465,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		int queueEntries;
 		int servicesStarted;
 		double waitingSeconds;
+		double outsideSeconds;
 		double inServiceSeconds;
 		int maxWaiting;
 		int waitingAtEnd;
@@ -466,7 +478,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		MinuteStats toStats(int minute) {
 			return new MinuteStats(minute, queueEntries, servicesStarted, waitingSeconds / 60.0, maxWaiting,
 					waitingAtEnd, inServiceSeconds / 60.0, waitCount == 0 ? Double.NaN : waitSum / waitCount,
-					maxWait == Double.NEGATIVE_INFINITY ? Double.NaN : maxWait, waitsAtLeast20Min, entriesByGrade.clone());
+					maxWait == Double.NEGATIVE_INFINITY ? Double.NaN : maxWait, waitsAtLeast20Min, entriesByGrade.clone(),
+					(waitingSeconds - outsideSeconds) / 60.0, outsideSeconds / 60.0);
 		}
 	}
 
@@ -487,6 +500,12 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		final List<Double> waitsUntilBoarded = new ArrayList<>();
 		final List<Double> waitsUntilDeparture = new ArrayList<>();
 		final List<Double> censoredMinimumWaits = new ArrayList<>();
+		/** Outside intervals {from, to} of the people who walked in (§10.3); only these are known. */
+		final List<double[]> outside = new ArrayList<>();
+		/** The waiting level after each change, kept only at a stop with a limit, for the maximum inside. */
+		final List<double[]> curve = new ArrayList<>();
+		int maxOutside;
+		int maxInside;
 
 		final PriorityQueue<ChangePoint> buffer = new PriorityQueue<>(Comparator.comparingDouble(ChangePoint::time));
 		final TreeMap<Integer, MinuteAccumulator> minutes = new TreeMap<>();
@@ -514,6 +533,10 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			waitsUntilBoarded.clear();
 			waitsUntilDeparture.clear();
 			censoredMinimumWaits.clear();
+			outside.clear();
+			curve.clear();
+			maxOutside = 0;
+			maxInside = 0;
 			buffer.clear();
 			minutes.clear();
 			integrated = Double.NaN;
@@ -564,6 +587,48 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			m.maxWaiting = Math.max(m.maxWaiting, waiting);
 			m.waitingAtEnd = waiting;
 			maxWaiting = Math.max(maxWaiting, waiting);
+			if (stop.waitingAreaCapacity().isPresent()) {
+				curve.add(new double[] { t, waiting });
+			}
+		}
+
+		/**
+		 * Spreads the outside intervals over the minutes and finds the largest numbers outside and inside. The
+		 * intervals can start long before the event that reports them, so they are not part of the buffered curve.
+		 * Without a walk-in nobody was outside, and the people inside are all who wait.
+		 */
+		void integrateOutside(double endTime) {
+			if (outside.isEmpty()) {
+				maxInside = maxWaiting;
+				return;
+			}
+			TreeMap<Double, Integer> deltas = new TreeMap<>();
+			for (double[] iv : outside) {
+				double from = Math.min(iv[0], endTime);
+				double to = Math.min(iv[1], endTime);
+				for (double s = from; s < to;) {
+					int m = minuteOf(s);
+					double e = Math.min(to, 60.0 * (m + 1));
+					minute(m).outsideSeconds += e - s;
+					s = e;
+				}
+				deltas.merge(from, 1, Integer::sum);
+				deltas.merge(to, -1, Integer::sum);
+			}
+			TreeMap<Double, Double> levels = new TreeMap<>();
+			for (double[] c : curve) {
+				levels.put(c[0], c[1]);
+			}
+			TreeSet<Double> times = new TreeSet<>(deltas.keySet());
+			times.addAll(levels.keySet());
+			int out = 0;
+			for (double t : times) {
+				out += deltas.getOrDefault(t, 0);
+				Map.Entry<Double, Double> level = levels.floorEntry(t);
+				int in = (level == null ? 0 : level.getValue().intValue()) - out;
+				maxOutside = Math.max(maxOutside, out);
+				maxInside = Math.max(maxInside, in);
+			}
 		}
 
 		/** Piecewise-constant integration of the current levels from {@code integrated} to {@code t}, split by minute. */
@@ -602,7 +667,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 					List.copyOf(waits), List.copyOf(waitsUntilBoarded), List.copyOf(waitsUntilDeparture), maxWaiting,
 					waitsOfLongTrips, waitsOfOpenTrips, cabinsLeftWithFreeSeatsWhileWaiting, closedBySharingLimit,
 					boardingVisits == 0 ? Double.NaN : (double) occupancySum / boardingVisits,
-					List.copyOf(censoredMinimumWaits), stats);
+					List.copyOf(censoredMinimumWaits), stats, maxInside, maxOutside,
+					outside.stream().map(iv -> iv[1] - iv[0]).toList());
 		}
 	}
 }

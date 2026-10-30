@@ -92,8 +92,9 @@ public final class CablecarEvaluator {
 
 		OptionalDouble areaPerPerson = OptionalDouble.empty();
 		Optional<Grade> areaGrade = Optional.empty();
-		if (stop.waitingAreaSquareMeters().isPresent() && m.maxWaiting() > 0) {
-			areaPerPerson = OptionalDouble.of(stop.waitingAreaSquareMeters().getAsDouble() / m.maxWaiting());
+		if (stop.waitingAreaSquareMeters().isPresent() && m.maxInside() > 0) {
+			// the people outside do not stand on the area (§10.3)
+			areaPerPerson = OptionalDouble.of(stop.waitingAreaSquareMeters().getAsDouble() / m.maxInside());
 			areaGrade = Optional.of(FlesserLevelOfService.areaPerPerson(areaPerPerson.getAsDouble()));
 		}
 

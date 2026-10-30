@@ -47,7 +47,7 @@ One row per stop facility:
 | `longTrips` | Waits of trips of 60 min or more; they are left out of the LOS shares. |
 | `openTrips` | Waits of trips still open at the end, or whose start is unknown; they are left out of the LOS shares. |
 | `requiredArea` | 0.30 m² × `maxWaiting`. |
-| `areaPerPersonAtPeak` | `waitingAreaSquareMeters` of the route stop divided by `maxWaiting`. |
+| `areaPerPersonAtPeak` | `waitingAreaSquareMeters` of the route stop divided by the most people waiting inside at once (`maxWaiting` without a waiting area limit). |
 | `areaLos` | Flesser grade of `areaPerPersonAtPeak`. |
 | `nominalMu` | 60 × capacity / headway, persons per minute. |
 | `achievedPeakMu` | Largest number of boardings started in one minute. |
@@ -58,8 +58,17 @@ One row per stop facility:
 | `queueAtPeakHourEnd` | People waiting at the end of the last peak-hour minute; empty without a queue. |
 | `drainMinutes` | Minutes from that minute to the first minute that ends with nobody waiting; empty if the queue never empties or there is no queue. |
 | `censored` | People still waiting or in service at the end. |
+| `maxOutside` | Most people waiting outside a full waiting area at once; 0 without a `waitingAreaCapacity`. |
+| `walkIns` | People who waited outside and walked in; 0 without a limit. |
+| `outsideWaitMean`, `outsideWaitMax` | Mean and maximum time of the walk-ins outside, in seconds (`virtualTime` − `outsideSince` of the `WALKED_IN` event); empty without a walk-in. |
 
 `areaPerPersonAtPeak` and `areaLos` stay empty if the route stop has no `waitingAreaSquareMeters` or if nobody waited. A share is empty if there are no waits to share. A facility that only alights has no queue, so its peak-hour columns are empty.
+
+### Waiting area limit
+
+With a `waitingAreaCapacity` the analysis splits the people who wait into those inside the waiting area and those outside, see [Waiting area limit](model.md#waiting-area-limit). A person is outside from `outsideSince` to `virtualTime` of its `WALKED_IN` event, and inside for the rest of its wait. `maxWaiting` and `meanWaiting` stay the total of both. The area LOS (`areaPerPersonAtPeak`, `areaLos`, `worstAreaLos`) uses the people inside, because only they stand on the area; `requiredArea` stays 0.30 m² × `maxWaiting`, the area needed if all of them stood inside.
+
+The outside counts come from the `WALKED_IN` events only. A person who is still outside, or who has walked in but not started boarding, at the end of the run has no event, so the last outside waits are missing and such a person counts as inside until the end. The outside time starts at the first-seen time, so people who arrive while no cabin is at the station count as inside until a cabin arrives, see [Limitations](limitations.md#waiting-area-limit). The queue chart of one day shows, at a stop where somebody waited outside, two more series with the mean number inside and outside.
 
 ## `cablecar_queue_per_minute.csv`
 
@@ -77,6 +86,7 @@ One row per facility and clock minute, from the facility's first to its last cha
 | `meanWait`, `maxWait` | Mean wait of the people who entered the queue in this minute and boarded; the maximum wait of these people and of the censored ones of the minute (minimum waits). |
 | `waitsAtLeast20Min` | Of these, waits of 20 min or more. |
 | `losA` … `losF` | Of these, counts per Flesser grade, over trips under 60 min and the censored people of the minute. |
+| `waitingInside`, `waitingOutside` | Time-weighted mean number of people waiting inside and outside the waiting area in this minute; they add up to `meanWaiting`. Without a waiting area limit `waitingOutside` is 0. |
 
 The queue counts change at the queue entry (+1 waiting), at the virtual service start (−1 waiting, +1 in service) and at the virtual service end (−1 in service). They are integrated piecewise constant. A virtual time can lie before or after the event that reports it (a boarding can start virtually after the reporting call when alighting finished early); the analysis assumes at most one boarding window before it, so the analysis buffers these change points briefly and integrates them in time order. The curve ends at the end of the mobsim.
 
@@ -143,6 +153,7 @@ One row per iteration and line:
 | `peakSectionLoad`, `peakRoute`, `peakSection`, `peakHour` | The peak section load ratio, its route (the direction), its section id and the start of its hour (`HH:MM:SS`). If every section load of the line is 0, the ratio is 0 and route, section and hour are empty. |
 | `cabinsLeftWithFreeSeatsWhileWaiting` | Sum over the line's facilities, as in `cablecar_stations.csv`. |
 | `censored` | People still waiting or in service at the end. |
+| `maxOutside` | Highest `maxOutside` of the line's facilities; 0 without a waiting area limit. |
 
 ### `cablecar_station_stats.csv`
 

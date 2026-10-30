@@ -160,6 +160,8 @@ Example with *C* = 2, a walk-in of 10 s and 1 s per boarding: p1 to p4 wait from
 
 **Penalty.** With `cablecar.outsideWaitingUtilsPerHour` other than 0, the handler throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` for every walk-in, with the amount rate × (`inside(j)` − `firstSeen(j)`) / 3600. At −1 util/h, 600 s outside cost 0.1667. The default 0 adds nothing.
 
+**Analysis.** The events give the outside queue exactly: a person is outside from `outsideSince` to `virtualTime`. [Analysis](analysis.md#waiting-area-limit) reports the most people outside (`maxOutside`), the walk-ins with their outside wait, and the mean numbers inside and outside per minute. The area level of service uses the people inside.
+
 **Events.** A walk-in is reported once, as `cablecarPassengerService` of kind `WALKED_IN`, in the engine call in which the person's boarding starts and just before its `SERVICE_STARTED`. A person who walks in and is still waiting at the end of the simulation is not reported, see [Limitations](limitations.md#waiting-area-limit).
 
 ## Departure time and SwissRailRaptor
