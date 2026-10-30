@@ -138,4 +138,14 @@ class CablecarConfigGroupTest {
 				CablecarConfigGroup.FareClassParameterSet::getMaxAge, CablecarConfigGroup.FareClassParameterSet::getFare)
 				.containsExactly(tuple(65, 200, 0.75), tuple(11, 18, 0.0));
 	}
+
+	@Test
+	void costsFileIsResolvedAgainstTheConfigAndDefaultsToNone() throws IOException {
+		CablecarConfigGroup group = new CablecarConfigGroup();
+		URL context = new URL("file:/some/dir/config.xml");
+		assertThat(group.getCostsFile()).isNull();
+		assertThat(group.getCostsFileURL(context)).isNull();
+		group.setCostsFile("my-costs.xml");
+		assertThat(group.getCostsFileURL(context)).hasToString("file:/some/dir/my-costs.xml");
+	}
 }

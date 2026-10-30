@@ -99,7 +99,7 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 	private final Map<Id<Vehicle>, Run> runs = new HashMap<>();
 	private final Map<Id<Vehicle>, Id<TransitStopFacility>> lastArrival = new HashMap<>();
 	private final Map<Id<Person>, Integer> endedTrips = new HashMap<>();
-	private final Map<Id<Person>, Trip> trips = new HashMap<>();
+	private final Map<Id<Person>, Trip> trips = new TreeMap<>(); // ordered: revenueByLine sums the open trips in this order
 	private final Map<String, Double> closedRevenue = new TreeMap<>();
 	private int chargedTrips;
 	private int splitByKm;

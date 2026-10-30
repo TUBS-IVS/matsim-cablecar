@@ -88,4 +88,30 @@ class CablecarTest {
 		assertThat(events.ofType(CablecarStopVisitClosedEvent.class)).isEmpty();
 		assertThat(events.ofType(PersonMoneyEvent.class)).hasSize(2).allSatisfy(e -> assertThat(e.getAmount()).isEqualTo(-1.5));
 	}
+
+	/** C13: a run without a cable car, with the analysis on (the default), still costs its buses and writes the file with the fare revenue. */
+	@Test
+	void aRunWithoutACablecarStillWritesTheBusCosts() throws java.io.IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-s3.xml");
+		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup.FareParameterSet();
+		fare.setFare(1.5);
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fare);
+		Scenario scenario = CreateCablecarGridExample.createBaseScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "F", "F0", "FA", 2, Time.parseTime("07:00:00"), 60.0, "bus_");
+		Controler controler = new Controler(scenario);
+		Cablecar.install(controler);
+
+		controler.run();
+
+		java.nio.file.Path costs = java.nio.file.Path.of(utils.getOutputDirectory(), "ITERS", "it.0", "0.cablecar_costs.csv");
+		java.util.List<String> lines = java.nio.file.Files.readAllLines(costs);
+		assertThat(lines.getFirst()).startsWith("mode;line;capital;staff;");
+		assertThat(lines).hasSizeGreaterThan(1);
+		assertThat(lines.subList(1, lines.size())).allSatisfy(l -> assertThat(l).doesNotStartWith("cablecar;"));
+		java.util.List<String> columns = java.util.List.of(lines.getFirst().split(";"));
+		double revenue = lines.stream().skip(1).mapToDouble(l -> Double.parseDouble(l.split(";", -1)[columns.indexOf("fareRevenue")])).sum();
+		assertThat(revenue).as("two travellers at 1.5").isEqualTo(3.0);
+		assertThat(java.nio.file.Files.exists(java.nio.file.Path.of(utils.getOutputDirectory(), "ITERS", "it.0", "0.cablecar_energy.csv"))).isFalse();
+		assertThat(java.nio.file.Files.exists(java.nio.file.Path.of(utils.getOutputDirectory(), "cablecar_stats.csv"))).isFalse();
+	}
 }

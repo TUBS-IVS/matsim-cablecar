@@ -26,8 +26,8 @@ import org.apache.commons.csv.CSVPrinter;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.misc.Time;
 
-/** The CSV helpers of the analysis files (§7.5): the printer with the configured delimiter, numbers and times. */
-final class Csv {
+/** Internal helper, not API (public only so that the cost writer in another package can use it). The CSV helpers of the analysis files (§7.5): the printer with the configured delimiter, numbers and times. */
+public final class Csv {
 
 	private Csv() {
 	}
@@ -36,13 +36,13 @@ final class Csv {
 	 * Opens {@code file} for writing with {@code delimiter} between the cells and {@code header} as the first record;
 	 * records end with a line feed. The caller closes the printer.
 	 */
-	static CSVPrinter printer(String file, String delimiter, String... header) throws IOException {
+	public static CSVPrinter printer(String file, String delimiter, String... header) throws IOException {
 		CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setRecordSeparator('\n').setHeader(header).get();
 		return new CSVPrinter(IOUtils.getBufferedWriter(file), format);
 	}
 
 	/** Empty for NaN, a whole number without decimals, otherwise the shortest exact decimal. */
-	static String number(double value) {
+	public static String number(double value) {
 		if (Double.isNaN(value)) {
 			return "";
 		}
@@ -53,7 +53,7 @@ final class Csv {
 	}
 
 	/** {@code HH:MM:SS} for a time in seconds, independent of the process-global time format. */
-	static String time(double seconds) {
+	public static String time(double seconds) {
 		return Time.writeTime(seconds, Time.TIMEFORMAT_HHMMSS);
 	}
 }

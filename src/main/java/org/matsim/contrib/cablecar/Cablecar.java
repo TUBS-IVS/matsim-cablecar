@@ -21,11 +21,14 @@ package org.matsim.contrib.cablecar;
 
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
 import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CostModule;
 import org.matsim.contrib.cablecar.fare.FareModule;
 import org.matsim.contrib.cablecar.qsim.CablecarQSimModule;
 import org.matsim.contrib.cablecar.routing.RaptorOccupancyFixModule;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.Controler;
 
 /** The entry point of a runner: {@link #install} puts everything a run with cable cars needs on the controller. */
@@ -37,7 +40,8 @@ public final class Cablecar {
 	/**
 	 * Installs SBB's transit module, switches the QSim from MATSim's {@code TransitQSimEngine} to SBB's deterministic
 	 * transit engine, installs {@link CablecarModule}, but only if the scenario holds a {@link CablecarSpecification}
-	 * (without a cable car there is nothing to operate or analyse), {@link FareModule} (it binds nothing with the fare
+	 * (without a cable car there is nothing to operate or analyse), {@link CostModule} in a run without a cable car and with
+	 * {@code cablecar.analysis} on (the buses still get their costs; with a cable car {@link CablecarModule} installs it), {@link FareModule} (it binds nothing with the fare
 	 * off; with a cable car and a surcharge it also puts the surcharge into SwissRailRaptor's costs, except while capacity
 	 * learning is on) and {@link RaptorOccupancyFixModule} (the workaround for matsim-org/matsim-libs#5236, active with capacity
 	 * constraints only). SwissRailRaptor is MATSim's default pt router and needs no
@@ -55,6 +59,10 @@ public final class Cablecar {
 		});
 		if (cablecars) {
 			controler.addOverridingModule(new CablecarModule());
+		}
+		if (!cablecars && ConfigUtils.addOrGetModule(controler.getConfig(), CablecarConfigGroup.class).isAnalysis()) {
+			// no cable car analysis here, but the buses still get their costs
+			controler.addOverridingModule(new CostModule(true));
 		}
 		controler.addOverridingModule(new FareModule(cablecars));
 		controler.addOverridingModule(new RaptorOccupancyFixModule());

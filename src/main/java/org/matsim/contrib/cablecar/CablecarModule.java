@@ -29,6 +29,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarTrajectoryExporter;
 import org.matsim.contrib.cablecar.analysis.MobsimEndTime;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CostModule;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryListener;
 import org.matsim.contrib.cablecar.io.CablecarSpecificationListener;
 import org.matsim.contrib.cablecar.qsim.CablecarQSimModule;
@@ -81,6 +82,8 @@ public final class CablecarModule extends AbstractModule {
 		addEventHandlerBinding().to(CablecarTrajectoryExporter.class);
 		bind(MobsimEndTime.class).in(Singleton.class);
 		addMobsimListenerBinding().to(MobsimEndTime.class);
+		// the costs and the energy of the lines (design section 12); the analysis listener writes their files
+		install(new CostModule(false));
 		addControllerListenerBinding().to(CablecarAnalysisListener.class);
 	}
 

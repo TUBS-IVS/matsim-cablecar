@@ -32,7 +32,16 @@ import java.util.stream.Stream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CostAnalysis;
+import org.matsim.contrib.cablecar.costs.CostModel;
+import org.matsim.contrib.cablecar.costs.CostParameters;
+import org.matsim.contrib.cablecar.costs.CostParametersReader;
+import org.matsim.contrib.cablecar.costs.CostParametersWriter;
+import org.matsim.contrib.cablecar.costs.FareRevenue;
+import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis;
 import org.matsim.contrib.cablecar.events.CablecarEvents;
+import org.matsim.contrib.cablecar.fare.PtFareHandler;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
@@ -140,7 +149,24 @@ public final class CablecarReanalysis {
 		CablecarRideAnalysis rides = new CablecarRideAnalysis(index, scenario);
 		CablecarOperationAnalysis operation = new CablecarOperationAnalysis(index, spec, scenario.getNetwork());
 		CablecarTrajectoryExporter trajectories = new CablecarTrajectoryExporter(index, spec, config);
-		CablecarIterationWriter writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, spec,
+		// the costs: the run's cost file, the fare revenue from a fare handler whose money events go nowhere
+		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		CostParameters costParameters = readCostParameters(runDirectory, prefix);
+		TransitOperationAnalysis transit = new TransitOperationAnalysis(scenario);
+		CostModel costModel = new CostModel(costParameters, spec, scenario.getNetwork(), scenario.getTransitSchedule(),
+				scenario.getTransitVehicles(), group.getSampleSize());
+		PtFareHandler fareHandler = null;
+		if (group.getFareParameters().getFare() > 0 || group.getFareParameters().getCablecarSurcharge() > 0) {
+			fareHandler = new PtFareHandler(scenario, EventsUtils.createEventsManager());
+			if (!group.getFareParameters().getFareClasses().isEmpty()) {
+				LOG.warn("the fare has age classes, but the re-analysis has no population: the general fare is taken for the"
+						+ " fare revenue of cablecar_costs.csv, which can therefore differ from the live file");
+			}
+		}
+		PtFareHandler fareHandlerUsed = fareHandler;
+		CostAnalysis costs = new CostAnalysis(transit, costModel,
+				fareHandler == null ? FareRevenue.NONE : fareHandlerUsed::revenueByLine);
+		CablecarIterationWriter writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, spec, costs,
 				config.global().getDefaultDelimiter(), new CablecarIterationWriter.Files() {
 					@Override
 					public String output(String name) {
@@ -167,6 +193,10 @@ public final class CablecarReanalysis {
 			events.addHandler(rides);
 			events.addHandler(operation);
 			events.addHandler(trajectories);
+			events.addHandler(transit);
+			if (fareHandler != null) {
+				events.addHandler(fareHandler);
+			}
 			events.resetHandlers(iteration);
 			writer.startIteration(iteration, true);
 			events.initProcessing();
@@ -190,6 +220,21 @@ public final class CablecarReanalysis {
 			writer.finishIteration(iteration, OutputGates.chartsActive(iteration, last, graphsInterval), endTime);
 			LOG.info("iteration {} re-analysed from {}", iteration, eventsFile);
 		}
+	}
+
+	/**
+	 * The effective cost parameters the run wrote ({@code output_cablecar-costs.xml}). A run from before that file existed has
+	 * none: the shipped defaults then stand in, which is logged, and the costs can differ from the live ones if the run had a
+	 * cost file of its own.
+	 */
+	static CostParameters readCostParameters(Path runDirectory, String prefix) {
+		Path file = runDirectory.resolve(prefix + CostParametersWriter.FILE);
+		if (Files.isRegularFile(file)) {
+			return CostParametersReader.read(toUrl(file));
+		}
+		LOG.warn("no {} in {} (a run from before it was written): the cost files use the shipped default parameters, not the run's"
+				+ " cablecar.costsFile, if it had one (fallback: defaults)", file.getFileName(), runDirectory);
+		return CostParametersReader.readDefaults();
 	}
 
 	/** {@code output_config.xml}, or with a run id {@code <runId>.output_config.xml}, which must then be the only one. */

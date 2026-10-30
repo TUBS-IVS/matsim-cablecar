@@ -1,0 +1,372 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.costs;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.within;
+
+import java.io.IOException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.SectionHour;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.HourEnergy;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.SectionHourLoad;
+import org.matsim.contrib.cablecar.costs.CostModel.CablecarInputs;
+import org.matsim.contrib.cablecar.costs.CostModel.CablecarResult;
+import org.matsim.contrib.cablecar.costs.CostModel.EnergyRow;
+import org.matsim.contrib.cablecar.costs.CostModel.Entry;
+import org.matsim.contrib.cablecar.costs.CostModel.LineCosts;
+import org.matsim.contrib.cablecar.costs.CostParameters.BusCosts;
+import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
+import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis.LineOperation;
+import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarValidationException;
+import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.pt.transitSchedule.api.Departure;
+import org.matsim.pt.transitSchedule.api.TransitLine;
+import org.matsim.pt.transitSchedule.api.TransitRoute;
+import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
+import org.matsim.testcases.MatsimTestUtils;
+import org.matsim.vehicles.Vehicle;
+import org.matsim.vehicles.VehicleType;
+import org.matsim.vehicles.VehicleUtils;
+
+class CostModelTest {
+
+	/** The NTD operating expense of Sioux Area Metro 2025 and the value the shipped US parameters give (docs/costs.md). */
+	private static final double NTD_OPERATING = 7_296_417;
+	private static final double NTD_MODEL = 7_272_372;
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private URL file(String name, String xml) throws IOException {
+		Path dir = Path.of(utils.getOutputDirectory());
+		Files.createDirectories(dir);
+		Path path = dir.resolve(name);
+		Files.writeString(path, xml);
+		return path.toUri().toURL();
+	}
+
+	/** NTD 2025 Sioux Area Metro: 48,266 revenue hours, 543,914 revenue miles, 18 buses at peak, US diesel rates. */
+	@Test
+	void ntdCheckReproducesSiouxAreaMetro() {
+		CostParameters costs = CostParametersReader.readDefaults();
+		CostModel model = new CostModel(costs);
+		LineOperation annual = new LineOperation("bus", "SAM", 543_914 * CostModel.KM_PER_MILE, 48_266, 18, 0, 0);
+
+		LineCosts c = model.bus(annual, costs.busType("diesel40ft_US"), 0);
+		double operating = c.total() - c.capital();
+
+		// operations 62.6 per hour, maintenance 2.47 + 1.61 per mile, fuel 42.2 l per 100 km at 0.957 per litre, 30 % overhead
+		assertThat(operating).isCloseTo(NTD_MODEL, within(1.0));
+		assertThat(Math.abs(operating - NTD_OPERATING) / NTD_OPERATING).as("distance to the NTD value").isLessThan(0.005);
+		assertThat(c.staff()).isCloseTo(48_266 * 62.6, within(1e-6));
+		assertThat(c.insurance()).isZero();
+	}
+
+	/**
+	 * Bonn, EU price level, the shipped MDG defaults except the capex: Bonn's own 155 M EUR x 1.1299 = 175,134,500 USD on
+	 * 3.8 km. 5 stations, 17 hours a day (06:00 to 23:00), 95 cabins, and a load of 864 persons an hour (432 each way, 15,000 a
+	 * day) on one section, which gives the 725 kW of the calibration anchor. "Operating" is everything but the capital, a year of
+	 * 365 days. Bonn's planning figure is 3.9 M EUR = 4,406,610 USD; the model is 2.7 % below it.
+	 */
+	@Test
+	void bonnCheck() throws IOException {
+		CostParameters bonnCapex = CostParametersReader.read(file("eu.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="EU">
+						<param name="capexPerKmAllIn" value="46088026.31578947" unit="USD/km" status="derived" source="test: Bonn 155 M EUR x 1.1299 over 3.8 km"/>
+					</cablecar>
+					<scenario cablecarPriceLevel="EU"/>
+				</costParameters>"""));
+		CablecarResult bonn = new CostModel(bonnCapex).cablecar(bonnInputs(), new LineOperation("cablecar", "Bonn", 0, 0, 95, 0, 0), 0);
+		LineCosts c = bonn.costs();
+		double operatingPerYear = (c.total() - c.capital()) * 365;
+
+		assertThat(c.kWh()).as("kWh a day, 725 kW over 17 hours").isCloseTo(725 * 17, within(5.0));
+		assertThat(c.staff() * 365).isCloseTo(17 * 365 * 5 * 1.0 * 33.3, within(1.0));
+		assertThat(c.maintenance() * 365).as("1.2 % of the capex").isCloseTo(0.012 * 175_134_500, within(1.0));
+		assertThat(c.insurance() * 365).as("0.2 % of the capex").isCloseTo(0.002 * 175_134_500, within(1.0));
+		assertThat(c.overhead()).as("EU overhead share is 0").isZero();
+		assertThat(operatingPerYear).isCloseTo(BONN_OPERATING_PER_YEAR, within(1.0));
+		assertThat(operatingPerYear / (3.9e6 * 1.1299) - 1).as("against the planning figure").isCloseTo(-0.027, within(0.001));
+		assertThat(c.capital() * 365).as("capital a year at the blended factor").isCloseTo(175_134_500 * 0.041681, within(0.0005 * 175_134_500 * 0.041681));
+	}
+
+	/** The side figure: the generic MDG capex (20 M USD per km) on a line of Bonn's size, which is far below Bonn's own capex. */
+	@Test
+	void genericMdgCapexOnALineOfBonnsSize() throws IOException {
+		CostParameters eu = CostParametersReader.read(file("eu-generic.xml",
+				"<costParameters currency=\"USD\" priceYear=\"2025\"><scenario cablecarPriceLevel=\"EU\"/></costParameters>"));
+		LineCosts c = new CostModel(eu).cablecar(bonnInputs(), new LineOperation("cablecar", "Bonn", 0, 0, 95, 0, 0), 0).costs();
+
+		assertThat((c.total() - c.capital()) * 365).isCloseTo(2_898_338, within(1.0));
+	}
+
+	private static CablecarInputs bonnInputs() {
+		List<SectionHourLoad> loads = new ArrayList<>();
+		for (int hour = 6; hour <= 22; hour++) {
+			loads.add(new SectionHourLoad("S", hour, 432, 432, 3800));
+		}
+		return new CablecarInputs("Bonn", "MDG", 3800, 5, 6 * 3600, 23 * 3600, 6.0, loads, Map.of("S", 0.0));
+	}
+
+	private static final double BONN_OPERATING_PER_YEAR = 4_286_221;
+
+	@Test
+	void blendedAnnuityFactor() {
+		CostParameters costs = CostParametersReader.readDefaults();
+		CablecarCosts mdg = costs.cablecar("MDG", CostParameters.PriceLevel.EU);
+
+		assertThat(CostModel.blendedAnnuityFactor(mdg, 0.017)).isCloseTo(0.0417, within(0.0001));
+		assertThat(CostModel.annuityFactor(0.017, 50)).isCloseTo(0.029849, within(1e-5));
+		assertThat(CostModel.annuityFactor(0, 20)).isEqualTo(0.05);
+	}
+
+	/**
+	 * A component is unsourced if one of its parameters is. The diesel 40 ft bus has one unsourced parameter, the spare ratio,
+	 * which only the capital uses, so the unsourced share is the capital's share of the total; with the spare ratio sourced it is 0.
+	 */
+	@Test
+	void unsourcedShareCountsUnsourcedParameters() throws IOException {
+		LineOperation op = new LineOperation("bus", "L", 800, 40, 3, 0, 0);
+		CostParameters defaults = CostParametersReader.readDefaults();
+		LineCosts c = new CostModel(defaults).bus(op, defaults.busType("diesel40ft_US"), 0);
+
+		assertThat(c.capital()).isPositive();
+		assertThat(c.unsourcedShare()).isCloseTo(c.capital() / c.total(), within(1e-12));
+
+		CostParameters sourced = CostParametersReader.read(file("sourced.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<busType id="diesel40ft_US">
+						<param name="spareRatio" value="0.2" unit="share of the peak fleet" status="sourced" source="test"/>
+					</busType>
+				</costParameters>"""));
+		assertThat(new CostModel(sourced).bus(op, sourced.busType("diesel40ft_US"), 0).unsourcedShare()).isZero();
+
+		// the battery bus has an unsourced operations rate, so its overhead and operations count as well
+		LineCosts battery = new CostModel(defaults).bus(op, defaults.busType("battery40ft_US"), 0);
+		assertThat(battery.unsourcedShare()).isCloseTo(1.0, within(1e-12));
+
+		// a cable car at the US level: the capital (the split of the capex, the blend of the lifetimes) and the energy (the
+		// station auxiliaries) rest on unsourced values, so does the overhead that is charged on the energy; staff,
+		// maintenance and insurance do not
+		CablecarResult line = new CostModel(defaults).cablecar(
+				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, List.of(), Map.of()), null, 0);
+		LineCosts l = line.costs();
+		assertThat(l.staff()).isPositive();
+		assertThat(l.unsourcedShare()).isCloseTo((l.capital() + l.energy() + l.overhead()) / l.total(), within(1e-12));
+	}
+
+	@Test
+	void aLineMappedToABusTypeWithoutLabourIsACostsProblem() throws IOException {
+		CostParameters german = CostParametersReader.read(file("german.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<lineType vehicleType="Bus DE" busType="diesel12m_DE"/>
+				</costParameters>"""));
+		Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+		TransitScheduleFactory f = scenario.getTransitSchedule().getFactory();
+		TransitLine line = f.createTransitLine(Id.create("L", TransitLine.class));
+		TransitRoute route = f.createTransitRoute(Id.create("R", TransitRoute.class), null, List.of(), "bus");
+		Departure departure = f.createDeparture(Id.create("d", Departure.class), 3600);
+		VehicleType type = VehicleUtils.createVehicleType(Id.create("Bus DE", VehicleType.class));
+		scenario.getTransitVehicles().addVehicleType(type);
+		Vehicle vehicle = VehicleUtils.createVehicle(Id.createVehicleId("v"), type);
+		scenario.getTransitVehicles().addVehicle(vehicle);
+		departure.setVehicleId(vehicle.getId());
+		route.addDeparture(departure);
+		line.addRoute(route);
+		scenario.getTransitSchedule().addTransitLine(line);
+
+		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class,
+				() -> new CostModel(german, null, scenario.getNetwork(), scenario.getTransitSchedule(),
+						scenario.getTransitVehicles(), 1.0));
+
+		assertThat(e).isNotNull();
+		assertThat(e.problems()).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.COSTS);
+			assertThat(p.location()).contains("L");
+			assertThat(p.message()).contains("diesel12m_DE").contains("vehicleOperationsPerRevenueHour");
+		});
+		BusCosts type2 = german.busType("diesel12m_DE");
+		assertThat(type2.missingLabourParameters()).isNotEmpty();
+		// the formulas refuse it as well, instead of costing the labour at 0
+		assertThat(catchThrowableOfType(CablecarValidationException.class,
+				() -> new CostModel(german).bus(new LineOperation("bus", "L", 10, 1, 1, 0, 0), type2, 0))).isNotNull();
+	}
+
+	/** Hours that the operation covers only partly count with the covered fraction; the powers stay powers. */
+	@Test
+	void aPartlyUsedHourCountsWithItsFraction() {
+		CostParameters costs = CostParametersReader.readDefaults();
+		// 06:30 to 08:15: a half hour, a whole hour, a quarter hour
+		CablecarInputs in = new CablecarInputs("L", "MDG", 1000, 2, 6.5 * 3600, 8.25 * 3600, 6.0, List.of(), Map.of());
+
+		List<HourEnergy> hours = new CostModel(costs).cablecar(in, null, 0).energy();
+
+		assertThat(hours).extracting(HourEnergy::hour).containsExactly(6, 7, 8);
+		double p = hours.get(1).pElKw();
+		assertThat(hours.get(1).kWh()).isCloseTo(p, within(1e-9));
+		assertThat(hours.get(0).kWh()).isCloseTo(0.5 * hours.get(0).pElKw(), within(1e-9));
+		assertThat(hours.get(2).kWh()).isCloseTo(0.25 * hours.get(2).pElKw(), within(1e-9));
+		assertThat(in.operatingHours()).isEqualTo(1.75);
+	}
+
+	/** At a sample of 50 % each agent stands for two people: the passengers, passenger-km and revenue of a bus line double. */
+	@Test
+	void busPassengersPassengerKmAndRevenueAreScaledWithTheSample() {
+		CostParameters costs = CostParametersReader.readDefaults();
+		Scenario scenario = busScenario("Bus X");
+		LineOperation op = new LineOperation("bus", "L", 20, 2, 1, 10, 25);
+
+		CostModel.Result half = new CostModel(costs, null, scenario.getNetwork(), scenario.getTransitSchedule(),
+				scenario.getTransitVehicles(), 0.5).compute(List.of(op), Map.of(), List.of(), Map.of("L", 6.0));
+		CostModel.Result full = new CostModel(costs, null, scenario.getNetwork(), scenario.getTransitSchedule(),
+				scenario.getTransitVehicles(), 1.0).compute(List.of(op), Map.of(), List.of(), Map.of("L", 6.0));
+
+		assertThat(half.lines()).singleElement().satisfies(e -> {
+			assertThat(e.operation().passengers()).isEqualTo(20);
+			assertThat(e.operation().passengerKm()).isEqualTo(50.0);
+			assertThat(e.costs().fareRevenue()).isEqualTo(12.0);
+			assertThat(e.operation().vehicleKm()).as("service does not scale").isEqualTo(20.0);
+			assertThat(e.costs().total()).isEqualTo(full.lines().getFirst().costs().total());
+		});
+		assertThat(full.lines().getFirst().operation().passengers()).isEqualTo(10);
+		assertThat(full.lines().getFirst().costs().fareRevenue()).isEqualTo(6.0);
+	}
+
+	/**
+	 * Two stations, A at 0 m and B at 100 m (z from the specification): the loads of the two directions merge into one
+	 * load per section and hour, "up" being towards B. 10 persons up and 4 down give a net 6 against the slope; the same
+	 * flows the other way round give the negative power; without z the line is flat.
+	 */
+	@Test
+	void stationHeightsGiveTheUpDirectionOfTheMergedLoads() throws IOException {
+		CostModel withHeights = fixtureModel("heights", true);
+		double expected = 9.81 * 80 * 100 * (10 - 4) / 3600 / 1000;
+
+		CostModel.Result up = withHeights.compute(List.of(), Map.of(), List.of(hour("A", "B", 10), hour("B", "A", 4)), Map.of());
+		CostModel.Result down = withHeights.compute(List.of(), Map.of(), List.of(hour("A", "B", 4), hour("B", "A", 10)), Map.of());
+		CostModel.Result flat = fixtureModel("flat", false).compute(List.of(), Map.of(), List.of(hour("A", "B", 10), hour("B", "A", 4)), Map.of());
+
+		assertThat(up.energy()).singleElement().satisfies(r -> assertThat(r.hour().pGravKw()).isCloseTo(expected, within(1e-9)));
+		assertThat(down.energy()).singleElement().satisfies(r -> assertThat(r.hour().pGravKw()).isCloseTo(-expected, within(1e-9)));
+		assertThat(flat.energy()).singleElement().satisfies(r -> assertThat(r.hour().pGravKw()).isZero());
+	}
+
+	private static SectionHour hour(String from, String to, int passengers) {
+		return new SectionHour("L1", "AB", "AB", from, to, 0, passengers, 1, 6, 300);
+	}
+
+	private CostModel fixtureModel(String name, boolean heights) throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
+		if (heights) {
+			Path file = Path.of(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile());
+			String text = Files.readString(file, StandardCharsets.UTF_8);
+			assertThat(text).contains("y=\"2000\"/>").contains("y=\"2500\"/>");
+			Files.writeString(file, text.replace("y=\"2000\"/>", "y=\"2000\" z=\"0\"/>").replace("y=\"2500\"/>", "y=\"2500\" z=\"100\"/>"),
+					StandardCharsets.UTF_8);
+		}
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CablecarSpecification spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		return new CostModel(CostParametersReader.readDefaults(), spec, scenario.getNetwork(), scenario.getTransitSchedule(),
+				scenario.getTransitVehicles(), 1.0);
+	}
+
+	private static Scenario busScenario(String vehicleType) {
+		Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+		TransitScheduleFactory f = scenario.getTransitSchedule().getFactory();
+		TransitLine line = f.createTransitLine(Id.create("L", TransitLine.class));
+		TransitRoute route = f.createTransitRoute(Id.create("R", TransitRoute.class), null, List.of(), "bus");
+		Departure departure = f.createDeparture(Id.create("d", Departure.class), 3600);
+		VehicleType type = VehicleUtils.createVehicleType(Id.create(vehicleType, VehicleType.class));
+		scenario.getTransitVehicles().addVehicleType(type);
+		Vehicle vehicle = VehicleUtils.createVehicle(Id.createVehicleId("v"), type);
+		scenario.getTransitVehicles().addVehicle(vehicle);
+		departure.setVehicleId(vehicle.getId());
+		route.addDeparture(departure);
+		line.addRoute(route);
+		scenario.getTransitSchedule().addTransitLine(line);
+		return scenario;
+	}
+
+	/** The effective parameters a run writes read back to the same parameters: every value, unit, status and source. */
+	@Test
+	void writtenParametersReadBackEqual() throws IOException {
+		CostParameters original = CostParametersReader.readDefaults();
+		Path dir = Path.of(utils.getOutputDirectory());
+		Files.createDirectories(dir);
+		Path written = dir.resolve("effective-costs.xml");
+		CostParametersWriter.write(original, written.toString());
+
+		CostParameters back = CostParametersReader.read(written.toUri().toURL());
+
+		assertThat(back.currency()).isEqualTo(original.currency());
+		assertThat(back.priceYear()).isEqualTo(original.priceYear());
+		assertThat(back.finance()).isEqualTo(original.finance());
+		assertThat(back.cablecarPriceLevel()).isEqualTo(original.cablecarPriceLevel());
+		assertThat(back.lineTypes()).isEqualTo(original.lineTypes());
+		assertThat(back.cablecarBlocks()).hasSameSizeAs(original.cablecarBlocks()).isNotEmpty();
+		for (CablecarCosts block : original.cablecarBlocks()) {
+			CablecarCosts other = back.cablecar(block.technology(), block.level());
+			assertThat(other.params()).as(block.technology() + "/" + block.level()).isEqualTo(block.params());
+		}
+		assertThat(back.busTypeIds()).isEqualTo(original.busTypeIds());
+		for (String id : original.busTypeIds()) {
+			assertThat(back.busType(id).params()).as(id).isEqualTo(original.busType(id).params());
+		}
+	}
+
+	@Test
+	void fileHeadersAreThePinnedOnes() throws IOException {
+		Path dir = Path.of(utils.getOutputDirectory());
+		Files.createDirectories(dir);
+		CostWriter writer = new CostWriter(";");
+		LineCosts costs = new LineCosts("cablecar", "L1", 1, 2, 3, 4, 5, 6, 21, 100, 7, 0.5);
+		writer.writeCosts(List.of(new Entry(new LineOperation("cablecar", "L1", 10, 2, 1, 20, 40), costs)),
+				dir.resolve("costs.csv").toString());
+		writer.writeEnergy(List.of(new EnergyRow("L1", new HourEnergy(7, 1, 2, 3, 4, 5, 4))), dir.resolve("energy.csv").toString());
+
+		List<String> c = Files.readAllLines(dir.resolve("costs.csv"));
+		assertThat(c.getFirst()).isEqualTo("mode;line;capital;staff;maintenance;insurance;energy;overhead;total;vehicleKm;"
+				+ "vehicleHours;passengers;passengerKm;costPerPassenger;costPerPassengerKm;kWh;kWhPerPassengerKm;fareRevenue;unsourcedShare");
+		assertThat(c.get(1)).isEqualTo("cablecar;L1;1;2;3;4;5;6;21;10;2;20;40;1.05;0.525;100;2.5;7;0.5");
+		List<String> e = Files.readAllLines(dir.resolve("energy.csv"));
+		assertThat(e.getFirst()).isEqualTo("line;hour;P_roll;P_grav;P_aux;P_el;regenerated;kWh");
+		assertThat(e.get(1)).isEqualTo("L1;7;1;2;3;4;5;4");
+	}
+}

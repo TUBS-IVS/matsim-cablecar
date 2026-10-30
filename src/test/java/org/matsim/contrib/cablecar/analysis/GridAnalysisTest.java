@@ -27,12 +27,15 @@ import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readPassengers;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import java.util.zip.GZIPInputStream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -64,7 +67,7 @@ import org.matsim.testcases.MatsimTestUtils;
 class GridAnalysisTest {
 
 	private static final String[] FILES = { "cablecar_stations.csv", "cablecar_queue_per_minute.csv",
-		"cablecar_passengers.csv.gz", "cablecar_trajectories.json" };
+		"cablecar_passengers.csv.gz", "cablecar_trajectories.json", "cablecar_vehicles.json.gz" };
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -154,6 +157,76 @@ class GridAnalysisTest {
 		JsonNode features = new ObjectMapper().readTree(file).get("features");
 		assertThat(features).hasSize(3); // fixture-6seat has three cabin runs
 		assertThat(features).allSatisfy(f -> assertThat(f.get("properties").get("complete").asBoolean()).isTrue());
+	}
+
+	/** B8: the animation file has the shape of SimWrapper's vehicle animation (docs/dashboard.md) and the load of the cabins. */
+	@Test
+	void vehicleAnimationFileFollowsTheRecordedFormat() throws IOException {
+		run("vehicles", config("vehicles", "fixture-6seat.xml"), 13);
+
+		File file = new File(iterationFile("vehicles", 0, "cablecar_vehicles.json.gz"));
+		assertThat(file).exists();
+		JsonNode root;
+		try (InputStream in = new GZIPInputStream(new FileInputStream(file))) {
+			root = new ObjectMapper().readTree(in);
+		}
+		JsonNode features = new ObjectMapper()
+			.readTree(new File(iterationFile("vehicles", 0, "cablecar_trajectories.json"))).get("features");
+		assertThat(root.get("drtRequests").isArray()).isTrue();
+		JsonNode trips = root.get("trips");
+		assertThat(trips).hasSize(3); // fixture-6seat has three cabin runs
+		int maxOccupancy = 0;
+		int maxClass = 0;
+		for (JsonNode trip : trips) {
+			assertThat(trip.get("id").asText()).isNotBlank();
+			int n = trip.get("path").size();
+			assertThat(n).isGreaterThanOrEqualTo(2);
+			assertThat(trip.get("timestamps")).hasSize(n);
+			assertThat(trip.get("passengers")).hasSize(n);
+			assertThat(trip.get("occupancy")).hasSize(n);
+			// the points and times are those of the matching run in the trajectories: same order of lon and lat, same transform
+			JsonNode coordinates = null;
+			for (JsonNode feature : features) {
+				if (feature.get("properties").get("vehicle").asText().equals(trip.get("id").asText())) {
+					coordinates = feature.get("geometry").get("coordinates");
+				}
+			}
+			assertThat(coordinates).as("trajectory of " + trip.get("id")).isNotNull();
+			assertThat(coordinates).hasSize(n);
+			for (int i = 0; i < n; i++) {
+				assertThat(trip.get("path").get(i).get(0).asDouble()).isCloseTo(coordinates.get(i).get(0).asDouble(), within(1e-6));
+				assertThat(trip.get("path").get(i).get(1).asDouble()).isCloseTo(coordinates.get(i).get(1).asDouble(), within(1e-6));
+				assertThat(trip.get("timestamps").get(i).asDouble()).isCloseTo(coordinates.get(i).get(3).asDouble(), within(0.05));
+			}
+			for (JsonNode point : trip.get("path")) {
+				assertThat(point).hasSize(2); // [lon, lat]
+				assertThat(point.get(0).asDouble()).isBetween(-180.0, 180.0);
+				assertThat(point.get(1).asDouble()).isBetween(-90.0, 90.0);
+			}
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					assertThat(trip.get("timestamps").get(i).asDouble())
+						.isGreaterThanOrEqualTo(trip.get("timestamps").get(i - 1).asDouble());
+				}
+				int load = trip.get("passengers").get(i).asInt();
+				assertThat(load).isBetween(0, 4);
+				maxClass = Math.max(maxClass, load);
+				maxOccupancy = Math.max(maxOccupancy, trip.get("occupancy").get(i).asInt());
+			}
+		}
+		// 13 travelers, 6 seats: a full cabin runs, and it is in the highest load class
+		assertThat(maxOccupancy).isEqualTo(6);
+		assertThat(maxClass).isEqualTo(4);
+	}
+
+	@Test
+	void theLoadClassIsTheShareOfTheCapacityInQuarters() {
+		assertThat(CablecarVehicleAnimationWriter.loadClass(0, 6)).isZero();
+		assertThat(CablecarVehicleAnimationWriter.loadClass(1, 6)).isEqualTo(1);
+		assertThat(CablecarVehicleAnimationWriter.loadClass(3, 6)).isEqualTo(2);
+		assertThat(CablecarVehicleAnimationWriter.loadClass(4, 6)).isEqualTo(3);
+		assertThat(CablecarVehicleAnimationWriter.loadClass(6, 6)).isEqualTo(4);
+		assertThat(CablecarVehicleAnimationWriter.loadClass(9, 6)).isEqualTo(4);
 	}
 
 	@Test

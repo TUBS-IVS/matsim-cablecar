@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.analysis;
 
 import com.google.inject.Inject;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CostAnalysis;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -43,7 +44,8 @@ import org.matsim.core.controler.listener.IterationStartsListener;
  * history has at least two iterations, it draws the over-iteration charts {@code cablecar_stats_*_<line>.png};</li>
  * <li>in the iterations that write outputs, it writes the v1 files (stations, queue per minute, passengers), the cabin
  * trajectories and the six day CSVs ({@code cablecar_boardings}, {@code _waits}, {@code _section_loads},
- * {@code _transfers}, {@code _od}, {@code _operation}) into {@code ITERS/it.N}, and, if the charts are active, the six
+ * {@code _transfers}, {@code _od}, {@code _operation}) and the two cost files ({@code cablecar_costs.csv},
+ * {@code cablecar_energy.csv}, design section 12) into {@code ITERS/it.N}, and, if the charts are active, the six
  * day charts {@code cablecar_*_<line>.png}.</li>
  * </ul>
  * An iteration writes outputs if {@code writeAnalysisInterval > 0} and it is the first, the last one (as
@@ -61,11 +63,11 @@ public final class CablecarAnalysisListener implements IterationStartsListener, 
 	@Inject
 	CablecarAnalysisListener(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
 			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
-			OutputDirectoryHierarchy io, Config config, MobsimEndTime mobsimEndTime) {
+			CostAnalysis costs, OutputDirectoryHierarchy io, Config config, MobsimEndTime mobsimEndTime) {
 		this.mobsimEndTime = mobsimEndTime;
 		this.io = io;
 		this.config = config;
-		this.writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, spec,
+		this.writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, spec, costs,
 				config.global().getDefaultDelimiter(), new CablecarIterationWriter.Files() {
 					@Override
 					public String output(String name) {

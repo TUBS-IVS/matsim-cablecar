@@ -1,0 +1,123 @@
+# Dashboard
+
+[← Documentation index](README.md)
+
+This page describes the SimWrapper dashboard of matsim-cablecar and the cabin animation file it uses. The dashboard is a separate Maven module, `simwrapper/`. It has seven tabs; the tour below says what each one shows and from which file.
+
+## The module
+
+`simwrapper/` is a Maven project of its own, `org.matsim.contrib:cablecar-simwrapper`, with the version of the contrib. It depends on `org.matsim.contrib:cablecar` and `org.matsim.contrib:simwrapper:2026.0`. The contrib itself does not depend on SimWrapper, so a run without a dashboard does not pull in matsim-application, emissions, noise, freight or tablesaw.
+
+Build the contrib first, then the module:
+
+```
+./mvnw install
+./mvnw -f simwrapper/pom.xml verify
+```
+
+Release step: `simwrapper/pom.xml` repeats the version of the contrib's `pom.xml` as a literal, and the module is not built by `release.yml`. When the version in `pom.xml` changes, change it in `simwrapper/pom.xml` in the same commit; `CablecarDashboardTest.theModuleHasTheVersionOfTheContrib` fails otherwise. The contrib's test jar is built for the module's tests and left out of a release (profile `release`).
+
+The module needs the contrib's test classes in its own tests (the grid example); `./mvnw install` therefore also installs the contrib's `test-jar`.
+
+| Class | Job |
+|---|---|
+| `CablecarDashboard` | The dashboard. `configure(Header, Layout, SimWrapperConfigGroup)` creates the seven tabs and their views, and first writes the extra files of `DashboardData`. |
+| `CablecarDashboardProvider` | A `DashboardProvider`, registered in `META-INF/services/org.matsim.simwrapper.DashboardProvider`. A run with `SimWrapperModule` gets the dashboard if its config has the `cablecar` group with a `cablecarFile`. |
+| `CablecarDashboardCli` | Writes the dashboard of a finished run. |
+| `DashboardPlan` | What the dashboard may name: for a run that starts, the per-iteration files by the names the analysis will write (`ITERS/it.N/...`, N the last iteration); for a finished run, the files that exist. |
+| `DashboardDataCommand` | The SimWrapper command (`MATSimAppCommand`) that writes the extra files when the run ends. |
+| `RunFiles` | Finds the files of a run: the run directory, the directory with the cable car analysis files, and the directory of the dashboard file, relative to which every file is named. |
+| `DashboardData` | Writes the small extra files the views need, into `analysis/cablecar`. |
+
+### Writing the dashboard of a finished run
+
+```
+java -cp <classpath> org.matsim.contrib.cablecar.simwrapper.CablecarDashboardCli --run <run dir> [--out <dir>]
+```
+
+The command writes `dashboard-cablecar.yaml` into `--out`, by default into the run directory, where SimWrapper shows it beside the run's other files. With an `--out` outside the run directory the dashboard names its files relative to itself, so the names start with `../`; this works only where SimWrapper can reach both directories, and the command logs a warning.
+
+If the run has no cable car analysis files, because it is a run of v1 or `cablecar.analysis` was off, the command first runs `CablecarReanalysis` over every iteration that has an events file `ITERS/it.N/N.events.xml[.gz|.zst]`. The files go to `<run dir>/cablecar-reanalysis`, and the dashboard reads them from there. A run counts as having analysis files only if it has the over-iteration `cablecar_stats.csv` and, in one iteration, both the station file and the animation file `cablecar_vehicles.json.gz`; a run from before the animation file existed is re-analysed too. A run that has neither analysis files nor events files is an error.
+
+## The tabs
+
+The dashboard shows the last iteration that has analysis files for the per-iteration views, and every iteration for the history. A view whose files the run does not have is replaced by a text block that says "not available for this run"; a run from before the costs existed still shows the other views. The costs of a re-analysed v1 run use the shipped default parameters (see [Costs](costs.md)).
+
+| Tab | What it shows | Files |
+|---|---|---|
+| Overview | Key figures of the last iteration as tiles (rides a day, transfer share, mean and 95th-percentile wait, LOS A share, peak section load, cost per ride, kWh per passenger-km). A map with the stations sized by boardings and the sections colored by peak load. Rides over the iterations. | `cablecar_kpi_tiles.csv`, `cablecar_map.geojson` with `cablecar_map_stations.csv` and `cablecar_map_sections.csv`, `cablecar_history.csv` |
+| Live | The cabins over the day, colored by occupancy. The people waiting at the stations as points colored by their number (the view has a fixed point size). The whole pt network with the cable car in cyan. | `N.cablecar_vehicles.json.gz`, `cablecar_waiting_points.xyt.csv`, `output_network.xml.gz` and `output_transitSchedule.xml.gz` (gzip copies made from the run's zstd files) |
+| Stations | Queue per minute, inside and outside the waiting areas. Waits per 15 minutes against the LOS bands. LOS A to F per station for the day and the peak hour. Waiting area grade. Arrivals (lambda) against the service rates (mu). | `cablecar_queue_total.csv`, `cablecar_waits_total.csv`, `cablecar_station_summary.csv` |
+| Riders | Access mode, boarding station, alighting station and egress mode as a Sankey. Station-to-station flows on the map. Mode before the cable car over the iterations. The transfer table. | `cablecar_sankey.csv`, `cablecar_od_stations.csv` with `cablecar_map.geojson`, `cablecar_mode_before.csv`, `N.cablecar_transfers.csv` |
+| Operation & costs | Section load per hour as a heatmap in percent of the capacity. Load factor and operation per line. Costs per day by component, cable car beside bus, and per passenger and passenger-km. Power per hour: drawn and recuperated, and the net power. | `cablecar_section_heatmap.csv`, `cablecar_line_kpis.csv`, `N.cablecar_costs.csv`, `cablecar_energy_hourly.csv` |
+| Convergence | Rides, waits, LOS shares and the mode before over the iterations. | `cablecar_history.csv`, `cablecar_mode_before.csv` |
+| Setup | The expanded specification (technology, windows, profiles, access times), the cable car group and sample size of the config, and the cost assumptions, one row per value. | `cablecar_setup.csv`, made from `output_cablecar.xml` (`cablecar.xml` for a v1 run), `output_config.xml` and `output_cablecar-costs.xml` |
+
+Colors: the cable car is cyan (#00E5FF), magenta (#FF2BD6) and violet (#9B7BFF), the colors of the figures in these docs. The LOS bars and the LOS limits in the wait chart use the colors of the KPI charts (`ChartStyle.losHex`). SimWrapper's line, bar and area charts take no colors, so they use their own palette.
+
+### The extra files
+
+SimWrapper configures the dashboard when the run starts, before any output exists. The dashboard therefore names the files the run will write, and does not look at the disk:
+
+- the per-iteration files (`N.cablecar_vehicles.json.gz`, `N.cablecar_transfers.csv`, `N.cablecar_costs.csv`) by the names of the analysis, for the last iteration of the run (`controller.lastIteration`; the last iteration always writes its files, unless a termination criterion ends the run earlier);
+- the extra files below through `Data.compute` of the command `DashboardDataCommand`, which SimWrapper runs when the run ends. They go to `analysis/cablecar/` next to the dashboard file.
+
+A view becomes a text block "not available for this run" only where the run cannot make its file: with `cablecar.analysis` off, or, for a finished run written by the command, where the file is not there (a run without costs, say). The mode columns of `cablecar_mode_before.csv` are fixed (`cablecar`, `pt`, `car`, `walk`, `bike`, `ride`, `other`, with every other mode summed into `other`) and the heatmap has the 24 hours, because the columns are named before the data exist. For the same reason the color of an LOS bar is repeated 256 times (more with more iterations); a chart with more stations and routes than that would lose the colors of the extra bars.
+
+`DashboardData` makes these files from the analysis files only. They have `;` between the cells, except `cablecar_waiting_points.xyt.csv`, which is the comma-separated X/Y/time format of SimWrapper (WGS 84, `time,x,y,value`, time in seconds). Lines are summed, or weighted by their rides where that is the right mean, in the history and the tiles. A file whose source is missing is not written. For a finished run, `CablecarDashboardCli` writes them itself into `<out>/analysis/cablecar`, because there is no run end to wait for.
+
+The power chart of the Operation tab uses three series per hour, summed over the lines: the power drawn (gross, `P_el + regenerated`, because `P_el` of `cablecar_energy.csv` is net of the recuperation), the power recuperated, and, in a line chart of its own, the net power `P_el` (negative in an hour of net feed-in).
+
+The mode before the cable car appears twice on purpose, in Riders and in Convergence: the design (section 13.2) lists it in both tabs, once as part of who the riders are and once as part of the history over the iterations.
+
+In the station summary (`cablecar_station_summary.csv`), `lambda` is the highest number of queue entries in one minute of the day (`queueEntries` of `cablecar_queue_per_minute.csv`) at that station and route. It is compared with the achieved service rate `mu` (the most boardings started in one minute) and the nominal `mu`, all in persons per minute.
+
+The cost per ride and kWh per passenger-km tiles are the `costPerPassenger` and `kWhPerPassengerKm` of the cable car row of `cablecar_costs.csv`; for several cable car lines they are the totals over the lines divided by the passengers or passenger-km. Only a run without that file takes them from `cablecar_stats.csv` instead.
+
+The transit viewer reads gzip files, not zstd, so the command makes gzip copies of the run's network and schedule, whatever their compression, as `analysis/cablecar/output_network.xml.gz` and `output_transitSchedule.xml.gz`.
+
+Status: the views X/Y/time, transit viewer and flow map have not yet been checked in a browser. The flow map uses the deprecated geojson mode (`boundaries`), because the Java class of the view has no field for the geometry.
+
+## The animation file
+
+`CablecarVehicleAnimationWriter` writes `cablecar_vehicles.json.gz` (gzipped JSON), one cabin run per trip, in the same iterations as the trajectories (`ITERS/it.N/N.cablecar_vehicles.json.gz`). It uses the geometry and the times of `CablecarTrajectoryExporter` (arrival and departure at the stations, every vertex of a section at the time that is proportional to its arc length), so both files show the same runs. The occupancy is that of the `cablecarStopVisitClosed` event of the visit, companions included.
+
+### The format of SimWrapper's vehicle animation
+
+SimWrapper's `vehicles` view (the DRT vehicle animation; `org.matsim.simwrapper.viz.Vehicles`, type `vehicles`) takes one file, named in the option `drtTrips`. Its other options are `projection`, `center` (`[lon, lat]`), `zoom`, `mapIsIndependent` and `leftside`. The file is JSON, or gzipped JSON, with two top-level arrays:
+
+```json
+{
+  "trips": [
+    { "id": "vehicle id",
+      "path": [[lon, lat], [lon, lat], ...],
+      "timestamps": [seconds, seconds, ...],
+      "passengers": [0, 2, 3, ...],
+      "vendor": 0 }
+  ],
+  "drtRequests": [ [time, fromLon, fromLat, toLon, toLat, vehicleId, dropoffTime], ... ]
+}
+```
+
+- `trips`: one entry per vehicle. `path`, `timestamps` and `passengers` have one entry per point. The coordinates are WGS84 longitude and latitude, with no altitude. The vehicle is drawn between two points with a linear interpolation in time.
+- `passengers[i]` is the load of the vehicle on the segment from point `i` to point `i + 1`. The viewer colours the vehicle by it and knows the colours 0 to 4 only (grey, green, yellow, orange, red); a larger value has no colour. A segment whose two points are equal (a stop) is drawn as empty.
+- `drtRequests`: the passenger requests, which the view shows as points. The array must exist; it may be empty.
+- matsim-libs has only the view class (`Vehicles`) and uses it in its tests with a file name; it has no writer of the file. The format is that of the Python script named in the sources, which is the only producer found.
+
+Sources, read on 2026-10-30:
+
+- Option list of the view: https://docs.simwrapper.app/docs/matsim-drt-animation (repository file `docs/docs/matsim-drt-animation.md` of https://github.com/simwrapper/simwrapper)
+- Loading and parsing (`loadFiles`, `parseVehicles`, `parseRouteTraces`): https://github.com/simwrapper/simwrapper/blob/master/src/plugins/vehicle-animation/VehicleAnimation.vue
+- Colours by `passengers` (0 to 4): https://github.com/simwrapper/simwrapper/blob/master/src/plugins/vehicle-animation/DeckMapComponent.vue
+- The script that writes the file, with the meaning of `trips` and `drtRequests`: https://github.com/simwrapper/simwrapper/blob/master/scripts/parse-drt-link-events.py
+- The Java class of the dashboard view, with its options: https://github.com/matsim-org/matsim-libs/blob/2026.0/contribs/simwrapper/src/main/java/org/matsim/simwrapper/viz/Vehicles.java
+
+### Decision: the Live tab uses the `vehicles` view
+
+The viewer reads the file gzipped: for a name that does not end in `json`, `VehicleAnimation.vue` loads the file as a blob and gunzips it (`loadFiles`), and the documentation's example names `drt-vehicles.json.gz`. A cabin run is a path with timestamps, and the load is the `passengers` value. The Live tab therefore shows `cablecar_vehicles.json.gz` in a `Vehicles` view, and does not link the kepler.gl file (design section 13.3). What the file does with the three limits of the format:
+
+- **Colours.** The viewer knows the load classes 0 to 4 only. A cabin holds more than four persons, so `passengers` is the load class of the cabin: 0 for an empty cabin, and 1, 2, 3 or 4 for a load up to 25, 50, 75 and 100 % of its capacity. The persons on board stay in the extra field `occupancy`, with the same indexing as `passengers`.
+- **Extra fields.** `occupancy`, `capacity`, `line`, `route` and `complete` per trip are not part of the format. The viewer ignores them.
+- **Stops.** A cabin standing in a station is drawn grey, whatever its load, because the viewer greys out segments without movement. Only the segments between the stations show the load.
+
+The animation has no altitude and no tower geometry; the kepler.gl file stays the way to see the heights (see [Visualization](visualization.md)).

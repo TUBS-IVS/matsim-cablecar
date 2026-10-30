@@ -50,8 +50,8 @@ class CablecarReanalysisTest {
 	private static final List<String> OVER_ITERATION = List.of("cablecar_stats.csv", "cablecar_station_stats.csv",
 			"cablecar_mode_shift.csv");
 
-	/** Per iteration: three v1 files, passengers, trajectories and the six day CSVs. */
-	private static final int FILES_PER_ITERATION = 10;
+	/** Per iteration: three v1 files, passengers, trajectories, the vehicle animation, the six day CSVs and the two cost files. */
+	private static final int FILES_PER_ITERATION = 13;
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -114,6 +114,57 @@ class CablecarReanalysisTest {
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+	}
+
+	/**
+	 * C13: the run writes its effective cost parameters, and the reanalysis reads them instead of resolving the run's
+	 * {@code costsFile}, so the cost files equal the live ones, byte for byte, with a user cost file as well.
+	 */
+	@Test
+	void theReanalysisUsesTheCostParametersTheRunWrote() throws IOException {
+		Path user = Path.of(utils.getOutputDirectory(), "user-costs.xml");
+		Files.createDirectories(user.getParent());
+		Files.writeString(user, """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US">
+						<param name="staffCostPerHour" value="99.0" unit="USD/h" status="derived" source="test"/>
+					</cablecar>
+				</costParameters>""");
+		Path run = liveRun("usercosts", null, ";", 13, 0, 1.0, user);
+		assertThat(Files.readString(run.resolve("output_cablecar-costs.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
+		Path out = Path.of(utils.getOutputDirectory(), "re-usercosts");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+		assertThat(Files.mismatch(run.resolve("ITERS/it.1/1.cablecar_costs.csv"), out.resolve("it.1/1.cablecar_costs.csv"))).isEqualTo(-1L);
+		assertThat(Files.mismatch(run.resolve("ITERS/it.1/1.cablecar_energy.csv"), out.resolve("it.1/1.cablecar_energy.csv"))).isEqualTo(-1L);
+	}
+
+	/** A run from before the file existed: the reanalysis falls back to the shipped defaults with a warning, and does not fail. */
+	@Test
+	void withoutTheCostParametersFileTheReanalysisUsesTheDefaults() throws IOException {
+		Path user = Path.of(utils.getOutputDirectory(), "user-costs2.xml");
+		Files.createDirectories(user.getParent());
+		Files.writeString(user, """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US">
+						<param name="staffCostPerHour" value="99.0" unit="USD/h" status="derived" source="test"/>
+					</cablecar>
+				</costParameters>""");
+		Path run = liveRun("oldrun", null, ";", 13, 0, 1.0, user);
+		Files.delete(run.resolve("output_cablecar-costs.xml"));
+		Path out = Path.of(utils.getOutputDirectory(), "re-oldrun");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		double liveStaff = staffOfL1(run.resolve("ITERS/it.1/1.cablecar_costs.csv"));
+		double reanalysedStaff = staffOfL1(out.resolve("it.1/1.cablecar_costs.csv"));
+		assertThat(liveStaff / reanalysedStaff).as("99 USD/h against the default 33.3").isCloseTo(99.0 / 33.3, org.assertj.core.api.Assertions.within(1e-9));
+	}
+
+	private static double staffOfL1(Path costs) throws IOException {
+		List<String> lines = Files.readAllLines(costs);
+		int column = List.of(lines.getFirst().split(";")).indexOf("staff");
+		return lines.stream().skip(1).filter(l -> l.split(";")[1].equals("L1")).mapToDouble(l -> Double.parseDouble(l.split(";")[column])).findFirst().orElseThrow();
 	}
 
 	@Test
@@ -181,6 +232,12 @@ class CablecarReanalysisTest {
 	/** As above at the sample size {@code sampleSize} (§11.2). */
 	private Path liveRun(String name, String runId, String delimiter, int travelers, double fare, double sampleSize)
 			throws IOException {
+		return liveRun(name, runId, delimiter, travelers, fare, sampleSize, null);
+	}
+
+	/** As above with a user cost file ({@code costsFile}, an absolute path) or none. */
+	private Path liveRun(String name, String runId, String delimiter, int travelers, double fare, double sampleSize,
+			Path costsFile) throws IOException {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
 		if (fare > 0) {
 			CablecarConfigGroup.FareParameterSet fareSet = new CablecarConfigGroup.FareParameterSet();
@@ -188,6 +245,9 @@ class CablecarReanalysisTest {
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fareSet);
 		}
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(sampleSize);
+		if (costsFile != null) {
+			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCostsFile(costsFile.toAbsolutePath().toUri().toString());
+		}
 		config.controller().setLastIteration(1);
 		config.controller().setWriteEventsInterval(1);
 		config.controller().setRunId(runId);

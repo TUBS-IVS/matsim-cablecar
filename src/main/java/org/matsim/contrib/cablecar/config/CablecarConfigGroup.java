@@ -40,6 +40,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private static final String RAPTOR_OCCUPANCY_FIX = "raptorOccupancyFix";
 	private static final String OUTSIDE_WAITING_UTILS_PER_HOUR = "outsideWaitingUtilsPerHour";
 	private static final String SAMPLE_SIZE = "sampleSize";
+	private static final String COSTS_FILE = "costsFile";
 
 	private String cablecarFile;
 	private int writeAnalysisInterval = 1;
@@ -48,6 +49,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private boolean raptorOccupancyFix = true;
 	private double outsideWaitingUtilsPerHour = 0;
 	private double sampleSize = 1.0;
+	private String costsFile;
 
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
@@ -74,6 +76,8 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 				+ "cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, "
 				+ "take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. "
 				+ "Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least 0.001 (999 companions per agent). Default: 1.");
+		comments.put(COSTS_FILE, "Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces "
+				+ "the shipped defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults.");
 		return comments;
 	}
 
@@ -137,6 +141,17 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		this.outsideWaitingUtilsPerHour = outsideWaitingUtilsPerHour;
 	}
 
+	@StringGetter(COSTS_FILE)
+	public String getCostsFile() {
+		return costsFile;
+	}
+
+	/** A file with a problem is reported by the cost parameter reader (COSTS). */
+	@StringSetter(COSTS_FILE)
+	public void setCostsFile(String costsFile) {
+		this.costsFile = costsFile;
+	}
+
 	@StringGetter(SAMPLE_SIZE)
 	public double getSampleSize() {
 		return sampleSize;
@@ -189,6 +204,14 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			throw new IllegalStateException("config parameter " + GROUP_NAME + "." + CABLECAR_FILE + " is required");
 		}
 		return getInputFileURL(configContext, cablecarFile);
+	}
+
+	/** Resolves {@code costsFile} against the config file's location, or null if the config gives none (the shipped defaults). */
+	public URL getCostsFileURL(URL configContext) {
+		if (costsFile == null || costsFile.isBlank()) {
+			return null;
+		}
+		return getInputFileURL(configContext, costsFile);
 	}
 
 	/** The pt fare of design section 9.1, the parameter set {@code fare}; the defaults switch the fare off. */

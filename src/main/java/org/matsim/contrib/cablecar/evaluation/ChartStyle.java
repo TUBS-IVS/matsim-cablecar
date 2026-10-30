@@ -38,7 +38,7 @@ import org.jfree.chart.ui.TextAnchor;
 import org.matsim.core.utils.charts.ChartUtil;
 
 /** The look shared by all cable car charts: English axis numbers, dashed markers, the LOS colors and the PNG output. */
-final class ChartStyle {
+public final class ChartStyle {
 
 	private static final Logger LOG = LogManager.getLogger(ChartStyle.class);
 
@@ -47,6 +47,12 @@ final class ChartStyle {
 			new Color(250, 150, 30), new Color(220, 40, 30), new Color(130, 0, 20) };
 
 	private ChartStyle() {
+	}
+
+	/** The color of the level of service {@code grade} (0 for A to 5 for F) as {@code #RRGGBB}, for views outside the charts, such as the dashboard. */
+	public static String losHex(int grade) {
+		Color c = LOS[grade];
+		return String.format(Locale.ROOT, "#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue());
 	}
 
 	/** English tick units, so that 1000 reads "1,000", on every number axis of the chart. */

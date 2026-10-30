@@ -17,6 +17,8 @@ A cable car runs as a regular public transport line with many small vehicles. Th
 | [Model](model.md) | How a station works: offsets relative to the cabin's arrival, alighting and boarding, serial service, close reasons, parallel boarding, the sharing rule, departure time and SwissRailRaptor, and the two custom events. |
 | [Analysis](analysis.md) | The three analysis files with every column, how a passenger is measured, the Flesser level of service, and how to read the charts of the Sioux Falls example. |
 | [Visualization](visualization.md) | The GeoJSON geometry export, the cabin trajectories, loading both in kepler.gl and QGIS, and regenerating the figures. |
+| [Dashboard](dashboard.md) | The SimWrapper dashboard module, the command that writes it for a finished run, and the cabin animation file `cablecar_vehicles.json` with the format of SimWrapper's vehicle animation. |
+| [Costs](costs.md) | The cost parameter file with its provenance (status and source of every default), the EU and US price levels, the conversion to USD 2025, and the doubts. |
 | [Samples](samples.md) | Running Sioux Falls and the grid as a population sample: what `--sample` changes, how the companions make up the rest, and what it cannot do. |
 | [Known limitations](limitations.md) | Capacity learning and matsim-org/matsim-libs#5236, the Raptor timetable bound, why the extension needs its own stop handler, the hard QSim requirements, and the placeholders in the examples. |
 | [Sioux Falls example](siouxfalls-cablecar-first-line.md) | The first line on the calibrated Sioux Falls scenario: placement, setup, command and the results of one run. |

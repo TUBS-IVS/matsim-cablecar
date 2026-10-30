@@ -292,6 +292,58 @@ class GridKpiTest {
 		assertThat(new File(outputFile("early", "cablecar_stats_waits_L1.png"))).exists();
 	}
 
+	/**
+	 * C13: the cost file counts the cabin-km and cabin-hours of the line as the KPIs do, the energy file adds up to the kWh
+	 * of the costs, and the stats file has {@code costPerDay} and {@code kWh} at its end.
+	 */
+	@Test
+	void cablecarCabinKmAndHoursEqualTheKpis() throws IOException {
+		Config config = config("costs", "fixture-6seat.xml");
+		config.controller().setLastIteration(1);
+		run("costs", config, 13);
+
+		List<CSVRecord> stats = parse(outputFile("costs", "cablecar_stats.csv"), ";");
+		String header = firstLine(outputFile("costs", "cablecar_stats.csv"));
+		assertThat(header).endsWith(";censored;maxOutside;costPerDay;kWh");
+		for (int iteration = 0; iteration <= 1; iteration++) {
+			int it = iteration;
+			CSVRecord kpi = stats.get(it);
+			List<CSVRecord> costs = parse(iterationFile("costs", it, "cablecar_costs.csv"), ";");
+			// the grid also runs the buses of the pt tutorial; they are costed in the same file
+			assertThat(costs).extracting(r -> r.get("line")).contains("L1", "Blue Line", "direct", "feeder");
+			assertThat(costs).filteredOn(r -> r.get("line").equals("L1")).singleElement().satisfies(row -> {
+				assertThat(row.get("mode")).isEqualTo("cablecar");
+				assertThat(Double.parseDouble(row.get("vehicleKm"))).isEqualTo(Double.parseDouble(kpi.get("cabinKm")));
+				assertThat(Double.parseDouble(row.get("vehicleHours"))).isEqualTo(Double.parseDouble(kpi.get("cabinHours")));
+				assertThat(Double.parseDouble(row.get("passengerKm"))).isEqualTo(Double.parseDouble(kpi.get("passengerKm")));
+				assertThat(row.get("passengers")).isEqualTo(kpi.get("rides"));
+				assertThat(Double.parseDouble(row.get("vehicleKm"))).isPositive();
+				assertThat(Double.parseDouble(row.get("total"))).isEqualTo(Double.parseDouble(kpi.get("costPerDay"))).isPositive();
+				assertThat(Double.parseDouble(row.get("kWh"))).isEqualTo(Double.parseDouble(kpi.get("kWh")));
+				double parts = 0;
+				for (String column : List.of("capital", "staff", "maintenance", "insurance", "energy", "overhead")) {
+					parts += Double.parseDouble(row.get(column));
+				}
+				assertThat(parts).isCloseTo(Double.parseDouble(row.get("total")), org.assertj.core.api.Assertions.within(1e-6));
+				double energySum = parse(iterationFile("costs", it, "cablecar_energy.csv"), ";").stream()
+					.mapToDouble(r -> Double.parseDouble(r.get("kWh"))).sum();
+				assertThat(energySum).isCloseTo(Double.parseDouble(row.get("kWh")), org.assertj.core.api.Assertions.within(1e-6));
+			});
+			assertThat(firstLine(iterationFile("costs", it, "cablecar_energy.csv"))).isEqualTo("line;hour;P_roll;P_grav;P_aux;P_el;regenerated;kWh");
+		}
+	}
+
+	/** With {@code cablecar.analysis} off nothing is written, the cost files included. */
+	@Test
+	void noCostFilesWithTheAnalysisOff() {
+		Config config = config("costsoff", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setAnalysis(false);
+		run("costsoff", config, 13);
+
+		assertThat(new File(outputFile("costsoff", "cablecar_stats.csv"))).doesNotExist();
+		assertThat(cablecarFiles("costsoff/ITERS/it.0")).noneMatch(n -> n.contains("cost") || n.contains("energy"));
+	}
+
 	// --- setup -------------------------------------------------------------------------------------------------
 
 	private Config config(String run, String cablecarResource) {
