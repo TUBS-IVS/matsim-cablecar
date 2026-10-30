@@ -35,6 +35,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.cablecar.io.CablecarFormatException;
 import org.matsim.contrib.cablecar.io.RawCablecarFile;
 import org.matsim.contrib.cablecar.io.RawCablecarFile.RawLine;
@@ -84,6 +86,8 @@ public final class CablecarPresets {
 	public static final String BOARD_PROFILE = "v1-board";
 	/** Id of the built-in alighting profile, triangular 0.6 / 0.9 / 1.2 s. */
 	public static final String ALIGHT_PROFILE = "v1-alight";
+
+	private static final Logger LOG = LogManager.getLogger(CablecarPresets.class);
 
 	/** Tolerance for the rounding up, so that 5 x 1.2 is 6 and not 7. */
 	private static final double EPSILON = 1e-9;
@@ -151,6 +155,7 @@ public final class CablecarPresets {
 	private static final class Expansion {
 		private final RawCablecarFile raw;
 		private final List<ValidationProblem> problems = new ArrayList<>();
+		private final Set<String> problemMessages = new HashSet<>();
 		private final Map<String, Technology> available = new HashMap<>(BUILT_INS);
 		private final Set<String> usedBuiltIns = new LinkedHashSet<>();
 		private final Map<String, Technology> resolved = new HashMap<>();
@@ -186,8 +191,10 @@ public final class CablecarPresets {
 			List<ProfileSpec> profiles = new ArrayList<>(raw.profiles());
 			for (String id : List.of(BOARD_PROFILE, ALIGHT_PROFILE)) {
 				boolean defined = raw.profiles().stream().anyMatch(p -> p.id().equals(id));
-				boolean needed = technologies.stream().anyMatch(t -> t.boardingProfile().filter(id::equals).isPresent()
-						|| t.alightingProfile().filter(id::equals).isPresent());
+				// the profiles a listed technology ends up with, its basedOn chain included
+				boolean needed = technologies.stream().map(t -> resolved.get(t.id())).anyMatch(t -> t != null
+						&& (t.boardingProfile().filter(id::equals).isPresent()
+								|| t.alightingProfile().filter(id::equals).isPresent()));
 				if (!defined && needed) {
 					profiles.add(BUILT_IN_PROFILES.get(id));
 				}
@@ -196,7 +203,11 @@ public final class CablecarPresets {
 					lines, technologies);
 		}
 
+		/** Records a problem; the same message is reported once, so a missing profile is not repeated per stop. */
 		private void problem(String location, String message) {
+			if (!problemMessages.add(message)) {
+				return;
+			}
 			problems.add(new ValidationProblem(Code.TECHNOLOGY, location, message));
 		}
 
@@ -228,6 +239,14 @@ public final class CablecarPresets {
 					usedBuiltIns.add(current);
 				}
 				current = t.basedOn().orElse(null);
+				if (current != null && current.equals(t.id()) && BUILT_INS.containsKey(current)
+						&& t != BUILT_INS.get(current)) {
+					// a file technology X based on X, where X is a built-in, is based on the built-in X
+					Technology builtIn = BUILT_INS.get(current);
+					chain.add(builtIn);
+					usedBuiltIns.add(current);
+					current = builtIn.basedOn().orElse(null);
+				}
 			}
 			Technology merged = new Technology(id, Optional.empty(), firstInt(chain, Technology::capacity),
 					firstDouble(chain, Technology::headwaySeconds), firstDouble(chain, Technology::ropeSpeedMps),
@@ -323,7 +342,12 @@ public final class CablecarPresets {
 			String id = l.technology().get();
 			boolean known = raw.cabinTypes().stream().anyMatch(c -> c.id().equals(id))
 					|| addedCabinTypes.stream().anyMatch(c -> c.id().equals(id));
-			if (!known) {
+			if (known) {
+				raw.cabinTypes().stream().filter(c -> c.id().equals(id)).findFirst()
+						.filter(c -> tech.capacity().isPresent() && c.capacity() != tech.capacity().getAsInt())
+						.ifPresent(c -> LOG.warn("line {} uses the cabin type '{}' of the file with capacity {}, not the capacity {} "
+								+ "of technology '{}'", l.id(), id, c.capacity(), tech.capacity().getAsInt(), id));
+			} else {
 				if (tech.capacity().isPresent()) {
 					addedCabinTypes.add(new CabinType(id, tech.capacity().getAsInt()));
 				} else {
