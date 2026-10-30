@@ -145,11 +145,10 @@ class CompanionAnalysisTest {
 	/**
 	 * fixture-6seat: an agent comes back to a station while a companion of its earlier leg still waits there (PR #9
 	 * review). p1 boards with p1#c1 at 100, p1#c2 stays; p1's trip ends at 400, and p1 waits at A again from 500 with
-	 * two new companions. The ids p1#c1 and p1#c2 then wait twice; the station boards in queue order, so the earlier
-	 * p1#c2 is served first, at 600.
+	 * two new companions. The ids p1#c1 and p1#c2 then wait twice; the events tell them apart by the agent's leg.
 	 */
 	@Test
-	void companionsOfTwoLegsWithTheSameIdsAreMatchedInQueueOrder() {
+	void companionsOfTwoLegsWithTheSameIdsAreMatchedByLeg() {
 		Id<TransitStopFacility> a = facility("cc_AB_A");
 		Id<TransitStopFacility> b = facility("cc_AB_B");
 		Id<Person> p1 = person("p1");
@@ -159,21 +158,21 @@ class CompanionAnalysisTest {
 		process(analysis,
 			new ActivityEndEvent(0, p1, null, null, "h"),
 			new AgentWaitingForPtEvent(10, p1, a, b),
-			CablecarPassengerServiceEvent.companionsJoined(100, p1, vehicle("cc_AB_0"), a, 2, 0),
+			CablecarPassengerServiceEvent.companionsJoined(100, p1, vehicle("cc_AB_0"), a, 2, 0, 1),
 			service(100, p1, "cc_AB_0", a, ServiceProcess.BOARDING, 100, 101),
 			new PersonEntersVehicleEvent(101, p1, vehicle("cc_AB_0")),
-			service(101, companion("p1", 1), "cc_AB_0", a, ServiceProcess.BOARDING, 101, 102).withCompanionOf(p1),
+			service(101, companion("p1", 1), "cc_AB_0", a, ServiceProcess.BOARDING, 101, 102).withCompanionOf(p1, 1),
 			new CablecarStopVisitClosedEvent(102, vehicle("cc_AB_0"), a, 2, 0, 2, 1, CloseReason.SHARING_LIMIT, 1),
 			new VehicleDepartsAtFacilityEvent(102, vehicle("cc_AB_0"), a, 0.0),
 			new ActivityStartEvent(400, p1, null, null, "w"),
 			new ActivityEndEvent(410, p1, null, null, "w"),
 			new AgentWaitingForPtEvent(500, p1, a, b),
-			CablecarPassengerServiceEvent.companionsJoined(600, p1, vehicle("cc_AB_1"), a, 2, 1),
-			service(600, companion("p1", 2), "cc_AB_1", a, ServiceProcess.BOARDING, 600, 601).withCompanionOf(p1),
-			service(601, companion("p1", 1), "cc_AB_1", a, ServiceProcess.BOARDING, 601, 602).withCompanionOf(p1),
+			CablecarPassengerServiceEvent.companionsJoined(600, p1, vehicle("cc_AB_1"), a, 2, 1, 5),
+			service(600, companion("p1", 2), "cc_AB_1", a, ServiceProcess.BOARDING, 600, 601).withCompanionOf(p1, 1),
+			service(601, companion("p1", 1), "cc_AB_1", a, ServiceProcess.BOARDING, 601, 602).withCompanionOf(p1, 5),
 			service(602, p1, "cc_AB_1", a, ServiceProcess.BOARDING, 602, 603),
 			new PersonEntersVehicleEvent(603, p1, vehicle("cc_AB_1")),
-			service(603, companion("p1", 2), "cc_AB_1", a, ServiceProcess.BOARDING, 603, 604).withCompanionOf(p1),
+			service(603, companion("p1", 2), "cc_AB_1", a, ServiceProcess.BOARDING, 603, 604).withCompanionOf(p1, 5),
 			new CablecarStopVisitClosedEvent(604, vehicle("cc_AB_1"), a, 4, 0, 4, 0, CloseReason.QUEUE_EMPTY, 3),
 			new VehicleDepartsAtFacilityEvent(604, vehicle("cc_AB_1"), a, 0.0));
 		List<StationMeasures> measures = analysis.finish(1000).measures();
@@ -186,6 +185,68 @@ class CompanionAnalysisTest {
 			.containsExactlyInAnyOrder(tuple("p1", 90.0, 400.0), tuple("p1#c1", 91.0, 400.0),
 				tuple("p1#c2", 590.0, 400.0), tuple("p1#c1", 101.0, Double.NaN), tuple("p1", 102.0, Double.NaN),
 				tuple("p1#c2", 103.0, Double.NaN));
+	}
+
+	/**
+	 * grid-cablecar: x1 rides A to C on its leg 3 while its companion x1#c1 stays at A, walks back to A and rides A to B
+	 * on its leg 9, still open at the end, with a new x1#c1. Both companions ride one cabin; the later leg's exit B comes
+	 * first. The leg in the events gives each its own alighting: the companion of leg 3 gets off at C with the walk
+	 * egress of its agent's closed first trip, the one of leg 9 at B with the unknown egress of the open trip.
+	 */
+	@Test
+	void twoCompanionsWithOneIdInOneCabinGetTheirOwnAlightings() {
+		Id<TransitStopFacility> a = facility("cc_AC_A");
+		Id<TransitStopFacility> b = facility("cc_AC_B");
+		Id<TransitStopFacility> c = facility("cc_AC_C");
+		Scenario scenario = scenario("grid-cablecar.xml");
+		CablecarRideAnalysis analysis = new CablecarRideAnalysis(index(scenario), scenario);
+		analysis.startIteration(0);
+		Id<Person> x1 = person("x1");
+		Id<Person> mate = companion("x1", 1);
+		process(analysis,
+			driver("pt_cc_AC_0", "cc_AC_0", "cc_L1"),
+			driver("pt_cc_AC_1", "cc_AC_1", "cc_L1"),
+			new ActivityEndEvent(21000, x1, null, null, "h"),
+			new PersonDepartureEvent(21000, x1, null, "walk", "pt"),
+			new PersonDepartureEvent(21100, x1, null, "pt", "pt"),
+			new AgentWaitingForPtEvent(21100, x1, a, c),
+			new VehicleArrivesAtFacilityEvent(21200, vehicle("cc_AC_0"), a, 0.0),
+			CablecarPassengerServiceEvent.companionsJoined(21200, x1, vehicle("cc_AC_0"), a, 1, 0, 3),
+			service(21200, x1, "cc_AC_0", a, ServiceProcess.BOARDING, 21200, 21201),
+			new PersonEntersVehicleEvent(21201, x1, vehicle("cc_AC_0")),
+			new CablecarStopVisitClosedEvent(21202, vehicle("cc_AC_0"), a, 1, 0, 1, 1, CloseReason.SHARING_LIMIT, 0),
+			new VehicleDepartsAtFacilityEvent(21202, vehicle("cc_AC_0"), a, 0.0),
+			new VehicleArrivesAtFacilityEvent(21700, vehicle("cc_AC_0"), c, 0.0),
+			service(21700, x1, "cc_AC_0", c, ServiceProcess.ALIGHTING, 21700, 21701),
+			new PersonLeavesVehicleEvent(21701, x1, vehicle("cc_AC_0")),
+			new PersonDepartureEvent(21702, x1, null, "walk", "pt"),
+			new ActivityStartEvent(21800, x1, null, null, "w"),
+			new ActivityEndEvent(21900, x1, null, null, "w"),
+			new PersonDepartureEvent(21900, x1, null, "walk", "pt"),
+			new PersonDepartureEvent(22000, x1, null, "pt", "pt"),
+			new AgentWaitingForPtEvent(22000, x1, a, b),
+			new VehicleArrivesAtFacilityEvent(22100, vehicle("cc_AC_1"), a, 0.0),
+			CablecarPassengerServiceEvent.companionsJoined(22100, x1, vehicle("cc_AC_1"), a, 1, 1, 9),
+			service(22100, mate, "cc_AC_1", a, ServiceProcess.BOARDING, 22100, 22101).withCompanionOf(x1, 3),
+			service(22101, mate, "cc_AC_1", a, ServiceProcess.BOARDING, 22101, 22102).withCompanionOf(x1, 9),
+			service(22102, x1, "cc_AC_1", a, ServiceProcess.BOARDING, 22102, 22103),
+			new PersonEntersVehicleEvent(22103, x1, vehicle("cc_AC_1")),
+			new CablecarStopVisitClosedEvent(22104, vehicle("cc_AC_1"), a, 3, 0, 3, 0, CloseReason.QUEUE_EMPTY, 2),
+			new VehicleDepartsAtFacilityEvent(22104, vehicle("cc_AC_1"), a, 0.0),
+			new VehicleArrivesAtFacilityEvent(22400, vehicle("cc_AC_1"), b, 0.0),
+			service(22400, x1, "cc_AC_1", b, ServiceProcess.ALIGHTING, 22400, 22401),
+			service(22401, mate, "cc_AC_1", b, ServiceProcess.ALIGHTING, 22401, 22402).withCompanionOf(x1, 9),
+			new PersonLeavesVehicleEvent(22402, x1, vehicle("cc_AC_1")),
+			new VehicleDepartsAtFacilityEvent(22403, vehicle("cc_AC_1"), b, 0.0),
+			new VehicleArrivesAtFacilityEvent(22650, vehicle("cc_AC_1"), c, 0.0),
+			service(22650, mate, "cc_AC_1", c, ServiceProcess.ALIGHTING, 22650, 22651).withCompanionOf(x1, 3));
+		CablecarRideAnalysis.Result r = analysis.finish();
+
+		assertThat(analysis.unmatchedCompanionEvents()).isZero();
+		assertThat(r.od()).extracting(OdRides::fromStation, OdRides::toStation, OdRides::rides)
+			.containsExactlyInAnyOrder(tuple("A", "B", 2), tuple("A", "C", 2));
+		assertThat(facility(r, "cc_AC_C").egressByCategory()).containsExactly(entry("walk", 2));
+		assertThat(facility(r, "cc_AC_B").egressByCategory()).hasSize(1).doesNotContainKey("walk").containsValue(2);
 	}
 
 	/**

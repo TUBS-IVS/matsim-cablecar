@@ -125,7 +125,10 @@ class CablecarEventsTest {
 		assertThat(((CablecarStopVisitClosedEvent) read.get(1)).getReason()).isEqualTo(CloseReason.WALK_IN);
 	}
 
-	/** §11.2: the group event, a companion's service with {@code companionOf}, and {@code companionsOnBoard}. */
+	/**
+	 * §11.2: the group event, a companion's service with {@code companionOf} and {@code leg}, and
+	 * {@code companionsOnBoard}. An event without a leg reads back without one.
+	 */
 	@Test
 	void companionEventsSurviveAWriteAndReadCycle() {
 		Id<Person> agent = Id.createPersonId("p4");
@@ -133,9 +136,9 @@ class CablecarEventsTest {
 		Id<Vehicle> vehicle = Id.createVehicleId("cc_3");
 		Id<TransitStopFacility> stop = Id.create("cc_AB_A", TransitStopFacility.class);
 		List<Event> read = writeAndRead(List.of(
-				CablecarPassengerServiceEvent.companionsJoined(10.0, agent, vehicle, stop, 9, 3),
+				CablecarPassengerServiceEvent.companionsJoined(10.0, agent, vehicle, stop, 9, 3, 7),
 				new CablecarPassengerServiceEvent(20.5, CablecarPassengerServiceEvent.Kind.SERVICE_STARTED, companion,
-						vehicle, stop, ServiceProcess.BOARDING, 21.25, 22.0, 0.75).withCompanionOf(agent),
+						vehicle, stop, ServiceProcess.BOARDING, 21.25, 22.0, 0.75).withCompanionOf(agent, 7),
 				CablecarPassengerServiceEvent.walkedIn(21.0, companion, vehicle, stop, 10.0, 15.0).withCompanionOf(agent),
 				new CablecarStopVisitClosedEvent(52.0, vehicle, stop, 6, 0, 6, 4, CloseReason.FULL, 5)), "companions.xml");
 
@@ -146,15 +149,20 @@ class CablecarEventsTest {
 		assertThat(joined.getCount()).isEqualTo(9);
 		assertThat(joined.getPosition()).isEqualTo(3);
 		assertThat(joined.getCompanionOf()).isNull();
+		assertThat(joined.getLeg()).isEqualTo(7);
 		assertThat(joined.getAttributes()).doesNotContainKeys(CablecarPassengerServiceEvent.ATTRIBUTE_DURATION,
 				CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF);
 		CablecarPassengerServiceEvent started = (CablecarPassengerServiceEvent) read.get(1);
 		assertThat(started.getPersonId()).isEqualTo(companion);
 		assertThat(started.getCompanionOf()).isEqualTo(agent);
 		assertThat(started.getVirtualStart()).isEqualTo(21.25);
+		assertThat(started.getLeg()).isEqualTo(7);
+		assertThat(started.getAttributes()).containsEntry(CablecarPassengerServiceEvent.ATTRIBUTE_LEG, "7");
 		CablecarPassengerServiceEvent walkedIn = (CablecarPassengerServiceEvent) read.get(2);
 		assertThat(walkedIn.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.WALKED_IN);
 		assertThat(walkedIn.getCompanionOf()).isEqualTo(agent);
+		assertThat(walkedIn.getLeg()).isEqualTo(-1);
+		assertThat(walkedIn.getAttributes()).doesNotContainKey(CablecarPassengerServiceEvent.ATTRIBUTE_LEG);
 		CablecarStopVisitClosedEvent closed = (CablecarStopVisitClosedEvent) read.get(3);
 		assertThat(closed.getCompanionsOnBoard()).isEqualTo(5);
 		assertThat(closed.getOccupancy()).isEqualTo(6);

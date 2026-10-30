@@ -140,12 +140,11 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	/** Episodes waiting or in service, not yet in the cabin. */
 	private final Map<Id<Person>, Episode> queued = new LinkedHashMap<>();
 	/**
-	 * Companions waiting or in service, by id and facility, in queue order: a companion id recurs at every station of
-	 * its agent, and a companion can still wait at one station while its agent waits at the next. The agent may also
-	 * come back to the station on a later leg while companions of its earlier leg still wait there; the events carry
-	 * no leg, but the station boards in queue order, so the earlier companion of an id is served first.
+	 * Companions waiting or in service, by id, leg and facility: a companion id recurs at every station of its agent, a
+	 * companion can still wait at one station while its agent waits at the next, and the agent may come back to the
+	 * station on a later leg while a companion of its earlier leg still waits there.
 	 */
-	private final Map<CompanionKey, ArrayDeque<Episode>> queuedCompanions = new LinkedHashMap<>();
+	private final Map<CompanionKey, Episode> queuedCompanions = new LinkedHashMap<>();
 	/** Companions in boarding service by cabin visit; they are in the cabin when the visit closes. */
 	private final Map<Visit, List<Episode>> companionsInService = new HashMap<>();
 	/** Per agent, the companions of its current trip that have not boarded yet; their trip ends with the agent's. */
@@ -212,7 +211,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	 * a {@code SERVICE_STARTED} boarding without a queue entry (or for another facility, or for a person already in
 	 * service), the entering of a cabin by a passenger without a matching episode, a second queue entry of a person
 	 * who is still queued, a {@code COMPANIONS_JOINED} for an agent who is not queued at that facility or whose group is
-	 * already known, a service or walk-in of a companion without a group,
+	 * already known, a companion already queued at that facility, a service or walk-in of a companion without a group,
 	 * and, counted at {@link #finish}, a change point at which more people were walking in than waiting. Not counted: drivers entering their cabin, other vehicles, other facilities, alightings.
 	 */
 	public int unmatchedEvents() {
@@ -297,15 +296,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	/** The queued episode of the event's person: an agent's, or a companion's at this facility. */
 	private Episode queuedEpisode(CablecarPassengerServiceEvent event, FacilityState f) {
-		if (event.getCompanionOf() == null) {
-			return queued.get(event.getPersonId());
-		}
-		ArrayDeque<Episode> sameId = queuedCompanions.get(new CompanionKey(event.getPersonId(), f.stop.facilityId()));
-		if (sameId == null) {
-			return null;
-		}
-		// the first of the id not yet in service; if all are, the first, which the caller rejects
-		return sameId.stream().filter(e -> e.vehicle == null).findFirst().orElse(sameId.peekFirst());
+		return event.getCompanionOf() == null ? queued.get(event.getPersonId())
+				: queuedCompanions.get(new CompanionKey(event.getPersonId(), event.getLeg(), f.stop.facilityId()));
 	}
 
 	/**
@@ -322,8 +314,14 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		agent.groupPending = false;
 		for (int k = 1; k <= event.getCount(); k++) {
 			Id<Person> id = Companions.companionId(agent.person, k);
+			CompanionKey key = new CompanionKey(id, event.getLeg(), f.stop.facilityId());
+			if (queuedCompanions.containsKey(key)) {
+				unmatchedEvents++;
+				continue;
+			}
 			Episode c = new Episode(id, agent.person, f, agent.entry, agent.tripStart);
-			queuedCompanions.computeIfAbsent(new CompanionKey(id, f.stop.facilityId()), key -> new ArrayDeque<>()).add(c);
+			c.leg = event.getLeg();
+			queuedCompanions.put(key, c);
 			companionsOfTrip.computeIfAbsent(agent.person, p -> new ArrayList<>()).add(c);
 			f.addPoint(agent.entry, +1, 0);
 			f.minute(minuteOf(agent.entry)).queueEntries++;
@@ -336,11 +334,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	 */
 	private void companionBoarded(Episode c) {
 		Id<TransitStopFacility> facilityId = c.facility.stop.facilityId();
-		CompanionKey key = new CompanionKey(c.person, facilityId);
-		ArrayDeque<Episode> sameId = queuedCompanions.get(key);
-		if (sameId != null && sameId.remove(c) && sameId.isEmpty()) {
-			queuedCompanions.remove(key);
-		}
+		queuedCompanions.remove(new CompanionKey(c.person, c.leg, facilityId));
 		c.boarded = c.serviceEnd;
 		c.facility.boardings++;
 		awaitingDeparture.computeIfAbsent(new Visit(c.vehicle, facilityId), v -> new ArrayList<>()).add(c);
@@ -474,7 +468,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			}
 		}
 		List<Episode> notBoarded = new ArrayList<>(queued.values());
-		queuedCompanions.values().forEach(notBoarded::addAll);
+		notBoarded.addAll(queuedCompanions.values());
 		for (Episode e : notBoarded) {
 			boolean inService = e.vehicle != null;
 			double wait = inService ? e.serviceStart - e.entry : endTime - e.entry;
@@ -566,7 +560,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	private record Visit(Id<Vehicle> vehicle, Id<TransitStopFacility> facility) {
 	}
 
-	private record CompanionKey(Id<Person> companion, Id<TransitStopFacility> facility) {
+	/** A companion by id and its agent's leg index, -1 if the events carry none, at a facility. */
+	private record CompanionKey(Id<Person> companion, int leg, Id<TransitStopFacility> facility) {
 	}
 
 	private static final class Episode {
@@ -578,6 +573,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		final double tripStart;
 		/** For an agent: its companions are not known yet, so the queue curve is held at its entry. */
 		boolean groupPending;
+		/** For a companion: its agent's leg index from the events, -1 if not known. */
+		int leg = -1;
 		/** For a companion: the end of its agent's trip if that came before the companion boarded, else NaN. */
 		double tripEnd = Double.NaN;
 		Id<Vehicle> vehicle;

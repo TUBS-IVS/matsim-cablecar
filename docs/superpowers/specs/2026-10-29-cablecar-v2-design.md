@@ -466,7 +466,7 @@ The price: walk-in arrivals come in groups of 1/*f*. §11.4 measures the effect.
 - **Seats.** Companions occupy seats until their exit. Free seats = capacity − real passengers − companions on board. The stop handler checks this itself; v1 already checks the actual occupancy itself.
 - **Time.** Companions are served in queue order like real persons, so their boarding and alighting take window time.
 - **No MATSim agents.** Companions never appear in `PersonEntersVehicleEvent` or in scoring, so the core analyses and the mode shares stay per agent.
-- **Events.** `cablecarPassengerService` carries companions as person `<agentId>#c<k>`, with the attribute `companionOf`. `cablecarStopVisitClosed` counts them in `boarded`, `alighted` and `occupancy`, and adds `companionsOnBoard`.
+- **Events.** `cablecarPassengerService` carries companions as person `<agentId>#c<k>`, with the attributes `companionOf` and `leg` (the agent's leg index; `COMPANIONS_JOINED` carries `leg` too), because an agent may come back to a station while a companion of its earlier leg still waits there **(coordinator's call)**. `cablecarStopVisitClosed` counts them in `boarded`, `alighted` and `occupancy`, and adds `companionsOnBoard`.
 - **Analysis.** Station measures (queues, waits, LOS, area, occupancy) count companions as persons. The ride analysis of the KPI writers counts a companion's ride with the access, egress and mode-before categories of its agent.
 - **Validation.** The SAMPLE_SIZE check changes: the run is allowed at any *f*. The validator warns if `cablecar.sampleSize` differs from `qsim.flowCapacityFactor`.
 

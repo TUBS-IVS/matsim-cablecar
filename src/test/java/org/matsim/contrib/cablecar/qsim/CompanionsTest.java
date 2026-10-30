@@ -224,12 +224,14 @@ class CompanionsTest {
 			assertThat(j.getCount()).isEqualTo(1);
 			assertThat(j.getPosition()).isBetween(0, 1);
 			assertThat(j.getStopId().toString()).isEqualTo("cc_AC_A");
+			assertThat(j.getLeg()).isNotNegative();
 		});
 		assertThat(services).filteredOn(s -> s.getKind() == Kind.SERVICE_STARTED
 				&& s.getProcess() == ServiceProcess.BOARDING && s.getCompanionOf() != null).hasSize(8);
 		assertThat(services).filteredOn(s -> s.getKind() == Kind.SERVICE_STARTED
 				&& s.getProcess() == ServiceProcess.ALIGHTING && s.getCompanionOf() != null).hasSize(8).allSatisfy(s -> {
 					assertThat(s.getPersonId().toString()).isEqualTo(s.getCompanionOf() + "#c1");
+					assertThat(s.getLeg()).isNotNegative();
 					assertThat(s.getStopId().toString()).isEqualTo(exitOfAgent.get(s.getCompanionOf().toString()));
 				});
 
@@ -383,7 +385,8 @@ class CompanionsTest {
 				c.getAttributes()).doesNotContainKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD));
 		assertThat(events.ofType(CablecarPassengerServiceEvent.class)).isNotEmpty().allSatisfy(s -> {
 			assertThat(s.getKind()).isNotEqualTo(Kind.COMPANIONS_JOINED);
-			assertThat(s.getAttributes()).doesNotContainKey(CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF);
+			assertThat(s.getAttributes()).doesNotContainKeys(CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF,
+					CablecarPassengerServiceEvent.ATTRIBUTE_LEG);
 		});
 	}
 
