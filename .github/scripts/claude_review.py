@@ -1,7 +1,8 @@
-# Copied unchanged from TUBS-IVS/eqasim-bs scripts/claude_review.py (commit e1a187e0, branch
-# chore/i520-claude-review-rounds), where its tests live (tests/test_claude_review.py). Change it
-# there first and copy it here and to TUBS-IVS/eqasim-java-bs, so all three repositories gate,
-# review and post the same way.
+# Copied unchanged from TUBS-IVS/eqasim-bs scripts/claude_review.py as last changed on its main
+# branch in e1a187e0 (TUBS-IVS/eqasim-bs PR #521), where its tests live
+# (tests/test_claude_review.py). The documents named below (docs/codebase/notes/claude-pr-review.md,
+# the ADRs) are files of TUBS-IVS/eqasim-bs. Change the script there first and copy it here and to
+# TUBS-IVS/eqasim-java-bs, so all three repositories gate, review and post the same way.
 """Gate, review run, posting and cost record of the automatic Claude PR review
 (.github/workflows/claude-review.yml).
 
