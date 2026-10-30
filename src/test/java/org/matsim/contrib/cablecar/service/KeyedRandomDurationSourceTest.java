@@ -89,4 +89,18 @@ class KeyedRandomDurationSourceTest {
 		double u = KeyedRandomDurationSource.uniform(4711, new ServiceKey(p, 3, "A", ServiceProcess.BOARDING));
 		assertThat(u).isEqualTo(0.33232165591295726);
 	}
+
+	/** Companion 0 is the agent and keeps the golden value; companion k hashes the agent's text plus {@code |c<k>}. */
+	@Test
+	void companionsHaveTheirOwnDraws() {
+		Id<Person> p = Id.create("p1", Person.class);
+		assertThat(KeyedRandomDurationSource.uniform(4711, new ServiceKey(p, 3, "A", ServiceProcess.BOARDING, 0)))
+				.isEqualTo(0.33232165591295726)
+				.isEqualTo(KeyedRandomDurationSource.uniform(4711, "p1|3|A|BOARDING"));
+		double c1 = KeyedRandomDurationSource.uniform(4711, new ServiceKey(p, 3, "A", ServiceProcess.BOARDING, 1));
+		double c2 = KeyedRandomDurationSource.uniform(4711, new ServiceKey(p, 3, "A", ServiceProcess.BOARDING, 2));
+		assertThat(c1).isEqualTo(KeyedRandomDurationSource.uniform(4711, "p1|3|A|BOARDING|c1"))
+				.isNotEqualTo(0.33232165591295726).isNotEqualTo(c2);
+		assertThat(c2).isEqualTo(KeyedRandomDurationSource.uniform(4711, "p1|3|A|BOARDING|c2"));
+	}
 }

@@ -37,6 +37,11 @@ import org.matsim.vehicles.Vehicle;
  * {@link Kind#WALKED_IN}: a person who waited outside a full waiting area took a free place (§10.1), with the time the
  * person joined the outside queue and the virtual walk-in time; the service times and the duration are then undefined
  * (NaN) and not written. The vehicle is the cabin that boards the person.
+ *
+ * <p>At a sample size below 1 (§11.2), {@link Kind#COMPANIONS_JOINED} reports that an agent joined the queue with
+ * {@code count} companions and stands at {@code position} (0 to count) of its group; the vehicle is the cabin whose
+ * call observed it, and only kind, stop, process, count and position are written. The other kinds carry a companion
+ * as person {@code <agentId>#c<k>} with the attribute {@code companionOf}, the agent's id.
  */
 public final class CablecarPassengerServiceEvent extends Event implements HasPersonId, HasVehicleId {
 
@@ -50,9 +55,12 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 	public static final String ATTRIBUTE_DURATION = "duration";
 	public static final String ATTRIBUTE_OUTSIDE_SINCE = "outsideSince";
 	public static final String ATTRIBUTE_VIRTUAL_TIME = "virtualTime";
+	public static final String ATTRIBUTE_COUNT = "count";
+	public static final String ATTRIBUTE_POSITION = "position";
+	public static final String ATTRIBUTE_COMPANION_OF = "companionOf";
 
 	public enum Kind {
-		SERVICE_STARTED, DURATION_ASSIGNED, WALKED_IN
+		SERVICE_STARTED, DURATION_ASSIGNED, WALKED_IN, COMPANIONS_JOINED
 	}
 
 	private final Kind kind;
@@ -65,17 +73,20 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 	private final double duration;
 	private final double outsideSince;
 	private final double virtualTime;
+	private final int count;
+	private final int position;
+	private final Id<Person> companionOf;
 
 	public CablecarPassengerServiceEvent(double time, Kind kind, Id<Person> personId, Id<Vehicle> vehicleId,
 			Id<TransitStopFacility> stopId, ServiceProcess process, double virtualStart, double virtualEnd,
 			double duration) {
 		this(time, kind, personId, vehicleId, stopId, process, virtualStart, virtualEnd, duration, Double.NaN,
-				Double.NaN);
+				Double.NaN, -1, -1, null);
 	}
 
 	private CablecarPassengerServiceEvent(double time, Kind kind, Id<Person> personId, Id<Vehicle> vehicleId,
 			Id<TransitStopFacility> stopId, ServiceProcess process, double virtualStart, double virtualEnd,
-			double duration, double outsideSince, double virtualTime) {
+			double duration, double outsideSince, double virtualTime, int count, int position, Id<Person> companionOf) {
 		super(time);
 		this.kind = kind;
 		this.personId = personId;
@@ -87,13 +98,35 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 		this.duration = duration;
 		this.outsideSince = outsideSince;
 		this.virtualTime = virtualTime;
+		this.count = count;
+		this.position = position;
+		this.companionOf = companionOf;
 	}
 
 	/** A {@link Kind#WALKED_IN} event: the person waited outside from {@code outsideSince} to {@code virtualTime}. */
 	public static CablecarPassengerServiceEvent walkedIn(double time, Id<Person> personId, Id<Vehicle> vehicleId,
 			Id<TransitStopFacility> stopId, double outsideSince, double virtualTime) {
 		return new CablecarPassengerServiceEvent(time, Kind.WALKED_IN, personId, vehicleId, stopId,
-				ServiceProcess.BOARDING, Double.NaN, Double.NaN, Double.NaN, outsideSince, virtualTime);
+				ServiceProcess.BOARDING, Double.NaN, Double.NaN, Double.NaN, outsideSince, virtualTime, -1, -1, null);
+	}
+
+	/** A {@link Kind#COMPANIONS_JOINED} event: the agent joined the queue with its companions (§11.2). */
+	public static CablecarPassengerServiceEvent companionsJoined(double time, Id<Person> agentId, Id<Vehicle> vehicleId,
+			Id<TransitStopFacility> stopId, int count, int position) {
+		if (count < 1 || position < 0 || position > count) {
+			throw new IllegalArgumentException("a group of " + count + " companions has no agent position " + position);
+		}
+		return new CablecarPassengerServiceEvent(time, Kind.COMPANIONS_JOINED, agentId, vehicleId, stopId,
+				ServiceProcess.BOARDING, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, count, position, null);
+	}
+
+	/** This event for a companion of {@code agentId}; the person id is then the companion's. */
+	public CablecarPassengerServiceEvent withCompanionOf(Id<Person> agentId) {
+		if (kind == Kind.COMPANIONS_JOINED) {
+			throw new IllegalStateException("a " + kind + " event belongs to the agent");
+		}
+		return new CablecarPassengerServiceEvent(getTime(), kind, personId, vehicleId, stopId, process, virtualStart,
+				virtualEnd, duration, outsideSince, virtualTime, count, position, agentId);
 	}
 
 	@Override
@@ -148,6 +181,21 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 		return virtualTime;
 	}
 
+	/** The number of companions; -1 unless {@link Kind#COMPANIONS_JOINED}. */
+	public int getCount() {
+		return count;
+	}
+
+	/** The agent's position in its group, 0 to {@link #getCount()}; -1 unless {@link Kind#COMPANIONS_JOINED}. */
+	public int getPosition() {
+		return position;
+	}
+
+	/** The agent of a companion; null for a real person. */
+	public Id<Person> getCompanionOf() {
+		return companionOf;
+	}
+
 	@Override
 	public Map<String, String> getAttributes() {
 		Map<String, String> attr = super.getAttributes();
@@ -161,8 +209,14 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 		if (kind == Kind.WALKED_IN) {
 			attr.put(ATTRIBUTE_OUTSIDE_SINCE, Double.toString(outsideSince));
 			attr.put(ATTRIBUTE_VIRTUAL_TIME, Double.toString(virtualTime));
+		} else if (kind == Kind.COMPANIONS_JOINED) {
+			attr.put(ATTRIBUTE_COUNT, Integer.toString(count));
+			attr.put(ATTRIBUTE_POSITION, Integer.toString(position));
 		} else {
 			attr.put(ATTRIBUTE_DURATION, Double.toString(duration));
+		}
+		if (companionOf != null) {
+			attr.put(ATTRIBUTE_COMPANION_OF, companionOf.toString());
 		}
 		return attr;
 	}

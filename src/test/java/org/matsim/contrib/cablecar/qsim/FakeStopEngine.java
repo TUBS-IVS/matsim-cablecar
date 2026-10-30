@@ -40,7 +40,8 @@ import org.matsim.vehicles.Vehicle;
  * Stands in for the SBB engine at one stop facility. Every second it calls the stop service of each cabin that has
  * arrived and not yet departed, building {@code leaving} and {@code candidates} the way SBB does (§4). Persons on
  * board are named {@code <vehicle>_t<i>} (through) and {@code <vehicle>_a<i>} (alighting here); waiting persons
- * {@code p1 … pn}.
+ * {@code p1 … pn}. Companions (§11.2) take seats in the cabin's list like persons; as in SBB, the engine counts only
+ * the real passengers, for the candidate list and for {@link StopServicePort#onBoard()}.
  */
 final class FakeStopEngine {
 
@@ -89,20 +90,35 @@ final class FakeStopEngine {
 
 		@Override
 		public boolean completeBoarding(PassengerRef p, double now) {
-			if (!waiting.contains(p) || cabin.onBoard.size() >= capacity) {
+			if (!p.isCompanion() && !waiting.contains(p) || cabin.onBoard.size() >= capacity) {
 				return false;
 			}
 			waiting.remove(p);
 			cabin.onBoard.add(p);
-			cabin.boarded.add(p.personId().toString());
-			boardingCallbackTimes.put(p.personId().toString(), now);
+			cabin.boarded.add(p.id().toString());
+			boardingCallbackTimes.put(p.id().toString(), now);
 			occupanciesAfterCompletions.add(cabin.onBoard.size());
 			return true;
 		}
 
 		@Override
 		public int onBoard() {
-			return cabin.onBoard.size();
+			return (int) cabin.onBoard.stream().filter(p -> !p.isCompanion()).count();
+		}
+
+		@Override
+		public int companionsOnBoard() {
+			return cabin.onBoard.size() - onBoard();
+		}
+
+		@Override
+		public List<PassengerRef> companionsLeaving() {
+			return cabin.alightingHere.stream().filter(PassengerRef::isCompanion).toList();
+		}
+
+		@Override
+		public void companionsJoined(PassengerRef agent, int count, int position) {
+			companionsJoined.add(agent.personId() + ": " + count + " at " + position);
 		}
 
 		@Override
@@ -119,20 +135,20 @@ final class FakeStopEngine {
 		public void serviceStarted(ServiceRecord record) {
 			records.add(record);
 			if (record.process() == ServiceProcess.BOARDING) {
-				Id<Person> person = record.passenger().personId();
+				Id<Person> person = record.passenger().id();
 				firstSeenAtBoardingStart.put(person.toString(), station.firstSeen(person));
 			}
 		}
 
 		@Override
 		public void walkedIn(PassengerRef p, double outsideSince, double virtualTime) {
-			walkIns.add(p.personId() + "@" + cabin.id + ": outside " + outsideSince + " to " + virtualTime);
-			walkInTimes.put(p.personId().toString(), List.of(outsideSince, virtualTime));
+			walkIns.add(p.id() + "@" + cabin.id + ": outside " + outsideSince + " to " + virtualTime);
+			walkInTimes.put(p.id().toString(), List.of(outsideSince, virtualTime));
 		}
 
 		@Override
 		public void durationAssigned(PassengerRef p, ServiceProcess process, double duration) {
-			durationAssigned.add(p.personId() + "@" + cabin.id + "=" + duration);
+			durationAssigned.add(p.id() + "@" + cabin.id + "=" + duration);
 		}
 
 		@Override
@@ -157,6 +173,7 @@ final class FakeStopEngine {
 	private final List<String> walkIns = new ArrayList<>();
 	private final Map<String, List<Double>> walkInTimes = new HashMap<>();
 	private final Map<String, Double> firstSeenAtBoardingStart = new HashMap<>();
+	private final List<String> companionsJoined = new ArrayList<>();
 	private SharingRule rule;
 	private int nextWaiting = 1;
 	private int alighted;
@@ -186,7 +203,22 @@ final class FakeStopEngine {
 		return this;
 	}
 
+	/** Sets the sample size of the station (§11.2): every agent then brings keyed companions. Default 1, none. */
+	FakeStopEngine withSampleSize(double sampleSize, long seed) {
+		station.configureCompanions(sampleSize, seed, stationId);
+		return this;
+	}
+
 	FakeStopEngine cabin(String vehicleId, VisitWindows windows, int throughOnBoard, int alightingOnBoard) {
+		return cabin(vehicleId, windows, throughOnBoard, alightingOnBoard, 0);
+	}
+
+	/**
+	 * A cabin whose every alighting passenger {@code <vehicle>_a<i>} brings {@code companionsPerAlighting} companions
+	 * {@code <vehicle>_a<i>#c<k>}, who alight here too (§11.2).
+	 */
+	FakeStopEngine cabin(String vehicleId, VisitWindows windows, int throughOnBoard, int alightingOnBoard,
+			int companionsPerAlighting) {
 		Cabin c = new Cabin(vehicleId, windows);
 		for (int i = 1; i <= throughOnBoard; i++) {
 			c.onBoard.add(passenger(vehicleId + "_t" + i));
@@ -195,6 +227,14 @@ final class FakeStopEngine {
 			PassengerRef p = passenger(vehicleId + "_a" + i);
 			c.onBoard.add(p);
 			c.alightingHere.add(p);
+			for (int k = 1; k <= companionsPerAlighting; k++) {
+				PassengerRef companion = new PassengerRef(p.personId(), p.legIndex(), k);
+				c.onBoard.add(companion);
+				c.alightingHere.add(companion);
+			}
+		}
+		if (c.onBoard.size() > capacity) {
+			throw new IllegalArgumentException(c.onBoard.size() + " on board of " + vehicleId + " exceed " + capacity);
 		}
 		cabins.put(vehicleId, c);
 		return this;
@@ -245,23 +285,35 @@ final class FakeStopEngine {
 	double handle(String vehicleId, int second) {
 		Cabin c = cabins.get(vehicleId);
 		admitJoiners(second);
-		return c.service.handle(second, List.copyOf(c.alightingHere), candidates(c));
+		return c.service.handle(second, leaving(c), candidates(c));
 	}
 
 	private void call(Cabin c, int t) {
 		if (c.departed || t < c.windows.arrival()) {
 			return;
 		}
-		if (c.service.handle(t, List.copyOf(c.alightingHere), candidates(c)) == 0.0) {
+		if (c.service.handle(t, leaving(c), candidates(c)) == 0.0) {
 			c.departed = true;
 			closeSeconds.put(c.id, t);
 		}
 	}
 
-	/** The engine's candidate list: as many of the waiting as the cabin has seats once everyone leaving is out. */
+	/** The engine's leaving list: the real passengers alighting here; the port hands over the companions. */
+	private static List<PassengerRef> leaving(Cabin c) {
+		return c.alightingHere.stream().filter(p -> !p.isCompanion()).toList();
+	}
+
+	/**
+	 * The engine's candidate list: as many of the waiting as the cabin has seats once everyone leaving is out, counting
+	 * only real passengers, as SBB does (§11.2).
+	 */
 	private List<PassengerRef> candidates(Cabin c) {
-		int free = Math.max(0, capacity - c.onBoard.size() + c.alightingHere.size());
+		int free = Math.max(0, capacity - real(c.onBoard) + real(c.alightingHere));
 		return List.copyOf(waiting.subList(0, Math.min(free, waiting.size())));
+	}
+
+	private static int real(List<PassengerRef> passengers) {
+		return (int) passengers.stream().filter(p -> !p.isCompanion()).count();
 	}
 
 	private void admitJoiners(int t) {
@@ -275,7 +327,12 @@ final class FakeStopEngine {
 	}
 
 	private static PassengerRef passenger(String id) {
-		return new PassengerRef(Id.create(id, Person.class), 0);
+		return PassengerRef.agent(Id.create(id, Person.class), 0);
+	}
+
+	/** Every group reported through a port: {@code <agent>: <companions> at <agent position>}. */
+	List<String> companionsJoined() {
+		return List.copyOf(companionsJoined);
 	}
 
 	List<ServiceRecord> records() {
@@ -289,7 +346,7 @@ final class FakeStopEngine {
 	/** The last service started for the person. */
 	ServiceRecord record(String personId) {
 		for (int i = records.size() - 1; i >= 0; i--) {
-			if (records.get(i).passenger().personId().toString().equals(personId)) {
+			if (records.get(i).passenger().id().toString().equals(personId)) {
 				return records.get(i);
 			}
 		}
@@ -355,7 +412,7 @@ final class FakeStopEngine {
 
 	/** The persons in the cabin now, in the order they got on board. */
 	List<String> onBoardIds(String vehicleId) {
-		return cabins.get(vehicleId).onBoard.stream().map(p -> p.personId().toString()).toList();
+		return cabins.get(vehicleId).onBoard.stream().map(p -> p.id().toString()).toList();
 	}
 
 	/** The cabin's occupancy after every completed alighting or boarding, over all cabins in completion order. */

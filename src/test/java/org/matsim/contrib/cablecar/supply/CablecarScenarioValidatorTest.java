@@ -707,11 +707,41 @@ class CablecarScenarioValidatorTest {
 		assertOnly(Code.THREADS, "config qsim");
 	}
 
+	/**
+	 * §11.2: a run is allowed at any sample size in (0, 1]; a cablecar.sampleSize other than qsim.flowCapFactor is a
+	 * warning, and capacity learning with companions is refused.
+	 */
 	@Test
-	void sampleSizeFails() throws Exception {
+	void sampleSizeChecks() throws Exception {
 		init();
+		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		assertThat(cablecar.getSampleSize()).isEqualTo(1.0);
+		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		assertThat(CablecarScenarioValidator.sampleSizeWarnings(config)).isEmpty();
+
+		// a 10 % qsim without companions runs, with a warning
 		config.qsim().setFlowCapFactor(0.1);
-		assertOnly(Code.SAMPLE_SIZE, "config qsim");
+		config.qsim().setStorageCapFactor(0.1);
+		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		assertThat(CablecarScenarioValidator.sampleSizeWarnings(config)).singleElement().satisfies(w -> {
+			assertThat(w.code()).isEqualTo(Code.SAMPLE_SIZE);
+			assertThat(w.location()).isEqualTo("config cablecar");
+		});
+		cablecar.setSampleSize(0.1);
+		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		assertThat(CablecarScenarioValidator.sampleSizeWarnings(config)).isEmpty();
+
+		for (double outside : new double[] { 0.0, -0.5, 1.5, Double.NaN }) {
+			cablecar.setSampleSize(outside);
+			assertOnly(Code.SAMPLE_SIZE, "config cablecar");
+		}
+
+		// OccupancyTracker sees real riders only: no capacity learning with companions
+		cablecar.setSampleSize(0.1);
+		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(true);
+		assertOnly(Code.SAMPLE_SIZE, "config cablecar");
+		cablecar.setSampleSize(1.0);
+		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
 	}
 
 	@Test

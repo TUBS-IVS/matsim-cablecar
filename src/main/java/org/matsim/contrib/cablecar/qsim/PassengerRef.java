@@ -22,6 +22,32 @@ package org.matsim.contrib.cablecar.qsim;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.population.Person;
 
-/** A passenger on one leg of their plan. */
-public record PassengerRef(Id<Person> personId, int legIndex) {
+/**
+ * A passenger on one leg of their plan. {@code companion} is 0 for the MATSim agent itself and 1 to n for the
+ * companions the agent brings at a sample size below 1 (§11.2); a companion carries its agent's person id and leg.
+ */
+public record PassengerRef(Id<Person> personId, int legIndex, int companion) {
+
+	public PassengerRef {
+		if (companion < 0) {
+			throw new IllegalArgumentException("the companion index must not be negative, but is " + companion);
+		}
+	}
+
+	/** The agent itself, companion 0. */
+	public static PassengerRef agent(Id<Person> personId, int legIndex) {
+		return new PassengerRef(personId, legIndex, 0);
+	}
+
+	public boolean isCompanion() {
+		return companion > 0;
+	}
+
+	/**
+	 * The id of this passenger in the events and in the station state: the agent's person id, or
+	 * {@code <agentId>#c<k>} for companion <i>k</i>.
+	 */
+	public Id<Person> id() {
+		return isCompanion() ? Companions.companionId(personId, companion) : personId;
+	}
 }

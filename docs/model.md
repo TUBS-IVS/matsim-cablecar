@@ -91,20 +91,16 @@ If more than one applies, the reason is the first in the order `TERMINUS`, `FULL
 
 Several cabins of one station and direction may board at the same time from one queue; each head goes to the boarding cabin where it can start first, and on a tie to the one that closes first. Virtual service times mostly do not depend on the order in which the engine calls the cabins of one second.
 
-There is one known exception. A cabin picks its queue head from the engine's candidate list, and the engine cuts that list to the cabin's free seats at the start of the call. A person whose boarding completes in that call still counts as one of the candidates. So in its closing call a cabin can miss a waiting person whom the station would give to it. Whether it misses the person depends on whether another cabin was called first in that second.
+The queue head comes from the station's queue, which is built from the stop's full waiting list (K13). It does not come from the engine's candidate list, which the engine cuts to the cabin's free seats at the start of the call. So a cabin in its closing call does not miss a waiting person whom the station gives to it. An example has capacity 3, people p1 to p4 waiting at 0, and 0.6 s per boarding. Cabin X boards from 0 to 2 and cabin Y from 1 to 6. In its closing call at 2, X completes p2, while its candidate list holds only p2 and p3. In either call order X boards p1, p2 and p4 (at 1.2), and Y boards p3 at 1.0. Before v2, called in vehicle-id order, X closed without p4, and Y boarded p4 at 1.6.
 
-An example has capacity 3, people p1 to p4 waiting at 0, and 0.6 s per boarding. Cabin X boards from 0 to 2 and cabin Y from 1 to 6:
-- Called in vehicle-id order, X boards p1 and p2, and Y boards p3 at 1.0 and p4 at 1.6.
-- Called in reverse order, X also boards p4 at 1.2, which is what the rule above asks for, and Y boards only p3.
-
-The randomized invariant test finds this in about 5 % of random stations. In v2 phase 3 (Task 28) the queue head comes from the full waiting list, which removes this exception.
+One exception remains, when the queue's virtual time lags behind the clock (a long queue in which services are due before the engine call that completes them). In its closing call a cabin may find the head given to another cabin that the engine has not called yet in that second. Nobody behind the head starts, so the closing cabin leaves without the next person, whom it would have boarded if the engine had called it after the other cabin. The randomized invariant test finds this in about 4 % of random stations, most of them overloaded, see [Limitations](limitations.md#call-order-at-parallel-boarding).
 
 With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
 
 In real detachable gondola stations several cabins are in the boarding zone at once, and their doors work side by side. One boarding window per queue would underestimate capacity: with a 12 s headway it would allow at most 12 s of boarding per cabin. The model works like this:
 
 - A state shared by all cabins at a stop facility marks the people whose boarding has started. A person stays in MATSim's waiting list until the boarding is complete, so without the marker a second cabin could pick the same person. The marker also covers touching windows, such as a 12 s window at a 12 s headway: cabin n completes its last services at its closing call in the same second in which cabin n+1 opens.
-- Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in queue order, the head. Among the boarding cabins that can serve the head by their close, given each cabin's channel free time, a free seat and the fill limit of the sharing rule, the head goes to the one where its boarding can start first. Ties go to the cabin that closes first, then to the smaller vehicle id. A cabin starts the head only if it is that cabin. Otherwise it leaves the head to the other cabin and starts nobody else in this call.
+- Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in the station's queue order, the head. Among the boarding cabins that can serve the head by their close, given each cabin's channel free time, a free seat and the fill limit of the sharing rule, the head goes to the one where its boarding can start first. Ties go to the cabin that closes first, then to the smaller vehicle id. A cabin starts the head only if it is that cabin. Otherwise it leaves the head to the other cabin and starts nobody else in this call.
 - There is no overtaking. If the head fits in no boarding cabin, nobody behind it starts, and cabins whose window closes leave with free seats.
 - With only one cabin boarding at a time, the rules are those of [Alighting, then boarding](#alighting-then-boarding).
 
@@ -128,7 +124,7 @@ The queue pressure q of a cabin is the number of people who started boarding it 
 
 The head boards only while the cabin's occupancy (through passengers and a boarding in progress included) is below the limit; otherwise it declines the cabin, nobody behind it boards that cabin, and it goes to another boarding cabin if one can take it. Arrivals that raise the limit let boarding resume, but never earlier than they were first seen. A cabin that leaves with free seats for this reason closes with `SHARING_LIMIT`, and the head keeps its draw for the next cabin.
 
-The rule is off by default: without a rule the limit is the capacity and nothing is computed. Only stops with a rule read the full waiting list of their facility. All values are placeholders until observations are available.
+The rule is off by default: without a rule the limit is the capacity and nothing is computed. All values are placeholders until observations are available.
 
 ### Example
 
@@ -148,7 +144,7 @@ A route stop that boards may limit its waiting area with `waitingAreaCapacity`, 
 - **Walk-in.** When someone inside starts boarding, the first person outside takes the free place. That person can start boarding `walkInSeconds` later (default 10 s).
 - **Order.** Nobody overtakes. A head who is still walking in can make a cabin leave with free seats, with close reason `WALK_IN`.
 
-In virtual time, person *j* in the facility's queue order of the day is inside from
+In virtual time, person *j* in the facility's queue order of the day, companions included (see [Samples below 100 %](#samples-below-100-)), is inside from
 
 `inside(j) = max(firstSeen(j), boardingStart(j − C))`
 
@@ -163,6 +159,21 @@ Example with *C* = 2, a walk-in of 10 s and 1 s per boarding: p1 to p4 wait from
 **Analysis.** The events give the outside queue exactly: a person is outside from `outsideSince` to `virtualTime`. [Analysis](analysis.md#waiting-area-limit) reports the most people outside (`maxOutside`), the walk-ins with their outside wait, and the mean numbers inside and outside per minute. The area level of service uses the people inside.
 
 **Events.** A walk-in is reported once, as `cablecarPassengerService` of kind `WALKED_IN`, in the engine call in which the person's boarding starts and just before its `SERVICE_STARTED`. A person who walks in and is still waiting at the end of the simulation is not reported, see [Limitations](limitations.md#waiting-area-limit).
+
+## Samples below 100 %
+
+Cabins with 6 to 35 seats cannot be scaled down: at 10 % a 6-seat cabin would have 0.6 seats. At a sample size *f* below 1 (`cablecar.sampleSize`, default 1), every real agent who joins a cable car queue therefore brings *n* = 1/*f* − 1 companions. Companions are not MATSim agents. They have the agent's queue entry time and exit stop, and their own service time draws. They queue, take seats, ride and alight like people, so queues, cabin loads, waits and the waiting area keep their full scale, and cabins keep their real capacity.
+
+- **Group size.** If 1/*f* − 1 is a whole number, every agent brings that many. Otherwise the group rounds down or up at random, keyed by person, leg and station, so that the mean is exact: at *f* = 0.3, a third of the agents bring 3 and the others 2. At *f* = 1 nothing is drawn and nothing changes.
+- **Queue order.** The agent stands at a keyed random position of its group, from 0 to *n*, so its own wait is unbiased: companions 1 to the position, then the agent, then the other companions. The groups follow each other in the order in which the agents joined the stop's waiting list. The queue head and the [parallel boarding](#parallel-boarding) rules work on this merged queue.
+- **Seats.** Free seats are the capacity minus the real passengers minus the companions on board. The SBB engine counts real passengers only and hands over more candidates than there are free seats; the handler counts the seats itself and checks that real passengers and companions together never exceed the capacity. `FULL` counts companions.
+- **Exit.** A companion alights at its agent's destination stop, as the agent wanted it when the agent joined the queue. The handler of each cabin keeps the companions on board by exit stop. They alight after the real passengers who leave there, and nobody rides past the last stop of the route.
+- **Time.** Companions are served one at a time like people: their boarding and alighting take window time, with draws keyed like the agent's plus the companion index.
+- **Sharing rule.** The queue pressure counts waiting companions.
+- **Waiting area.** Companions take places in the waiting area like people and walk in on their own (with a `WALKED_IN` event but no score), because they stand there.
+- **Events.** Companions never appear in `PersonEntersVehicleEvent` or in scoring. In `cablecarPassengerService` a companion is the person `<agentId>#c<k>`, with the attribute `companionOf`. The kind `COMPANIONS_JOINED` reports each group once, when the agent joins the queue, with `count` and the agent's `position`. `cablecarStopVisitClosed` counts companions in `boarded`, `alighted`, `occupancy` and `stillWaiting`, and gives `companionsOnBoard`.
+
+The validator warns if `cablecar.sampleSize` differs from `qsim.flowCapacityFactor`, and refuses capacity learning below 1, because SwissRailRaptor's occupancy tracker sees real riders only.
 
 ## Departure time and SwissRailRaptor
 
@@ -186,12 +197,13 @@ The handler writes two event types into the normal events file:
 
 | Event type | Attributes | When |
 |---|---|---|
-| `cablecarPassengerService` | `kind` (`SERVICE_STARTED`, `DURATION_ASSIGNED` or `WALKED_IN`), `person`, `vehicle`, `stop`, `process` (`BOARDING` or `ALIGHTING`); `duration` except for `WALKED_IN`; `virtualStart` and `virtualEnd` for `SERVICE_STARTED`; `outsideSince` and `virtualTime` for `WALKED_IN` | A service starts, with its exact virtual times; or a queue head did not board the cabin and keeps its draw for a later one; or a person who waited outside a full waiting area walked in (process `BOARDING`, vehicle the cabin that boards the person). |
-| `cablecarStopVisitClosed` | `vehicle`, `stop`, `boarded`, `alighted`, `occupancy`, `stillWaiting`, `reason` (`FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`, `TERMINUS`, `WALK_IN`) | Once per cabin visit, when the cabin may depart. |
+| `cablecarPassengerService` | `kind` (`SERVICE_STARTED`, `DURATION_ASSIGNED`, `WALKED_IN` or `COMPANIONS_JOINED`), `person`, `vehicle`, `stop`, `process` (`BOARDING` or `ALIGHTING`); `duration` for `SERVICE_STARTED` and `DURATION_ASSIGNED`; `virtualStart` and `virtualEnd` for `SERVICE_STARTED`; `outsideSince` and `virtualTime` for `WALKED_IN`; `count` and `position` for `COMPANIONS_JOINED`; `companionOf` for a companion | A service starts, with its exact virtual times; or a queue head did not board the cabin and keeps its draw for a later one; or a person who waited outside a full waiting area walked in (process `BOARDING`, vehicle the cabin that boards the person); or an agent joined the queue with companions (process `BOARDING`, vehicle the cabin whose call saw it). |
+| `cablecarStopVisitClosed` | `vehicle`, `stop`, `boarded`, `alighted`, `occupancy`, `stillWaiting`, `reason` (`FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`, `TERMINUS`, `WALK_IN`), `companionsOnBoard` | Once per cabin visit, when the cabin may depart. |
 
 - `stop` is the id of the stop facility, `cc_<route>_<station>`. `duration` is the drawn service duration in seconds.
 - `DURATION_ASSIGNED` is sent only for a head that did not board the cabin, because it did not fit or declined the cabin under the sharing rule. It makes the head's draw visible.
 - `WALKED_IN` gives the time the person joined the outside queue (`outsideSince`, the first-seen time) and the virtual time at which the person took a free place (`virtualTime`), see [Waiting area limit](#waiting-area-limit).
-- `occupancy` is the number of passengers on board when the cabin may depart. `reason` is explained under [Close reasons](#close-reasons).
+- `occupancy` is the number of passengers on board when the cabin may depart, companions included; `companionsOnBoard` is their share, 0 at a sample size of 1. `reason` is explained under [Close reasons](#close-reasons).
+- At a sample size below 1, see [Samples below 100 %](#samples-below-100-) for the companion persons `<agentId>#c<k>` and the kind `COMPANIONS_JOINED`.
 
 Event times are the whole second of the engine call; standard boarding and alighting events are not duplicated. Station states and open draws are new in every iteration. The events go through the normal events manager into the normal events file, and the analysis reads them from the live event stream.

@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.qsim;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -56,6 +57,12 @@ import org.matsim.pt.transitSchedule.api.TransitStopFacility;
  * objects, and turns the observations of the stop service into the custom events of §7.4. A walk-in from the outside
  * queue (§10.1) becomes a {@code WALKED_IN} event and, with a non-zero {@code cablecar.outsideWaitingUtilsPerHour}, a
  * {@link PersonScoreEvent} of kind {@value #OUTSIDE_WAITING_SCORE_KIND} (§10.2).
+ *
+ * <p>At a sample size below 1 the handler also holds the companions on board of its cabin (§11.2), by exit stop: the
+ * destination stop of the companion's agent at queue entry. The engine knows nothing of them; it counts real
+ * passengers only. The handler checks that real passengers and companions together never exceed the capacity, and
+ * that no companion is on board past the last stop of the route. Companions appear only in the custom events, as
+ * {@code <agentId>#c<k>} with {@code companionOf}; they are never scored.
  */
 final class CablecarTransitStopHandler implements TransitStopHandler {
 
@@ -69,13 +76,19 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 	private final TransitStopAgentTracker tracker;
 	private final Function<ProfileSpec, PassengerServiceTimeModel> models;
 	private final double outsideWaitingUtilsPerHour;
+	private final double sampleSize;
+	private final long seed;
+	/** The companions on board, by exit stop, each list in boarding order (§11.2). */
+	private final Map<Id<TransitStopFacility>, List<PassengerRef>> companionsByExit = new LinkedHashMap<>();
+	private int companionsOnBoard;
 
 	private int nextStop;
 	private Visit visit;
 
 	CablecarTransitStopHandler(CablecarService service, CablecarStationStates stations, ServiceTimeRegistry registry,
 			EventsManager events, TransitStopAgentTracker tracker,
-			Function<ProfileSpec, PassengerServiceTimeModel> models, double outsideWaitingUtilsPerHour) {
+			Function<ProfileSpec, PassengerServiceTimeModel> models, double outsideWaitingUtilsPerHour,
+			double sampleSize, long seed) {
 		this.service = service;
 		this.stations = stations;
 		this.registry = registry;
@@ -83,6 +96,8 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		this.tracker = tracker;
 		this.models = models;
 		this.outsideWaitingUtilsPerHour = outsideWaitingUtilsPerHour;
+		this.sampleSize = sampleSize;
+		this.seed = seed;
 	}
 
 	/**
@@ -131,7 +146,17 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 			throw new IllegalStateException("cable car " + service.vehicleId() + " called at " + stop.getId()
 					+ " but the next stop of route " + service.route().routeId() + " is " + template.facilityId());
 		}
-		return new Visit(template, stop.getLinkId());
+		return new Visit(template, stop.getLinkId(), nextStop == stops.size());
+	}
+
+	/** Real passengers and companions together within the capacity (§11.2); the engine cannot see a violation. */
+	private void checkCapacity(TransitVehicle vehicle, Id<TransitStopFacility> facility) {
+		int real = vehicle.getPassengers().size();
+		if (real + companionsOnBoard > service.route().capacity()) {
+			throw new IllegalStateException("cable car " + service.vehicleId() + " at " + facility + " holds " + real
+					+ " passengers and " + companionsOnBoard + " companions, above its capacity "
+					+ service.route().capacity());
+		}
 	}
 
 	/** One visit of the cabin at a stop and the port its stop service uses. */
@@ -142,17 +167,21 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		private final Id<Link> linkId;
 		private final CablecarStationState station;
 		private final CablecarStopService stopService;
+		/** The last stop of the route: every companion still on board must get off here. */
+		private final boolean lastStop;
 		/** Every agent seen during the visit: a person in service can be missing from SBB's truncated candidate list. */
 		private final Map<Id<Person>, PTPassengerAgent> agents = new HashMap<>();
 		private double now;
 		private PassengerAccessEgress accessEgress;
 		private TransitVehicle vehicle;
 
-		Visit(StopTemplate template, Id<Link> linkId) {
+		Visit(StopTemplate template, Id<Link> linkId, boolean lastStop) {
 			this.linkId = linkId;
+			this.lastStop = lastStop;
 			this.facilityId = template.facilityId();
 			this.station = stations.of(facilityId);
 			station.configureWaitingArea(template.waitingAreaCapacity(), template.walkInSeconds());
+			station.configureCompanions(sampleSize, seed, template.stationId());
 			double t0 = service.departureTime();
 			double alightingClose = t0 + template.alightingCloseOffset();
 			boolean boards = template.boardingOpenOffset().isPresent();
@@ -175,7 +204,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 
 		private PassengerRef remember(PTPassengerAgent agent) {
 			agents.put(agent.getId(), agent);
-			return new PassengerRef(agent.getId(), WithinDayAgentUtils.getCurrentPlanElementIndex((MobsimAgent) agent));
+			return PassengerRef.agent(agent.getId(), WithinDayAgentUtils.getCurrentPlanElementIndex((MobsimAgent) agent));
 		}
 
 		private PTPassengerAgent agent(PassengerRef p) {
@@ -189,18 +218,65 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 
 		@Override
 		public boolean completeAlighting(PassengerRef p, double time) {
+			if (p.isCompanion()) {
+				List<PassengerRef> leaving = companionsByExit.get(facilityId);
+				if (leaving == null || !leaving.remove(p)) {
+					return false;
+				}
+				if (leaving.isEmpty()) {
+					companionsByExit.remove(facilityId);
+				}
+				companionsOnBoard--;
+				return true;
+			}
 			PTPassengerAgent agent = agent(p);
 			return accessEgress.handlePassengerLeaving(agent, vehicle, linkId, time);
 		}
 
 		@Override
 		public boolean completeBoarding(PassengerRef p, double time) {
-			return accessEgress.handlePassengerEntering(agent(p), vehicle, facilityId, time);
+			if (p.isCompanion()) {
+				if (vehicle.getPassengers().size() + companionsOnBoard >= service.route().capacity()) {
+					return false;
+				}
+				companionsByExit.computeIfAbsent(station.exitOf(p), f -> new ArrayList<>()).add(p);
+				companionsOnBoard++;
+				return true;
+			}
+			boolean entered = accessEgress.handlePassengerEntering(agent(p), vehicle, facilityId, time);
+			checkCapacity(vehicle, facilityId);
+			return entered;
 		}
 
 		@Override
 		public int onBoard() {
 			return vehicle.getPassengers().size();
+		}
+
+		@Override
+		public int companionsOnBoard() {
+			return companionsOnBoard;
+		}
+
+		/**
+		 * The companions whose exit is this stop. At the last stop of the route that must be everyone on board: a
+		 * companion is never carried past the terminus.
+		 */
+		@Override
+		public List<PassengerRef> companionsLeaving() {
+			if (lastStop && companionsByExit.keySet().stream().anyMatch(exit -> !exit.equals(facilityId))) {
+				throw new IllegalStateException("cable car " + service.vehicleId() + " reaches the last stop " + facilityId
+						+ " with companions for " + companionsByExit.keySet());
+			}
+			return List.copyOf(companionsByExit.getOrDefault(facilityId, List.of()));
+		}
+
+		/** Records the exit of the agent's companions: the agent's destination stop at queue entry (§11.2). */
+		@Override
+		public void companionsJoined(PassengerRef agent, int count, int position) {
+			station.recordExit(agent, agent(agent).getDesiredDestinationStopId());
+			events.processEvent(CablecarPassengerServiceEvent.companionsJoined(now, agent.personId(), service.vehicleId(),
+					facilityId, count, position));
 		}
 
 		@Override
@@ -227,29 +303,37 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 
 		@Override
 		public void serviceStarted(ServiceRecord r) {
-			events.processEvent(new CablecarPassengerServiceEvent(now, Kind.SERVICE_STARTED, r.passenger().personId(),
-					r.vehicleId(), facilityId, r.process(), r.virtualStart(), r.virtualEnd(), r.duration()));
+			events.processEvent(forPassenger(new CablecarPassengerServiceEvent(now, Kind.SERVICE_STARTED,
+					r.passenger().id(), r.vehicleId(), facilityId, r.process(), r.virtualStart(), r.virtualEnd(),
+					r.duration()), r.passenger()));
 		}
 
-		/** Every person is a real MATSim agent here, so every walk-in is scored. */
+		/** Walk-ins of real persons are scored; companions are not MATSim agents and have no score. */
 		@Override
 		public void walkedIn(PassengerRef p, double outsideSince, double virtualTime) {
-			events.processEvent(CablecarPassengerServiceEvent.walkedIn(now, p.personId(), service.vehicleId(), facilityId,
-					outsideSince, virtualTime));
-			outsideWaitingScore(now, p.personId(), outsideWaitingUtilsPerHour, outsideSince, virtualTime)
-					.ifPresent(events::processEvent);
+			events.processEvent(forPassenger(CablecarPassengerServiceEvent.walkedIn(now, p.id(), service.vehicleId(),
+					facilityId, outsideSince, virtualTime), p));
+			if (!p.isCompanion()) {
+				outsideWaitingScore(now, p.personId(), outsideWaitingUtilsPerHour, outsideSince, virtualTime)
+						.ifPresent(events::processEvent);
+			}
 		}
 
 		@Override
 		public void durationAssigned(PassengerRef p, ServiceProcess process, double duration) {
-			events.processEvent(new CablecarPassengerServiceEvent(now, Kind.DURATION_ASSIGNED, p.personId(),
-					service.vehicleId(), facilityId, process, Double.NaN, Double.NaN, duration));
+			events.processEvent(forPassenger(new CablecarPassengerServiceEvent(now, Kind.DURATION_ASSIGNED, p.id(),
+					service.vehicleId(), facilityId, process, Double.NaN, Double.NaN, duration), p));
+		}
+
+		/** A companion's event names its agent in {@code companionOf}. */
+		private CablecarPassengerServiceEvent forPassenger(CablecarPassengerServiceEvent event, PassengerRef p) {
+			return p.isCompanion() ? event.withCompanionOf(p.personId()) : event;
 		}
 
 		@Override
 		public void visitClosed(VisitSummary s) {
 			events.processEvent(new CablecarStopVisitClosedEvent(now, s.vehicleId(), facilityId, s.boarded(),
-					s.alighted(), s.occupancy(), s.stillWaiting(), s.reason()));
+					s.alighted(), s.occupancy(), s.stillWaiting(), s.reason(), s.companionsOnBoard()));
 		}
 	}
 }

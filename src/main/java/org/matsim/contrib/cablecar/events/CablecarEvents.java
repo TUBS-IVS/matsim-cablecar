@@ -52,6 +52,21 @@ public final class CablecarEvents {
 		Map<String, String> a = event.getAttributes();
 		CablecarPassengerServiceEvent.Kind kind = parse(a,
 				CablecarPassengerServiceEvent.ATTRIBUTE_KIND, event, CablecarPassengerServiceEvent.Kind::valueOf);
+		if (kind == CablecarPassengerServiceEvent.Kind.COMPANIONS_JOINED) {
+			return CablecarPassengerServiceEvent.companionsJoined(event.getTime(),
+					Id.create(required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),
+					Id.create(required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
+					Id.create(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
+					parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_COUNT, event, Integer::parseInt),
+					parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_POSITION, event, Integer::parseInt));
+		}
+		CablecarPassengerServiceEvent read = readPassengerService(event, a, kind);
+		String companionOf = a.get(CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF);
+		return companionOf == null ? read : read.withCompanionOf(Id.create(companionOf, Person.class));
+	}
+
+	private static CablecarPassengerServiceEvent readPassengerService(GenericEvent event, Map<String, String> a,
+			CablecarPassengerServiceEvent.Kind kind) {
 		if (kind == CablecarPassengerServiceEvent.Kind.WALKED_IN) {
 			return CablecarPassengerServiceEvent.walkedIn(event.getTime(),
 					Id.create(required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),
@@ -82,7 +97,11 @@ public final class CablecarEvents {
 				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_ALIGHTED, event, Integer::parseInt),
 				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_OCCUPANCY, event, Integer::parseInt),
 				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STILL_WAITING, event, Integer::parseInt),
-				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_REASON, event, CloseReason::valueOf));
+				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_REASON, event, CloseReason::valueOf),
+				// files written before companions (§11.2) have no such attribute: no companions
+				a.containsKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD)
+						? parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD, event, Integer::parseInt)
+						: 0);
 	}
 
 	private static <T> T parse(Map<String, String> attributes, String name, GenericEvent event,

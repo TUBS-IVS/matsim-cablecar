@@ -28,7 +28,8 @@ import org.apache.commons.rng.simple.RandomSource;
  * {@link ServiceKey}, never on the order of the draws.
  *
  * <p>Key function: let {@code h} be the FNV-1a 64-bit hash of the UTF-8 string
- * {@code personId|legIndex|stationId|process}. The uniform number is
+ * {@code personId|legIndex|stationId|process}, with {@code |c<k>} appended for companion <i>k</i> &gt; 0 (§11.2), so
+ * the agent's own draws do not depend on the sample size. The uniform number is
  * {@code RandomSource.SPLIT_MIX_64.create(h ^ globalSeed).nextDouble()}.
  */
 public final class KeyedRandomDurationSource implements ServiceDurationSource {
@@ -49,6 +50,17 @@ public final class KeyedRandomDurationSource implements ServiceDurationSource {
 
 	static double uniform(long globalSeed, ServiceKey key) {
 		String text = key.personId() + "|" + key.legIndex() + "|" + key.stationId() + "|" + key.process();
+		if (key.companion() > 0) {
+			text += "|c" + key.companion();
+		}
+		return uniform(globalSeed, text);
+	}
+
+	/**
+	 * The uniform number in [0, 1) of a key text: the FNV-1a 64-bit hash of its UTF-8 bytes, XOR the global seed, seeds
+	 * SplitMix64. The other keyed draws of the contrib (§11.2) use it with texts of their own.
+	 */
+	public static double uniform(long globalSeed, String text) {
 		long h = FNV_OFFSET;
 		for (byte b : text.getBytes(StandardCharsets.UTF_8)) {
 			h ^= (b & 0xffL);

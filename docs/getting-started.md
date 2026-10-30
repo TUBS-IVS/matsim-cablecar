@@ -109,7 +109,7 @@ All generated ids start with `cc_`. If one of them exists already, or is generat
 `addCablecars` and `CablecarModule` check the other config groups. They fail with a list of problems, and they never change a setting silently. In short:
 
 - `SBBPt` is registered and lists `cablecar` in `deterministicServiceModes`. `cablecar` is neither a transit passenger mode (`transit.transitModes`) nor a QSim main mode (`qsim.mainModes`).
-- QSim runs with a 1 s time step, one thread and a 100 % sample (flow and storage capacity factor 1). The mobsim is `qsim`.
+- QSim runs with a 1 s time step and one thread. The mobsim is `qsim`. Any population sample is allowed; below 100 % set `cablecar.sampleSize` to the sample, see [Model](model.md#samples-below-100-).
 - Transit runs in the mobsim (`transit.useTransit` and `transit.usingTransitInMobsim`).
 - The outputs have a way to WGS84: a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that MATSim can transform. Otherwise switch the outputs off.
 

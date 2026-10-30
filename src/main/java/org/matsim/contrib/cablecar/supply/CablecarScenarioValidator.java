@@ -162,11 +162,7 @@ public final class CablecarScenarioValidator {
 			problems.add(new ValidationProblem(Code.THREADS, "config qsim",
 					"qsim.numberOfThreads must be 1, but is " + config.qsim().getNumberOfThreads()));
 		}
-		if (config.qsim().getFlowCapFactor() != 1.0 || config.qsim().getStorageCapFactor() != 1.0) {
-			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config qsim",
-					"qsim.flowCapFactor and qsim.storageCapFactor must be 1 (100 % population), but are "
-							+ config.qsim().getFlowCapFactor() + " and " + config.qsim().getStorageCapFactor()));
-		}
+		checkSampleSize(config, problems);
 		if (!config.transit().isUseTransit() || !config.transit().isUsingTransitInMobsim()) {
 			problems.add(new ValidationProblem(Code.TRANSIT_OFF, "config transit",
 					"transit.useTransit and transit.usingTransitInMobsim must both be true, but are "
@@ -225,6 +221,44 @@ public final class CablecarScenarioValidator {
 			}
 		}
 		return problems;
+	}
+
+	/**
+	 * §11.2: a run is allowed at any sample size, but {@code cablecar.sampleSize} must lie in (0, 1], and capacity
+	 * learning is refused below 1, because SwissRailRaptor's OccupancyTracker sees real riders only.
+	 */
+	private static void checkSampleSize(Config config, List<ValidationProblem> problems) {
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		if (!(group instanceof CablecarConfigGroup cablecar)) {
+			return;
+		}
+		double f = cablecar.getSampleSize();
+		if (!(f > 0 && f <= 1)) {
+			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar",
+					"cablecar.sampleSize must lie in (0, 1], but is " + f));
+			return;
+		}
+		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
+		if (f < 1 && raptor instanceof SwissRailRaptorConfigGroup rr && rr.isUseCapacityConstraints()) {
+			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize " + f
+					+ " is below 1 while swissRailRaptor.useCapacityConstraints is on; capacity learning sees real riders "
+					+ "only and does not support companions"));
+		}
+	}
+
+	/**
+	 * Advice about the sample size that never stops a run: {@link Code#SAMPLE_SIZE} if {@code cablecar.sampleSize}
+	 * differs from {@code qsim.flowCapFactor} (§11.2). The cable car then runs at another scale than the roads.
+	 */
+	public static List<ValidationProblem> sampleSizeWarnings(Config config) {
+		List<ValidationProblem> warnings = new ArrayList<>();
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		double f = group instanceof CablecarConfigGroup cablecar ? cablecar.getSampleSize() : 1.0;
+		if (f != config.qsim().getFlowCapFactor()) {
+			warnings.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize " + f
+					+ " differs from qsim.flowCapFactor " + config.qsim().getFlowCapFactor()));
+		}
+		return warnings;
 	}
 
 	/**

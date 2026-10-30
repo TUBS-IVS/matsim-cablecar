@@ -232,6 +232,30 @@ class WaitingAreaLimitTest {
 		assertThat(e.boardingRecords()).extracting(ServiceRecord::virtualStart).containsExactly(5.0, 6.0, 15.0, 16.0);
 	}
 
+	/**
+	 * A held head that walks in is later deferred instead (Task 26 review): the sharing rule holds p3 while c1's queue is
+	 * short. Four more people join at 10, the pressure rises to 8, and the rule lets p3 in, but p3's walk-in ends at 15,
+	 * after c1's close at 12. The deferral replaces the hold, and the reason follows the order TERMINUS, FULL, WALK_IN,
+	 * HEAD_DID_NOT_FIT, SHARING_LIMIT, QUEUE_EMPTY: WALK_IN, not HEAD_DID_NOT_FIT. Within one call a hold or a deferral
+	 * always ends the loop, so the replacement happens in a later call of the visit.
+	 */
+	@ParameterizedTest
+	@EnumSource(CallOrder.class)
+	void aHeldHeadStillWalkingInThatIsDeferredLaterClosesWithWalkIn(CallOrder order) {
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0)).withRule(new SharingRule("r", 2, 4, 8))
+				.withWaitingArea(OptionalInt.of(2), 10)
+				.cabin("c1", thereFromZero(5, 12), 0, 0).cabin("c2", firstStation(20, 60), 0, 0)
+				.waiting(4, 0.0).waiting(4, 10.0);
+		e.run(0, 9, order);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2");
+		e.run(10, 65, order);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2");
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.WALK_IN);
+		assertThat(e.durationAssigned()).startsWith("p3@c1=1.0");
+		assertThat(e.boardedBy("c2")).startsWith("p3", "p4");
+		assertThat(e.record("p3").virtualStart()).isEqualTo(20.0);
+	}
+
 	/** Passed after {@link CablecarModule}, so it overrides the keyed source. */
 	private static AbstractModule durations(ServiceDurationSource source) {
 		return new AbstractModule() {

@@ -227,6 +227,10 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		if (f == null) {
 			return;
 		}
+		if (event.getCompanionOf() != null) {
+			// companions (§11.2) have no queue entry of their own; Task 29 opens their episodes from COMPANIONS_JOINED
+			return;
+		}
 		if (event.getKind() == CablecarPassengerServiceEvent.Kind.WALKED_IN) {
 			Episode walker = queued.get(event.getPersonId());
 			if (walker == null || walker.facility != f) {

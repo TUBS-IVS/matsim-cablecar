@@ -43,7 +43,7 @@ A related caveat for the statistics: at stops with parallel boarding, `stillWait
 
 ## Call order at parallel boarding
 
-At stops with parallel boarding, a closing cabin chooses its queue head from the engine's candidate list. The engine cuts this list at the start of the call, so the cabin can miss a waiting person whom the earliest-start rule would give to it. The outcome then depends on the order in which the engine calls the cabins within that second. `ParallelBoardingTest.aClosingCabinCanMissTheHeadDependingOnTheCallOrder` pins the small case, and [Model](model.md#parallel-boarding) explains it. From v2 phase 3 (Task 28) on, the queue head comes from the full waiting list.
+At stops with parallel boarding, the queue head comes from the stop's full waiting list (since v2), so a closing cabin no longer misses a waiting person who lies beyond the engine's candidate list; `ParallelBoardingTest.aClosingCabinNeverMissesTheHeadInEitherCallOrder` pins the small case. One call-order dependence remains when the queue's virtual time lags behind the clock: in its closing call a cabin may find the head given to another cabin that the engine has not called yet in that second, and it leaves without the next person, whom it would have boarded had the engine called it after the other cabin. The randomized invariant test finds this in about 4 % of random stations (83 of 2,000 at 100 %, up to 123 of 2,000 with companions at 10 %), most of them overloaded. Removing it would need one cabin's call to start services in another cabin. [Model](model.md#parallel-boarding) explains it.
 
 ## Waiting area limit
 
@@ -68,7 +68,7 @@ These are checked before the run, see [Configuration](configuration.md#required-
 |---|---|---|
 | QSim time step of 1 s | `TIME_STEP` | The QSim clock adds the step size at every step. With a 0.1 s step the clock drifts, for example to 99.9999999999986 s after 1000 steps, and events scheduled at whole seconds are then handled one step late. With 1 s the clock stays exact. Service times below one second are handled inside the stop handler, see [Model](model.md#services-shorter-than-a-second). |
 | One QSim thread | `THREADS` | The station states and the registry of service time draws are shared by all cabins and are not thread-safe. |
-| 100 % population: flow and storage capacity factors 1 | `SAMPLE_SIZE` | Cabins with 6 to 10 seats cannot be scaled down. Samples below 100 % are later work. |
+| `cablecar.sampleSize` in (0, 1], and 1 with capacity learning | `SAMPLE_SIZE` | Cabins with 6 to 35 seats cannot be scaled down, so a sample below 100 % runs the cable car at full scale with companions, see [Model](model.md#samples-below-100-). SwissRailRaptor's occupancy tracker sees real riders only, so capacity learning does not work with companions. A `cablecar.sampleSize` other than `qsim.flowCapacityFactor` gives a warning. |
 | `qsim` as the mobsim | `MOBSIM` | DSim and Hermes are not supported. A cable car stop handler cannot be turned into a DSim message. |
 | Transit in the mobsim | `TRANSIT_OFF` | The cabins are transit vehicles of the mobsim. |
 | `cablecar` is deterministic, and neither a transit passenger mode nor a QSim main mode | `NOT_DETERMINISTIC`, `PASSENGER_MODE`, `MAIN_MODE` | The SBB engine needs deterministic modes to be neither passenger modes nor QSim main modes. |

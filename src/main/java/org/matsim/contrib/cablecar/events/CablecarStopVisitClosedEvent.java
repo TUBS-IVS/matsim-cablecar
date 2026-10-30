@@ -27,7 +27,11 @@ import org.matsim.api.core.v01.events.HasVehicleId;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
 
-/** End of one cabin visit at a stop, sent once per visit when the cabin may depart (§7.4). */
+/**
+ * End of one cabin visit at a stop, sent once per visit when the cabin may depart (§7.4). {@code boarded},
+ * {@code alighted}, {@code occupancy} and {@code stillWaiting} count companions as persons (§11.2);
+ * {@code companionsOnBoard} is their share of the occupancy, 0 at a sample size of 1.
+ */
 public final class CablecarStopVisitClosedEvent extends Event implements HasVehicleId {
 
 	public static final String EVENT_TYPE = "cablecarStopVisitClosed";
@@ -38,6 +42,7 @@ public final class CablecarStopVisitClosedEvent extends Event implements HasVehi
 	public static final String ATTRIBUTE_OCCUPANCY = "occupancy";
 	public static final String ATTRIBUTE_STILL_WAITING = "stillWaiting";
 	public static final String ATTRIBUTE_REASON = "reason";
+	public static final String ATTRIBUTE_COMPANIONS_ON_BOARD = "companionsOnBoard";
 
 	private final Id<Vehicle> vehicleId;
 	private final Id<TransitStopFacility> stopId;
@@ -46,9 +51,16 @@ public final class CablecarStopVisitClosedEvent extends Event implements HasVehi
 	private final int occupancy;
 	private final int stillWaiting;
 	private final CloseReason reason;
+	private final int companionsOnBoard;
 
+	/** A visit without companions on board. */
 	public CablecarStopVisitClosedEvent(double time, Id<Vehicle> vehicleId, Id<TransitStopFacility> stopId,
 			int boarded, int alighted, int occupancy, int stillWaiting, CloseReason reason) {
+		this(time, vehicleId, stopId, boarded, alighted, occupancy, stillWaiting, reason, 0);
+	}
+
+	public CablecarStopVisitClosedEvent(double time, Id<Vehicle> vehicleId, Id<TransitStopFacility> stopId,
+			int boarded, int alighted, int occupancy, int stillWaiting, CloseReason reason, int companionsOnBoard) {
 		super(time);
 		this.vehicleId = vehicleId;
 		this.stopId = stopId;
@@ -57,6 +69,12 @@ public final class CablecarStopVisitClosedEvent extends Event implements HasVehi
 		this.occupancy = occupancy;
 		this.stillWaiting = stillWaiting;
 		this.reason = reason;
+		this.companionsOnBoard = companionsOnBoard;
+	}
+
+	/** Companions on board when the cabin may depart, included in {@link #getOccupancy()}. */
+	public int getCompanionsOnBoard() {
+		return companionsOnBoard;
 	}
 
 	@Override
@@ -81,12 +99,12 @@ public final class CablecarStopVisitClosedEvent extends Event implements HasVehi
 		return alighted;
 	}
 
-	/** Passengers on board when the cabin may depart. */
+	/** Passengers on board when the cabin may depart, companions included. */
 	public int getOccupancy() {
 		return occupancy;
 	}
 
-	/** People waiting at the stop facility when the cabin may depart. */
+	/** People waiting at the stop facility when the cabin may depart, companions included. */
 	public int getStillWaiting() {
 		return stillWaiting;
 	}
@@ -104,6 +122,7 @@ public final class CablecarStopVisitClosedEvent extends Event implements HasVehi
 		attr.put(ATTRIBUTE_OCCUPANCY, Integer.toString(occupancy));
 		attr.put(ATTRIBUTE_STILL_WAITING, Integer.toString(stillWaiting));
 		attr.put(ATTRIBUTE_REASON, reason.name());
+		attr.put(ATTRIBUTE_COMPANIONS_ON_BOARD, Integer.toString(companionsOnBoard));
 		return attr;
 	}
 }

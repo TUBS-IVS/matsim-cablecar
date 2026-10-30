@@ -39,6 +39,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private static final String ANALYSIS = "analysis";
 	private static final String RAPTOR_OCCUPANCY_FIX = "raptorOccupancyFix";
 	private static final String OUTSIDE_WAITING_UTILS_PER_HOUR = "outsideWaitingUtilsPerHour";
+	private static final String SAMPLE_SIZE = "sampleSize";
 
 	private String cablecarFile;
 	private int writeAnalysisInterval = 1;
@@ -46,6 +47,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private boolean analysis = true;
 	private boolean raptorOccupancyFix = true;
 	private double outsideWaitingUtilsPerHour = 0;
+	private double sampleSize = 1.0;
 
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
@@ -68,6 +70,10 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		comments.put(OUTSIDE_WAITING_UTILS_PER_HOUR, "Utility per hour of waiting outside a full waiting area (design "
 				+ "section 10.2), thrown as a PersonScoreEvent of kind cablecarOutsideWaiting; a disutility is negative. "
 				+ "One value for all stations. 0 switches it off. Default: 0.");
+		comments.put(SAMPLE_SIZE, "The population sample f in (0, 1] (design section 11). Below 1, every agent who joins a "
+				+ "cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, "
+				+ "take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. "
+				+ "Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. Default: 1.");
 		return comments;
 	}
 
@@ -129,6 +135,17 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	@StringSetter(OUTSIDE_WAITING_UTILS_PER_HOUR)
 	public void setOutsideWaitingUtilsPerHour(double outsideWaitingUtilsPerHour) {
 		this.outsideWaitingUtilsPerHour = outsideWaitingUtilsPerHour;
+	}
+
+	@StringGetter(SAMPLE_SIZE)
+	public double getSampleSize() {
+		return sampleSize;
+	}
+
+	/** The validator reports a value outside (0, 1] (SAMPLE_SIZE). */
+	@StringSetter(SAMPLE_SIZE)
+	public void setSampleSize(double sampleSize) {
+		this.sampleSize = sampleSize;
 	}
 
 	@Override

@@ -122,6 +122,41 @@ class CablecarEventsTest {
 		assertThat(((CablecarStopVisitClosedEvent) read.get(1)).getReason()).isEqualTo(CloseReason.WALK_IN);
 	}
 
+	/** §11.2: the group event, a companion's service with {@code companionOf}, and {@code companionsOnBoard}. */
+	@Test
+	void companionEventsSurviveAWriteAndReadCycle() {
+		Id<Person> agent = Id.createPersonId("p4");
+		Id<Person> companion = Id.createPersonId("p4#c2");
+		Id<Vehicle> vehicle = Id.createVehicleId("cc_3");
+		Id<TransitStopFacility> stop = Id.create("cc_AB_A", TransitStopFacility.class);
+		List<Event> read = writeAndRead(List.of(
+				CablecarPassengerServiceEvent.companionsJoined(10.0, agent, vehicle, stop, 9, 3),
+				new CablecarPassengerServiceEvent(20.5, CablecarPassengerServiceEvent.Kind.SERVICE_STARTED, companion,
+						vehicle, stop, ServiceProcess.BOARDING, 21.25, 22.0, 0.75).withCompanionOf(agent),
+				CablecarPassengerServiceEvent.walkedIn(21.0, companion, vehicle, stop, 10.0, 15.0).withCompanionOf(agent),
+				new CablecarStopVisitClosedEvent(52.0, vehicle, stop, 6, 0, 6, 4, CloseReason.FULL, 5)), "companions.xml");
+
+		assertThat(read).hasSize(4);
+		CablecarPassengerServiceEvent joined = (CablecarPassengerServiceEvent) read.get(0);
+		assertThat(joined.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.COMPANIONS_JOINED);
+		assertThat(joined.getPersonId()).isEqualTo(agent);
+		assertThat(joined.getCount()).isEqualTo(9);
+		assertThat(joined.getPosition()).isEqualTo(3);
+		assertThat(joined.getCompanionOf()).isNull();
+		assertThat(joined.getAttributes()).doesNotContainKeys(CablecarPassengerServiceEvent.ATTRIBUTE_DURATION,
+				CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF);
+		CablecarPassengerServiceEvent started = (CablecarPassengerServiceEvent) read.get(1);
+		assertThat(started.getPersonId()).isEqualTo(companion);
+		assertThat(started.getCompanionOf()).isEqualTo(agent);
+		assertThat(started.getVirtualStart()).isEqualTo(21.25);
+		CablecarPassengerServiceEvent walkedIn = (CablecarPassengerServiceEvent) read.get(2);
+		assertThat(walkedIn.getKind()).isEqualTo(CablecarPassengerServiceEvent.Kind.WALKED_IN);
+		assertThat(walkedIn.getCompanionOf()).isEqualTo(agent);
+		CablecarStopVisitClosedEvent closed = (CablecarStopVisitClosedEvent) read.get(3);
+		assertThat(closed.getCompanionsOnBoard()).isEqualTo(5);
+		assertThat(closed.getOccupancy()).isEqualTo(6);
+	}
+
 	private List<Event> writeAndRead(List<Event> written, String name) {
 		String file = directory.resolve(name).toString();
 		EventWriterXML writer = new EventWriterXML(file);

@@ -55,6 +55,8 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 	private final EventsManager events;
 	private final TransitStopAgentTracker tracker;
 	private final double outsideWaitingUtilsPerHour;
+	private final double sampleSize;
+	private final long seed;
 	/** One model per profile, shared by all handlers of the QSim. */
 	private final Map<ProfileSpec, PassengerServiceTimeModel> models = new HashMap<>();
 	/** Handlers created for cabins and handlers delegated to the default factory; the QSim has one thread. */
@@ -73,6 +75,8 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 		this.tracker = tracker;
 		this.outsideWaitingUtilsPerHour = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
 				.getOutsideWaitingUtilsPerHour();
+		this.sampleSize = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getSampleSize();
+		this.seed = config.global().getRandomSeed();
 	}
 
 	@Override
@@ -81,7 +85,7 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 				.<TransitStopHandler> map(service -> {
 					cabinHandlers++;
 					return new CablecarTransitStopHandler(service, stations, registry, events, tracker, this::model,
-							outsideWaitingUtilsPerHour);
+							outsideWaitingUtilsPerHour, sampleSize, seed);
 				})
 				.orElseGet(() -> {
 					delegatedHandlers++;
