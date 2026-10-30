@@ -77,16 +77,19 @@
 		<parameterset type="modeParams">
 			<param name="mode" value="car"/>
 			<param name="marginalUtilityOfTraveling_util_hr" value="0.0" />
-			<!-- calibrated (2014 config: -0.562) -->
-			<param name="constant" value="-0.19211930109292855"/>
-			<param name="monetaryDistanceRate" value="-0.0004"/>
+			<!-- v2 start value (spec section 9.4): the calibration of sf26-d13-case1 gave -0.19211930109292855 at the old price,
+			     the new car price below needs a recalibration; 2014 config: -0.562 -->
+			<param name="constant" value="-0.246"/>
+			<!-- v2 (spec section 9): 0.15 per km, was -0.0004 -->
+			<param name="monetaryDistanceRate" value="-0.00015"/>
 		</parameterset>
 		<parameterset type="modeParams">
 			<param name="mode" value="pt"/>
 			<param name="marginalUtilityOfTraveling_util_hr" value="0.0" />
 			<param name="monetaryDistanceRate" value="0.0"/>
-			<!-- calibrated (2014 config: -0.124) -->
-			<param name="constant" value="-0.04074454530231969"/>
+			<!-- v2 start value (spec section 9.4): the calibration of sf26-d13-case1 gave -0.04074454530231969 without a fare;
+			     the fare of the cablecar module below needs a recalibration; 2014 config: -0.124 -->
+			<param name="constant" value="0.052"/>
 		</parameterset>
 		<parameterset type="modeParams">
 			<param name="mode" value="walk"/>
@@ -207,6 +210,15 @@
  		<param name="vehiclesFile" value="Siouxfalls_vehicles.xml" />
   	 	<param name="transitModes" value="pt,bus" />
   	</module>
+
+	<!-- Cable car (spec section 9): the cable car file and the pt fare, one price per pt trip whatever the number of transfers.
+	     The fare and the mode constants of the scoring module are start values of the calibration (section 9.4). -->
+	<module name="cablecar">
+		<param name="cablecarFile" value="cablecar.xml" />
+		<parameterset type="fare">
+			<param name="fare" value="1.5" />
+		</parameterset>
+	</module>
 
 	<module name="vspExperimental">
 		<param name="vspDefaultsCheckingLevel" value="warn" />

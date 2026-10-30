@@ -65,3 +65,18 @@ thread, `controller.mobsim` = `qsim`, time step 1 s.
 `transitSchedule.xml.gz` has 10 transit routes and 2 040 departures. The 2 040 departures reference 2 040 distinct
 vehicle ids, and `Siouxfalls_vehicles.xml` defines exactly these 2 040 vehicles. These counts are checked by
 `src/test/java/org/matsim/contrib/cablecar/examples/SiouxFallsInputsTest.java`.
+
+## v2 edits
+
+`config.xml` differs from the copied calibrated state in these places (cablecar v2 design, section 9). The mode constants
+are start values for a recalibration (section 9.4), not calibrated ones.
+
+| Setting | Copied state | v2 |
+|---|---|---|
+| car `monetaryDistanceRate` | -0.0004 | -0.00015 |
+| car `constant` | -0.19211930109292855 | -0.246 (start value) |
+| pt `constant` | -0.04074454530231969 | 0.052 (start value) |
+| module `cablecar` | none (the runner set `cablecarFile`) | `cablecarFile` `cablecar.xml`, parameter set `fare` with `fare` 1.5 |
+
+The table above keeps the calibrated constants of the section "Scoring constants" for the record. `RunCablecarSiouxFalls` sets the
+constants of a calibration run from a yaml file (`--yaml`) and does not touch the file.

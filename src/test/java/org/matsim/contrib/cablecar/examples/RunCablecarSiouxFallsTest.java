@@ -27,9 +27,14 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
 
 class RunCablecarSiouxFallsTest {
 
@@ -60,5 +65,57 @@ class RunCablecarSiouxFallsTest {
 			.hasMessageContaining("Unknown argument --bogus")
 			.hasMessageContaining("--output");
 		assertThat(Files.exists(output)).isFalse();
+	}
+
+	@Test
+	void yamlSetsTheModeConstants() throws Exception {
+		Path yaml = tmp.resolve("run7.yaml");
+		Files.writeString(yaml, String.join("\n",
+			"scoring:",
+			"  scoringParameters:",
+			"  - modeParams:",
+			"    - mode: car",
+			"      constant: -0.19211930109292855",
+			"    - mode: pt",
+			"      constant: -0.04074454530231969",
+			"    - mode: walk",
+			"      constant: 0.0", ""));
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
+			false, yaml.toString(), null, tmp.resolve("out").toString(), null, 0, List.of()));
+
+		assertThat(config.scoring().getModes().get("car").getConstant()).isEqualTo(-0.19211930109292855);
+		assertThat(config.scoring().getModes().get("pt").getConstant()).isEqualTo(-0.04074454530231969);
+		assertThat(config.scoring().getModes().get("walk").getConstant()).isEqualTo(0.0);
+	}
+
+	@Test
+	void noCablecarSkipsTheSupplyAndTheModule() {
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
+			true, null, null, tmp.resolve("out").toString(), null, 0, List.of()));
+		config.plans().setInputFile(null);
+		Scenario scenario = RunCablecarSiouxFalls.loadScenario(config, true);
+
+		assertThat(scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME)).isNull();
+	}
+
+	@Test
+	void configOverridesApply() {
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
+			false, null, null, tmp.resolve("out").toString(), null, 0,
+			List.of("--config:global.numberOfThreads=8", "--config:qsim.numberOfThreads=1")));
+
+		assertThat(config.global().getNumberOfThreads()).isEqualTo(8);
+		assertThat(config.qsim().getNumberOfThreads()).isEqualTo(1);
+	}
+
+	@Test
+	void outputIsGzipAndPrefixedByTheRunId() {
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(RunCablecarSiouxFalls.CONFIG.toString(), null,
+			false, null, "plans.xml.gz", tmp.resolve("out").toString(), "007", 3, List.of()));
+
+		assertThat(config.controller().getCompressionType()).isEqualTo(CompressionType.gzip);
+		assertThat(config.controller().getRunId()).isEqualTo("007");
+		assertThat(config.plans().getInputFile()).isEqualTo("plans.xml.gz");
+		assertThat(config.controller().getLastIteration()).isEqualTo(3);
 	}
 }

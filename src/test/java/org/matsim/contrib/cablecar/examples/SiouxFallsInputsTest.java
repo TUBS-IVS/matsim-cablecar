@@ -28,6 +28,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ScoringConfigGroup;
@@ -66,12 +67,16 @@ class SiouxFallsInputsTest {
 	}
 
 	@Test
-	void copiedConfigCarriesTheCalibratedConstants() {
-		Config config = ConfigUtils.loadConfig(CONFIG.toString());
+	void pricesAreTheV2Prices() {
+		Config config = ConfigUtils.loadConfig(CONFIG.toString(), new CablecarConfigGroup());
 		ScoringConfigGroup scoring = config.scoring();
+		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
 
-		assertThat(scoring.getModes().get("car").getConstant()).isEqualTo(-0.19211930109292855);
-		assertThat(scoring.getModes().get("pt").getConstant()).isEqualTo(-0.04074454530231969);
+		assertThat(scoring.getModes().get("car").getMonetaryDistanceRate()).isEqualTo(-0.00015);
+		assertThat(cablecar.getFareParameters().getFare()).isEqualTo(1.5);
+		assertThat(cablecar.getCablecarFile()).isEqualTo("cablecar.xml");
+		assertThat(scoring.getModes().get("car").getConstant()).isEqualTo(-0.246);
+		assertThat(scoring.getModes().get("pt").getConstant()).isEqualTo(0.052);
 		assertThat(scoring.getModes().get("walk").getConstant()).isEqualTo(0.0);
 
 		assertThat(config.qsim().getFlowCapFactor()).isEqualTo(1.0);

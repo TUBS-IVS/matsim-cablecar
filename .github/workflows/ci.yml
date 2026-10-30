@@ -42,5 +42,5 @@ jobs:
           java-version: '25'
           cache: maven
       - run: ./mvnw -B -Prunner -DskipTests package
-      - run: java -Xmx6g -jar target/cablecar-*-runner.jar --config scenarios/siouxfalls/config.xml --output out --iterations 1
+      - run: java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out --iterations 1
       - run: scripts/ci/check-siouxfalls-smoke.sh out
