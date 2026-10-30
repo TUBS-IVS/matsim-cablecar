@@ -189,6 +189,7 @@ class GridAnalysisTest {
 					.filter(n -> n.startsWith("cablecar_") && !n.equals(CablecarGeometryExporter.FILE)).toList()).isEmpty();
 		}
 		assertThat(dir.resolve(CablecarGeometryExporter.FILE)).exists();
+		assertThat(dir.resolve("output_cablecar.xml")).exists();
 	}
 
 	@Test

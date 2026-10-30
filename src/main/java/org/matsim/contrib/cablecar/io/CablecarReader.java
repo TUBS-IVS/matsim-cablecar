@@ -36,6 +36,7 @@ import org.matsim.contrib.cablecar.io.RawCablecarFile.RawLine;
 import org.matsim.contrib.cablecar.io.RawCablecarFile.RawRoute;
 import org.matsim.contrib.cablecar.io.RawCablecarFile.RawSection;
 import org.matsim.contrib.cablecar.io.RawCablecarFile.RawStop;
+import org.matsim.contrib.cablecar.specification.CablecarPresets;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
@@ -67,8 +68,7 @@ import org.xml.sax.Attributes;
  * format; semantic checks belong to the validator.
  * <p>
  * {@link #readRaw(URL)} returns the file as it stands, where the operation values may be left out for a technology to
- * fill in. {@link #read(URL)} returns the explicit specification; until the technologies are expanded by
- * {@code CablecarPresets} it accepts only files that use none.
+ * fill in. {@link #read(URL)} returns the explicit specification, expanded by {@link CablecarPresets}.
  */
 public final class CablecarReader extends MatsimXmlParser {
 
@@ -146,11 +146,11 @@ public final class CablecarReader extends MatsimXmlParser {
 	}
 
 	/**
-	 * Reads the file as the explicit specification. Until {@code CablecarPresets} (Task 24) expands technologies, a file
-	 * that uses any is rejected.
+	 * Reads the file as the explicit specification: {@link CablecarPresets#expand} applied to {@link #readRaw}. A file
+	 * without technologies gives the v1 specification.
 	 */
 	public static CablecarSpecification read(URL url) {
-		return explicit(readRaw(url));
+		return CablecarPresets.expand(readRaw(url));
 	}
 
 	/** Reads the file as it stands, without applying technologies or the defaults of the v1 format. */
@@ -170,10 +170,13 @@ public final class CablecarReader extends MatsimXmlParser {
 	}
 
 	private RawCablecarFile finish() {
-		if (cabinTypes.isEmpty()) {
+		// a line with a technology gets its cabin type and the built-in profiles from CablecarPresets
+		boolean technologyLines = lines.stream().anyMatch(l -> l.technology().isPresent());
+		boolean allTechnologyLines = lines.stream().allMatch(l -> l.technology().isPresent());
+		if (cabinTypes.isEmpty() && !allTechnologyLines) {
 			throw new CablecarFormatException("the file has no cabinType element");
 		}
-		if (profiles.isEmpty()) {
+		if (profiles.isEmpty() && !technologyLines) {
 			throw new CablecarFormatException("the file has no serviceTimeProfile element");
 		}
 		if (stations.isEmpty()) {
@@ -183,44 +186,6 @@ public final class CablecarReader extends MatsimXmlParser {
 			throw new CablecarFormatException("the file has no line element");
 		}
 		return new RawCablecarFile(geoAnchor, cabinTypes, profiles, sharingRules, technologies, stations, lines);
-	}
-
-	/** Builds the v1 specification of a raw file that uses no technology. */
-	private static CablecarSpecification explicit(RawCablecarFile raw) {
-		boolean technologyUsed = !raw.technologies().isEmpty()
-				|| raw.lines().stream().anyMatch(l -> l.technology().isPresent() || l.cabins().isPresent());
-		if (technologyUsed) {
-			throw new CablecarFormatException(
-					"the file uses technologies or cabins, but technologies need CablecarPresets (Task 24)");
-		}
-		List<Line> lines = new ArrayList<>();
-		for (RawLine l : raw.lines()) {
-			String cabinType = l.cabinType().orElseThrow(
-					() -> new CablecarFormatException("missing attribute 'cabinType' on line '" + l.id() + "'"));
-			List<Section> sections = new ArrayList<>();
-			for (RawSection s : l.sections()) {
-				double travelTime = s.travelTimeSeconds().orElseThrow(() -> new CablecarFormatException(
-						"missing attribute 'travelTimeSeconds' on section '" + s.id() + "'"));
-				sections.add(new Section(s.id(), s.fromStation(), s.toStation(), travelTime, s.distanceMeters(),
-						s.geometry()));
-			}
-			List<Route> routes = new ArrayList<>();
-			for (RawRoute r : l.routes()) {
-				double headway = r.headwaySeconds().orElseThrow(() -> new CablecarFormatException(
-						"missing attribute 'headwaySeconds' on route '" + r.id() + "'"));
-				List<RouteStop> stops = new ArrayList<>();
-				for (RawStop s : r.stops()) {
-					OptionalDouble ropeCoupling = s.ropeCoupling().isPresent() ? s.ropeCoupling() : s.boardingClose();
-					stops.add(new RouteStop(s.stationId(), s.alightingClose().orElse(0.0), s.boardingOpen(),
-							s.boardingClose(), ropeCoupling, s.alightingProfile(), s.boardingProfile(), s.sharingRule(),
-							s.waitingAreaSquareMeters()));
-				}
-				routes.add(new Route(r.id(), r.firstDeparture(), r.lastDeparture(), headway, stops));
-			}
-			lines.add(new Line(l.id(), cabinType, Optional.empty(), sections, routes));
-		}
-		return new CablecarSpecification(raw.geoAnchor(), raw.cabinTypes(), raw.profiles(), raw.sharingRules(),
-				raw.stations(), lines, List.of());
 	}
 
 	// ---------------------------------------------------------------------------------------------------------

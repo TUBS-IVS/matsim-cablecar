@@ -1,0 +1,346 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.specification;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.RawCablecarFile;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
+import org.matsim.contrib.cablecar.supply.CablecarValidationException;
+import org.matsim.contrib.cablecar.supply.ValidationProblem;
+import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
+import org.matsim.testcases.MatsimTestUtils;
+
+/** The expansion of technologies into an explicit specification (design section 7, B6). */
+class CablecarPresetsTest {
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private static final String STATIONS = """
+			<station id="S" name="South" x="0" y="0"/>
+			<station id="M" name="Middle" x="0" y="1606"/>
+			<station id="N" name="North" x="0" y="3847"/>
+			""";
+
+	/** The line of design section 7.1: a technology and distances only. */
+	private static String line(String lineAttributes, String routeAttributes) {
+		return """
+				<line id="L1" %s>
+					<section id="SM" from="S" to="M" distanceMeters="1606"/>
+					<section id="MN" from="M" to="N" distanceMeters="2241"/>
+					<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00"%s>
+						<stop station="S"/>
+						<stop station="M"/>
+						<stop station="N"/>
+					</route>
+					<route id="NS" firstDeparture="06:00:00" lastDeparture="20:00:00"%s>
+						<stop station="N"/>
+						<stop station="M"/>
+						<stop station="S"/>
+					</route>
+				</line>
+				""".formatted(lineAttributes, routeAttributes, routeAttributes);
+	}
+
+	private RawCablecarFile raw(String name, String definitions, String line) throws IOException {
+		String text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<cablecar>\n" + definitions + STATIONS + line
+				+ "</cablecar>\n";
+		File file = new File(utils.getOutputDirectory() + name);
+		Files.writeString(file.toPath(), text, StandardCharsets.UTF_8);
+		return CablecarReader.readRaw(url(file));
+	}
+
+	private static URL url(File file) {
+		try {
+			return file.toURI().toURL();
+		} catch (MalformedURLException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private CablecarSpecification mdg() throws IOException {
+		return CablecarPresets.expand(raw("mdg.xml", "", line("technology=\"MDG\"", "")));
+	}
+
+	@Test
+	void builtInsHaveTheTableValues() {
+		Map<String, Technology> b = CablecarPresets.builtIns();
+		assertThat(b.keySet()).containsExactly("MDG", "BDG", "TDG", "TDG_TRI");
+		int[] capacity = { 8, 15, 35, 20 };
+		double[] headway = { 8, 12, 21, 9 };
+		double[] speed = { 6.0, 7.0, 7.5, 7.5 };
+		int i = 0;
+		for (Technology t : b.values()) {
+			assertThat(t.capacity()).hasValue(capacity[i]);
+			assertThat(t.headwaySeconds()).hasValue(headway[i]);
+			assertThat(t.ropeSpeedMps()).hasValue(speed[i]);
+			assertThat(t.ropeCouplingSeconds()).hasValue(4.0);
+			i++;
+		}
+	}
+
+	@Test
+	void mdgLineExpandsToTheTableValues() throws IOException {
+		CablecarSpecification spec = mdg();
+		Line line = spec.lines().get(0);
+		assertThat(line.technology()).contains("MDG");
+		assertThat(line.cabinTypeId()).isEqualTo("MDG");
+		assertThat(spec.cabinType("MDG").capacity()).isEqualTo(8);
+		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(268.0); // ceil(1606 / 6)
+		assertThat(line.sections().get(1).travelTimeSeconds()).isEqualTo(374.0); // ceil(2241 / 6)
+		for (Route route : line.routes()) {
+			assertThat(route.headwaySeconds()).isEqualTo(8.0);
+			RouteStop first = route.stops().get(0);
+			assertThat(first.alightingClose()).isZero();
+			assertThat(first.boardingOpen()).hasValue(0.0);
+			assertThat(first.boardingClose()).hasValue(16.0);
+			assertThat(first.ropeCoupling()).hasValue(20.0);
+			assertThat(first.boardingProfile()).contains("v1-board");
+			assertThat(first.alightingProfile()).isEmpty();
+			RouteStop middle = route.stops().get(1);
+			assertThat(middle.alightingClose()).isEqualTo(10.0);
+			assertThat(middle.boardingOpen()).hasValue(10.0);
+			assertThat(middle.boardingClose()).hasValue(26.0);
+			assertThat(middle.ropeCoupling()).hasValue(30.0);
+			assertThat(middle.alightingProfile()).contains("v1-alight");
+			assertThat(middle.boardingProfile()).contains("v1-board");
+			RouteStop last = route.stops().get(2);
+			assertThat(last.alightingClose()).isEqualTo(10.0);
+			assertThat(last.boardingOpen()).isEmpty();
+			assertThat(last.boardingClose()).isEmpty();
+			assertThat(last.ropeCoupling()).isEmpty();
+			assertThat(last.alightingProfile()).contains("v1-alight");
+			assertThat(last.boardingProfile()).isEmpty();
+		}
+		assertThat(spec.profile("v1-board")).isEqualTo(
+				new CablecarSpecification.Triangular("v1-board", 1.0, 1.4, 2.0, Optional.empty()));
+		assertThat(spec.profile("v1-alight")).isEqualTo(
+				new CablecarSpecification.Triangular("v1-alight", 0.6, 0.9, 1.2, Optional.empty()));
+		assertThat(spec.technologies()).containsExactly(CablecarPresets.builtIns().get("MDG"));
+	}
+
+	@Test
+	void explicitAttributesWin() throws IOException {
+		String line = """
+				<line id="L1" technology="MDG">
+					<section id="SM" from="S" to="M" travelTimeSeconds="100" distanceMeters="1606"/>
+					<section id="MN" from="M" to="N" distanceMeters="2241"/>
+					<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
+						<stop station="S"/>
+						<stop station="M" boardingClose="24"/>
+						<stop station="N" alightingClose="14"/>
+					</route>
+				</line>
+				""";
+		Line l = CablecarPresets.expand(raw("explicit.xml", "", line)).lines().get(0);
+		Route route = l.routes().get(0);
+		assertThat(route.headwaySeconds()).isEqualTo(12.0);
+		assertThat(l.sections().get(0).travelTimeSeconds()).isEqualTo(100.0);
+		assertThat(l.sections().get(1).travelTimeSeconds()).isEqualTo(374.0);
+		RouteStop middle = route.stops().get(1);
+		assertThat(middle.boardingClose()).hasValue(24.0);
+		assertThat(middle.boardingOpen()).hasValue(10.0);
+		assertThat(middle.ropeCoupling()).hasValue(28.0); // the boarding close plus the 4 s coupling
+		assertThat(route.stops().get(2).alightingClose()).isEqualTo(14.0);
+	}
+
+	@Test
+	void windowsFollowTheEffectiveCapacity() throws IOException {
+		CablecarSpecification spec = CablecarPresets.expand(raw("six.xml", "<cabinType id=\"cabin6\" capacity=\"6\"/>\n",
+				line("technology=\"MDG\" cabinType=\"cabin6\"", "")));
+		Line line = spec.lines().get(0);
+		assertThat(line.cabinTypeId()).isEqualTo("cabin6");
+		assertThat(spec.cabinTypes()).extracting(CablecarSpecification.CabinType::id).containsExactly("cabin6");
+		RouteStop first = line.routes().get(0).stops().get(0);
+		RouteStop middle = line.routes().get(0).stops().get(1);
+		assertThat(first.boardingClose()).hasValue(12.0); // ceil(6 x 2.0)
+		assertThat(middle.alightingClose()).isEqualTo(8.0); // ceil(6 x 1.2) = ceil(7.2)
+		assertThat(middle.boardingClose()).hasValue(20.0);
+	}
+
+	@Test
+	void basedOnInheritsAndOverrides() throws IOException {
+		String technology = "<technology id=\"small\" basedOn=\"MDG\" capacity=\"4\" headwaySeconds=\"6\"/>\n";
+		CablecarSpecification spec = CablecarPresets.expand(raw("based.xml", technology, line("technology=\"small\"", "")));
+		Line line = spec.lines().get(0);
+		assertThat(spec.cabinType("small").capacity()).isEqualTo(4);
+		assertThat(line.routes().get(0).headwaySeconds()).isEqualTo(6.0);
+		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(268.0); // the rope speed of MDG
+		assertThat(line.routes().get(0).stops().get(0).boardingClose()).hasValue(8.0); // ceil(4 x 2.0)
+		assertThat(line.routes().get(0).stops().get(0).ropeCoupling()).hasValue(12.0);
+		assertThat(spec.technologies()).extracting(Technology::id).containsExactly("small", "MDG");
+	}
+
+	@Test
+	void aFileTechnologyReplacesTheBuiltIn() throws IOException {
+		String definitions = """
+				<serviceTimeProfile id="b" type="constant" value="1.0"/>
+				<serviceTimeProfile id="a" type="constant" value="0.5"/>
+				<technology id="MDG" capacity="10" headwaySeconds="10" ropeSpeedMps="5" boardingProfile="b"
+					alightingProfile="a" ropeCouplingSeconds="2"/>
+				""";
+		CablecarSpecification spec = CablecarPresets.expand(raw("replace.xml", definitions, line("technology=\"MDG\"", "")));
+		Line line = spec.lines().get(0);
+		assertThat(spec.cabinType("MDG").capacity()).isEqualTo(10);
+		assertThat(line.routes().get(0).headwaySeconds()).isEqualTo(10.0);
+		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(322.0); // ceil(1606 / 5)
+		RouteStop first = line.routes().get(0).stops().get(0);
+		assertThat(first.boardingClose()).hasValue(10.0);
+		assertThat(first.ropeCoupling()).hasValue(12.0);
+		assertThat(line.routes().get(0).stops().get(1).alightingClose()).isEqualTo(5.0);
+		assertThat(spec.technologies()).extracting(Technology::id).containsExactly("MDG");
+		assertThat(spec.profiles()).extracting(CablecarSpecification.ProfileSpec::id).containsExactly("b", "a");
+	}
+
+	@Test
+	void aProfileOfTheFileWithABuiltInIdIsKept() throws IOException {
+		String definitions = "<serviceTimeProfile id=\"v1-board\" type=\"constant\" value=\"1.5\"/>\n";
+		CablecarSpecification spec = CablecarPresets.expand(raw("own-profile.xml", definitions, line("technology=\"MDG\"", "")));
+		assertThat(spec.profile("v1-board")).isEqualTo(new CablecarSpecification.Constant("v1-board", 1.5));
+		assertThat(spec.profile("v1-alight")).isNotNull();
+		assertThat(spec.profiles()).hasSize(2);
+		assertThat(spec.lines().get(0).routes().get(0).stops().get(0).boardingClose()).hasValue(12.0); // ceil(8 x 1.5)
+	}
+
+	@Test
+	void cabinsGiveTheHeadway() throws IOException {
+		CablecarSpecification spec = CablecarPresets.expand(raw("cabins.xml", "", line("technology=\"MDG\" cabins=\"5\"", "")));
+		// per route: arrival at M = 20 + 268, arrival at the last stop = 288 + 30 + 374 = 692, plus the first rope of 20
+		// gives 712; two routes give 1424; 1424 / 5 = 284.8
+		for (Route route : spec.lines().get(0).routes()) {
+			assertThat(route.headwaySeconds()).isEqualTo(285.0);
+		}
+	}
+
+	@Test
+	void cabinsAndHeadwayTogetherAreAProblem() throws IOException {
+		RawCablecarFile raw = raw("both.xml", "", line("technology=\"MDG\" cabins=\"5\"", " headwaySeconds=\"12\""));
+		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class,
+				() -> CablecarPresets.expand(raw));
+		assertThat(e).isNotNull();
+		assertThat(e.problems()).isNotEmpty().allSatisfy(p -> assertThat(p.code()).isEqualTo(Code.TECHNOLOGY));
+		assertThat(e.problems().get(0).location()).isEqualTo("line L1");
+		assertThat(e.problems().get(0).message()).contains("cabins together with headwaySeconds");
+	}
+
+	@Test
+	void unknownTechnologyCycleOrMissingValueIsAProblem() throws IOException {
+		CablecarValidationException unknown = catchThrowableOfType(CablecarValidationException.class,
+				() -> CablecarPresets.expand(raw("unknown.xml", "", line("technology=\"XYZ\"", ""))));
+		assertThat(unknown.problems()).singleElement().satisfies(p -> {
+			assertThat(p.code()).isEqualTo(Code.TECHNOLOGY);
+			assertThat(p.location()).isEqualTo("line L1");
+			assertThat(p.message()).contains("unknown technology 'XYZ'");
+		});
+
+		String cycle = "<technology id=\"a\" basedOn=\"b\"/>\n<technology id=\"b\" basedOn=\"a\"/>\n";
+		CablecarValidationException cyclic = catchThrowableOfType(CablecarValidationException.class,
+				() -> CablecarPresets.expand(raw("cycle.xml", cycle, line("technology=\"a\"", ""))));
+		assertThat(cyclic.problems()).extracting(ValidationProblem::code).containsOnly(Code.TECHNOLOGY);
+		assertThat(cyclic.problems()).anyMatch(p -> p.message().contains("technology cycle"));
+
+		String bare = "<technology id=\"bare\"/>\n";
+		CablecarValidationException missing = catchThrowableOfType(CablecarValidationException.class,
+				() -> CablecarPresets.expand(raw("bare.xml", bare, line("technology=\"bare\"", ""))));
+		assertThat(missing.problems()).extracting(ValidationProblem::code).containsOnly(Code.TECHNOLOGY);
+		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives no capacity"));
+		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives no ropeSpeedMps"));
+		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives none"));
+	}
+
+	@Test
+	void outputCablecarXmlReadsBackToTheSameSpecification() throws IOException {
+		CablecarSpecification spec = CablecarPresets.expand(raw("round.xml", "", line("technology=\"MDG\" cabins=\"5\"", "")));
+		String file = utils.getOutputDirectory() + "output_cablecar.xml";
+		CablecarWriter.write(spec, file);
+		assertThat(CablecarReader.read(url(new File(file)))).isEqualTo(spec);
+		assertThat(Files.readString(new File(file).toPath())).contains("technology=\"MDG\"").contains("cabinType=\"MDG\"")
+				.doesNotContain("cabins=");
+	}
+
+	@Test
+	void v1FilesExpandToTheirV1Specification() {
+		for (URL url : new URL[] { CablecarPresetsTest.class.getResource("/cablecar/grid-cablecar.xml"),
+				url(new File("scenarios/siouxfalls/cablecar.xml")) }) {
+			RawCablecarFile raw = CablecarReader.readRaw(url);
+			CablecarSpecification spec = CablecarPresets.expand(raw);
+			assertThat(spec.technologies()).isEmpty();
+			assertThat(spec.cabinTypes()).isEqualTo(raw.cabinTypes());
+			assertThat(spec.profiles()).isEqualTo(raw.profiles());
+			assertThat(spec.sharingRules()).isEqualTo(raw.sharingRules());
+			assertThat(spec.stations()).isEqualTo(raw.stations());
+			assertThat(spec.lines()).hasSameSizeAs(raw.lines());
+			for (int i = 0; i < raw.lines().size(); i++) {
+				RawCablecarFile.RawLine r = raw.lines().get(i);
+				Line line = spec.lines().get(i);
+				assertThat(line.technology()).isEmpty();
+				assertThat(line.cabinTypeId()).isEqualTo(r.cabinType().orElseThrow());
+				for (int k = 0; k < r.sections().size(); k++) {
+					assertThat(line.sections().get(k).travelTimeSeconds())
+							.isEqualTo(r.sections().get(k).travelTimeSeconds().getAsDouble());
+				}
+				for (int k = 0; k < r.routes().size(); k++) {
+					RawCablecarFile.RawRoute rr = r.routes().get(k);
+					Route route = line.routes().get(k);
+					assertThat(route.headwaySeconds()).isEqualTo(rr.headwaySeconds().getAsDouble());
+					for (int j = 0; j < rr.stops().size(); j++) {
+						RawCablecarFile.RawStop rs = rr.stops().get(j);
+						RouteStop st = route.stops().get(j);
+						OptionalDouble rope = rs.ropeCoupling().isPresent() ? rs.ropeCoupling() : rs.boardingClose();
+						assertThat(st.alightingClose()).isEqualTo(rs.alightingClose().orElse(0.0));
+						assertThat(st.boardingOpen()).isEqualTo(rs.boardingOpen());
+						assertThat(st.boardingClose()).isEqualTo(rs.boardingClose());
+						assertThat(st.ropeCoupling()).isEqualTo(rope);
+						assertThat(st.alightingProfile()).isEqualTo(rs.alightingProfile());
+						assertThat(st.boardingProfile()).isEqualTo(rs.boardingProfile());
+					}
+				}
+			}
+		}
+	}
+
+	@Test
+	void aLineWithoutTechnologyStillNeedsItsOperationValues() throws IOException {
+		RawCablecarFile raw = raw("v1-missing.xml", "<cabinType id=\"c\" capacity=\"8\"/>\n<serviceTimeProfile id=\"p\" type=\"constant\" value=\"1\"/>\n",
+				line("cabinType=\"c\"", ""));
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> CablecarPresets.expand(raw))
+				.isInstanceOf(org.matsim.contrib.cablecar.io.CablecarFormatException.class)
+				.hasMessageContaining("missing attribute 'travelTimeSeconds'");
+	}
+}

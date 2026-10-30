@@ -357,10 +357,15 @@ class CablecarXmlTest {
 	}
 
 	@Test
-	void technologyFilesNeedThePresetsUntilTheyAreExpanded() throws IOException {
-		URL url = technologyVariant("needs-presets.xml");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
-				.hasMessageContaining("technologies need CablecarPresets (Task 24)");
+	void technologyFilesAreExpandedByTheReader() throws IOException {
+		URL url = variant("expanded.xml", "<station id=\"A\"", TECHNOLOGY_ELEMENTS + "<station id=\"A\"",
+				"<line id=\"L1\" cabinType=\"cabin10\">", "<line id=\"L1\" technology=\"own\" cabins=\"4\">",
+				" travelTimeSeconds=\"240\" distanceMeters=\"1540\"", " distanceMeters=\"1540\"",
+				" lastDeparture=\"10:00:00\" headwaySeconds=\"12\">", " lastDeparture=\"10:00:00\">");
+		CablecarSpecification spec = CablecarReader.read(url);
+		assertThat(spec.lines().get(0).technology()).contains("own");
+		assertThat(spec.lines().get(0).cabinTypeId()).isEqualTo("own");
+		assertThat(spec.cabinType("own").capacity()).isEqualTo(12);
 	}
 
 	@Test

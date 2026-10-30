@@ -30,6 +30,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarTrajectoryExporter;
 import org.matsim.contrib.cablecar.analysis.MobsimEndTime;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryListener;
+import org.matsim.contrib.cablecar.io.CablecarSpecificationListener;
 import org.matsim.contrib.cablecar.qsim.CablecarQSimModule;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
@@ -45,7 +46,8 @@ import org.matsim.core.controler.AbstractModule;
  * handlers (the events analysis of the stations, {@link CablecarRideAnalysis} for rides and trips and
  * {@link CablecarOperationAnalysis} for cabin runs and section loads), likewise the trajectory exporter, and
  * {@link CablecarAnalysisListener}, if {@code cablecar.analysis} is on (the default). Whatever that switch says, the
- * geometry is written at startup by {@link org.matsim.contrib.cablecar.geometry.CablecarGeometryListener}. The listener writes the over-iteration KPI files in every iteration and their
+ * geometry is written at startup by {@link org.matsim.contrib.cablecar.geometry.CablecarGeometryListener}, and so is
+ * the expanded specification, {@code output_cablecar.xml}, by {@link CablecarSpecificationListener}. The listener writes the over-iteration KPI files in every iteration and their
  * charts when {@code controller.createGraphsInterval} allows; in the iterations that {@code writeAnalysisInterval}
  * selects it writes the v1 analysis files, the trajectories and the per-iteration KPI files and charts. It installs
  * neither SBB's transit module nor SBB's engine in the QSim; {@link Cablecar#install} installs all three. The runner
@@ -60,6 +62,8 @@ public final class CablecarModule extends AbstractModule {
 		installOverridingQSimModule(new CablecarQSimModule());
 		// the geometry is written at startup whatever cablecar.analysis says
 		addControllerListenerBinding().to(CablecarGeometryListener.class);
+		// likewise the expanded specification
+		addControllerListenerBinding().to(CablecarSpecificationListener.class);
 		if (ConfigUtils.addOrGetModule(getConfig(), CablecarConfigGroup.class).isAnalysis()) {
 			installAnalysis();
 		}
