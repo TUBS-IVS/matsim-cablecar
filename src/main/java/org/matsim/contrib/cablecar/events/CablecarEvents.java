@@ -52,17 +52,19 @@ public final class CablecarEvents {
 		Map<String, String> a = event.getAttributes();
 		CablecarPassengerServiceEvent.Kind kind = parse(a,
 				CablecarPassengerServiceEvent.ATTRIBUTE_KIND, event, CablecarPassengerServiceEvent.Kind::valueOf);
+		String legText = a.get(CablecarPassengerServiceEvent.ATTRIBUTE_LEG);
+		int leg = legText == null ? -1 : parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_LEG, event, Integer::parseInt);
 		if (kind == CablecarPassengerServiceEvent.Kind.COMPANIONS_JOINED) {
 			return CablecarPassengerServiceEvent.companionsJoined(event.getTime(),
 					Id.create(required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),
 					Id.create(required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
 					Id.create(required(a, CablecarPassengerServiceEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
 					parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_COUNT, event, Integer::parseInt),
-					parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_POSITION, event, Integer::parseInt));
+					parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_POSITION, event, Integer::parseInt), leg);
 		}
 		CablecarPassengerServiceEvent read = readPassengerService(event, a, kind);
 		String companionOf = a.get(CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF);
-		return companionOf == null ? read : read.withCompanionOf(Id.create(companionOf, Person.class));
+		return companionOf == null ? read : read.withCompanionOf(Id.create(companionOf, Person.class), leg);
 	}
 
 	private static CablecarPassengerServiceEvent readPassengerService(GenericEvent event, Map<String, String> a,

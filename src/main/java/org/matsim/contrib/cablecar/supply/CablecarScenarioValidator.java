@@ -164,6 +164,12 @@ public final class CablecarScenarioValidator {
 					"qsim.numberOfThreads must be 1, but is " + config.qsim().getNumberOfThreads()));
 		}
 		checkSampleSize(config, problems);
+		if (config.getModules().get(CablecarConfigGroup.GROUP_NAME) instanceof CablecarConfigGroup cablecar
+				&& !Double.isFinite(cablecar.getOutsideWaitingUtilsPerHour())) {
+			// §10.2: the rate scores every walk-in, so NaN or infinity would poison the scores
+			problems.add(new ValidationProblem(Code.WAITING_AREA, "config cablecar",
+					"cablecar.outsideWaitingUtilsPerHour must be finite, but is " + cablecar.getOutsideWaitingUtilsPerHour()));
+		}
 		if (!config.transit().isUseTransit() || !config.transit().isUsingTransitInMobsim()) {
 			problems.add(new ValidationProblem(Code.TRANSIT_OFF, "config transit",
 					"transit.useTransit and transit.usingTransitInMobsim must both be true, but are "

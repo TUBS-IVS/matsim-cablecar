@@ -140,8 +140,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	/** Episodes waiting or in service, not yet in the cabin. */
 	private final Map<Id<Person>, Episode> queued = new LinkedHashMap<>();
 	/**
-	 * Companions waiting or in service, by id and facility: a companion id recurs at every station of its agent, and
-	 * a companion can still wait at one station while its agent waits at the next.
+	 * Companions waiting or in service, by id, leg and facility: a companion id recurs at every station of its agent, a
+	 * companion can still wait at one station while its agent waits at the next, and the agent may come back to the
+	 * station on a later leg while a companion of its earlier leg still waits there.
 	 */
 	private final Map<CompanionKey, Episode> queuedCompanions = new LinkedHashMap<>();
 	/** Companions in boarding service by cabin visit; they are in the cabin when the visit closes. */
@@ -296,7 +297,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	/** The queued episode of the event's person: an agent's, or a companion's at this facility. */
 	private Episode queuedEpisode(CablecarPassengerServiceEvent event, FacilityState f) {
 		return event.getCompanionOf() == null ? queued.get(event.getPersonId())
-				: queuedCompanions.get(new CompanionKey(event.getPersonId(), f.stop.facilityId()));
+				: queuedCompanions.get(new CompanionKey(event.getPersonId(), event.getLeg(), f.stop.facilityId()));
 	}
 
 	/**
@@ -313,12 +314,13 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		agent.groupPending = false;
 		for (int k = 1; k <= event.getCount(); k++) {
 			Id<Person> id = Companions.companionId(agent.person, k);
-			CompanionKey key = new CompanionKey(id, f.stop.facilityId());
+			CompanionKey key = new CompanionKey(id, event.getLeg(), f.stop.facilityId());
 			if (queuedCompanions.containsKey(key)) {
 				unmatchedEvents++;
 				continue;
 			}
 			Episode c = new Episode(id, agent.person, f, agent.entry, agent.tripStart);
+			c.leg = event.getLeg();
 			queuedCompanions.put(key, c);
 			companionsOfTrip.computeIfAbsent(agent.person, p -> new ArrayList<>()).add(c);
 			f.addPoint(agent.entry, +1, 0);
@@ -332,7 +334,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	 */
 	private void companionBoarded(Episode c) {
 		Id<TransitStopFacility> facilityId = c.facility.stop.facilityId();
-		queuedCompanions.remove(new CompanionKey(c.person, facilityId));
+		queuedCompanions.remove(new CompanionKey(c.person, c.leg, facilityId));
 		c.boarded = c.serviceEnd;
 		c.facility.boardings++;
 		awaitingDeparture.computeIfAbsent(new Visit(c.vehicle, facilityId), v -> new ArrayList<>()).add(c);
@@ -558,7 +560,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	private record Visit(Id<Vehicle> vehicle, Id<TransitStopFacility> facility) {
 	}
 
-	private record CompanionKey(Id<Person> companion, Id<TransitStopFacility> facility) {
+	/** A companion by id and its agent's leg index, -1 if the events carry none, at a facility. */
+	private record CompanionKey(Id<Person> companion, int leg, Id<TransitStopFacility> facility) {
 	}
 
 	private static final class Episode {
@@ -570,6 +573,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		final double tripStart;
 		/** For an agent: its companions are not known yet, so the queue curve is held at its entry. */
 		boolean groupPending;
+		/** For a companion: its agent's leg index from the events, -1 if not known. */
+		int leg = -1;
 		/** For a companion: the end of its agent's trip if that came before the companion boarded, else NaN. */
 		double tripEnd = Double.NaN;
 		Id<Vehicle> vehicle;

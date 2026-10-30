@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '0 4 * * 1'
 
+# MATSim loads DTDs from matsim.org first; when that site answers with an HTML page the parse fails.
+# The DTDs ship in the MATSim jar, so CI reads them from there.
+env:
+  JAVA_TOOL_OPTIONS: -Dmatsim.preferLocalDtds=true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -33,7 +38,7 @@ jobs:
       - run: ./mvnw -B verify -Dmatsim.version=${{ vars.MATSIM_WEEKLY_VERSION }}
 
   siouxfalls-smoke:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

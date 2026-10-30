@@ -259,6 +259,27 @@ class WaitingAreaLimitTest {
 		assertThat(e.record("p3").virtualStart()).isEqualTo(20.0);
 	}
 
+	/**
+	 * A waiting person who leaves the station frees the place at the time of leaving (PR #9 review): c0, which only
+	 * drops off, sees everyone from 0 on. With C = 1, p1 leaves at 5 before any boarding, so p2 is inside from 5 and
+	 * walks in by 15, before c1 opens at 20; p3 takes p2's place at p2's start 20 and can start at 30, after c1's close
+	 * at 25, so c2 boards p3.
+	 */
+	@ParameterizedTest
+	@EnumSource(CallOrder.class)
+	void aPersonWhoLeavesFreesThePlaceAtTheTimeOfLeaving(CallOrder order) {
+		FakeStopEngine e = FakeStopEngine.at("A", 6, constant(1.0)).withWaitingArea(OptionalInt.of(1), 10)
+				.cabin("c0", new VisitWindows(0, 8, 8, 8, false), 0, 0).cabin("c1", firstStation(20, 25), 0, 0)
+				.cabin("c2", firstStation(26, 60), 0, 0).waiting(3, 0.0).leavesAt("p1", 5);
+		e.run(0, 65, order);
+		assertThat(e.boardedBy("c1")).containsExactly("p2");
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.WALK_IN);
+		assertThat(e.boardedBy("c2")).containsExactly("p3");
+		assertThat(e.record("p2").virtualStart()).isEqualTo(20.0);
+		assertThat(e.record("p3").virtualStart()).isEqualTo(30.0);
+		assertThat(e.walkIns()).containsExactly("p2@c1: outside 0.0 to 5.0", "p3@c2: outside 0.0 to 20.0");
+	}
+
 	/** Passed after {@link CablecarModule}, so it overrides the keyed source. */
 	private static AbstractModule durations(ServiceDurationSource source) {
 		return new AbstractModule() {

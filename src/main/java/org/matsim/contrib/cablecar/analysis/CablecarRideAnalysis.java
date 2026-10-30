@@ -187,11 +187,11 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	private final Set<Id<Person>> drivers = new HashSet<>();
 	private final Map<Id<Vehicle>, Id<TransitLine>> driverLines = new HashMap<>();
 	private final Map<Id<Vehicle>, Id<TransitStopFacility>> lastCabinArrival = new HashMap<>();
-	/** Companions who joined and have not started boarding, by id and facility (§11.2). */
+	/** Companions who joined and have not started boarding, by id, leg and facility (§11.2). */
 	private final Map<CompanionAtStop, CompanionBoarding> companionsWaiting = new HashMap<>();
 	/** Companions in boarding service, by cabin visit, in the order in which they started. */
 	private final Map<CabinVisit, List<CompanionBoarding>> companionsInService = new HashMap<>();
-	/** Companion rides on board, by companion id and cabin. */
+	/** Companion rides on board, by companion id, leg and cabin. */
 	private final Map<CompanionInCabin, Ride> companionsOnBoard = new HashMap<>();
 	private final Map<Id<Person>, Integer> tripCounts = new HashMap<>();
 	/** In the order in which they opened, so that the sums do not depend on hashing. */
@@ -408,8 +408,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 			trip.companionsByLeg.merge(trip.legs.size() - 1, event.getCount(), Integer::sum);
 			for (int k = 1; k <= event.getCount(); k++) {
 				Id<Person> companion = Companions.companionId(event.getPersonId(), k);
-				if (companionsWaiting.putIfAbsent(new CompanionAtStop(companion, event.getStopId()),
-						new CompanionBoarding(companion, trip, stop, trip.legs.size() - 1)) != null) {
+				if (companionsWaiting.putIfAbsent(new CompanionAtStop(companion, event.getLeg(), event.getStopId()),
+						new CompanionBoarding(companion, event.getLeg(), trip, stop, trip.legs.size() - 1)) != null) {
 					unmatchedCompanionEvents++;
 				}
 			}
@@ -420,7 +420,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		}
 		if (event.getProcess() == ServiceProcess.BOARDING) {
 			CompanionBoarding boarding = companionsWaiting.remove(new CompanionAtStop(event.getPersonId(),
-					event.getStopId()));
+					event.getLeg(), event.getStopId()));
 			if (boarding == null) {
 				unmatchedCompanionEvents++;
 				return;
@@ -431,7 +431,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 					v -> new ArrayList<>()).add(boarding);
 			return;
 		}
-		Ride ride = companionsOnBoard.remove(new CompanionInCabin(event.getPersonId(), event.getVehicleId()));
+		Ride ride = companionsOnBoard.remove(new CompanionInCabin(event.getPersonId(), event.getLeg(),
+				event.getVehicleId()));
 		StopTemplate stop = index.stopFor(event.getStopId()).orElse(null);
 		if (ride == null || stop == null || !stop.routeId().equals(ride.route.routeId())) {
 			unmatchedCompanionEvents++;
@@ -462,7 +463,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 				closedCablecarTrips.add(b.trip);
 				b.trip.booked = true;
 			}
-			companionsOnBoard.put(new CompanionInCabin(b.companion, b.vehicle), ride);
+			companionsOnBoard.put(new CompanionInCabin(b.companion, b.agentLeg, b.vehicle), ride);
 		}
 	}
 
@@ -509,11 +510,14 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	private record TripKey(Id<Person> person, int index) {
 	}
 
-	/** A companion at a stop facility; its id recurs at every station of its agent. */
-	private record CompanionAtStop(Id<Person> companion, Id<TransitStopFacility> stop) {
+	/**
+	 * A companion, with its agent's leg index from the events (-1 if none), at a stop facility; its id recurs at every
+	 * station of its agent, and on every leg.
+	 */
+	private record CompanionAtStop(Id<Person> companion, int agentLeg, Id<TransitStopFacility> stop) {
 	}
 
-	private record CompanionInCabin(Id<Person> companion, Id<Vehicle> vehicle) {
+	private record CompanionInCabin(Id<Person> companion, int agentLeg, Id<Vehicle> vehicle) {
 	}
 
 	private record CabinVisit(Id<Vehicle> vehicle, Id<TransitStopFacility> stop) {
@@ -522,14 +526,18 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	/** A companion between {@code COMPANIONS_JOINED} and the close of the visit in which it boarded. */
 	private static final class CompanionBoarding {
 		final Id<Person> companion;
+		/** The agent's leg index from the events, -1 if none. */
+		final int agentLeg;
 		final Trip trip;
 		final StopTemplate stop;
+		/** The leg of the agent's trip, counted by the analysis. */
 		final int leg;
 		Id<Vehicle> vehicle;
 		double boardingTime = Double.NaN;
 
-		CompanionBoarding(Id<Person> companion, Trip trip, StopTemplate stop, int leg) {
+		CompanionBoarding(Id<Person> companion, int agentLeg, Trip trip, StopTemplate stop, int leg) {
 			this.companion = companion;
+			this.agentLeg = agentLeg;
 			this.trip = trip;
 			this.stop = stop;
 			this.leg = leg;

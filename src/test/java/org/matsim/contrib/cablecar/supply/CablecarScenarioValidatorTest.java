@@ -748,6 +748,23 @@ class CablecarScenarioValidatorTest {
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
 	}
 
+	/** §10.2: cablecar.outsideWaitingUtilsPerHour must be finite, so a walk-in never scores NaN or infinity. */
+	@Test
+	void outsideWaitingUtilsPerHourMustBeFinite() throws Exception {
+		init();
+		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		for (double rate : new double[] { 0.0, -1.0, 2.5 }) {
+			cablecar.setOutsideWaitingUtilsPerHour(rate);
+			assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		}
+		for (double rate : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
+			cablecar.setOutsideWaitingUtilsPerHour(rate);
+			assertOnly(Code.WAITING_AREA, "config cablecar");
+			assertThat(CablecarScenarioValidator.validateConfig(config)).singleElement()
+					.satisfies(p -> assertThat(p.message()).contains("outsideWaitingUtilsPerHour"));
+		}
+	}
+
 	/** Both settings are read by name from groups loaded without their registered classes. */
 	@Test
 	void sampleSizeChecksReadUntypedGroups() throws Exception {

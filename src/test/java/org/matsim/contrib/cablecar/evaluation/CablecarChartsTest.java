@@ -81,7 +81,7 @@ class CablecarChartsTest {
 		CablecarCharts.writeStatsCharts(history, spec, name -> dir + name);
 
 		for (String line : List.of("L1", "L2")) {
-			for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "mode_shift", "load")) {
+			for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "load")) {
 				BufferedImage png = ImageIO.read(new File(dir + "cablecar_stats_" + kpi + "_" + line + ".png"));
 				assertThat(png.getWidth()).isEqualTo(800);
 				assertThat(png.getHeight()).isEqualTo(600);

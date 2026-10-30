@@ -135,8 +135,8 @@ final class FakeStopEngine {
 		public void serviceStarted(ServiceRecord record) {
 			records.add(record);
 			if (record.process() == ServiceProcess.BOARDING) {
-				Id<Person> person = record.passenger().id();
-				firstSeenAtBoardingStart.put(person.toString(), station.firstSeen(person));
+				PassengerRef person = record.passenger();
+				firstSeenAtBoardingStart.put(person.id().toString(), station.firstSeen(person));
 			}
 		}
 
@@ -163,6 +163,7 @@ final class FakeStopEngine {
 	private final CablecarStationState station = new CablecarStationState();
 	private final Map<String, Cabin> cabins = new LinkedHashMap<>();
 	private final List<Joiner> joiners = new ArrayList<>();
+	private final Map<String, Integer> leavers = new HashMap<>();
 	private final List<PassengerRef> waiting = new ArrayList<>();
 	private final List<ServiceRecord> records = new ArrayList<>();
 	private final Map<String, Double> boardingCallbackTimes = new HashMap<>();
@@ -248,9 +249,21 @@ final class FakeStopEngine {
 		return this;
 	}
 
+	/** The agent joins the queue again on its leg {@code legIndex}, visible from {@code joinTime} on (§11.2). */
+	FakeStopEngine rejoins(String personId, int legIndex, double joinTime) {
+		joiners.add(new Joiner(PassengerRef.agent(Id.create(personId, Person.class), legIndex), joinTime));
+		return this;
+	}
+
 	/** The person joins the queue after all calls of {@code second}, so the first call that sees them is the next one. */
 	FakeStopEngine joinAfterCalls(String personId, int second) {
 		joiners.add(new Joiner(passenger(personId), second + 1));
+		return this;
+	}
+
+	/** The waiting person leaves the station without boarding: from {@code second} on, the person is not in the list. */
+	FakeStopEngine leavesAt(String personId, int second) {
+		leavers.put(personId, second);
 		return this;
 	}
 
@@ -324,6 +337,7 @@ final class FakeStopEngine {
 			}
 			return false;
 		});
+		waiting.removeIf(p -> leavers.getOrDefault(p.id().toString(), Integer.MAX_VALUE) <= t);
 	}
 
 	private static PassengerRef passenger(String id) {
@@ -399,7 +413,7 @@ final class FakeStopEngine {
 
 	/** The first-seen time the station state holds for the person; throws if never seen. */
 	double firstSeen(String personId) {
-		return station.firstSeen(Id.create(personId, Person.class));
+		return station.firstSeen(passenger(personId));
 	}
 
 	int stillWaiting() {

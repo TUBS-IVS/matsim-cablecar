@@ -136,7 +136,7 @@ The two reviews of v1 found nothing critical. The findings below were checked ag
 | K12 | QSim warns "Link … too small" for the cable car links: their flow capacity is 9,999 vehicles/h, more than their storage holds per time step. | Each cable car link gets the cabins per hour of its route, 3600 / headway rounded up, at least 1. The SBB engine does not use link capacities. | Supply test; the grid log has no "too small" warning. |
 | K13 | (Found by the engine check for v2.) The handler records "first seen" only for the engine's candidate list. The engine cuts that list at its own count of free seats. A person behind the cut is first seen only when they move into the list, which can be later than their arrival. Stops with a sharing rule already observe the full waiting list, so v1 treats the two kinds of stops differently. | Every handler call observes the full waiting list (`port.waitingList()`). §11 needs this as well. | A head behind the engine's cut gets the second of its first call as its first-seen time. |
 
-The KPI branch already fixes two v1 items: the detection of the last iteration and the CSV delimiter. K13 can change v1 results slightly: a few starts happen a little earlier. The docs say so.
+The KPI branch already fixes two v1 items: the detection of the last iteration and the CSV delimiter. K13 can change v1 results: a few starts happen a little earlier, and where a closing cabin completes a service while a waiting person lies beyond the engine's cut candidate list, that person may board another cabin than in v1. The grid defaults contain no such case (`DefaultsInvarianceTest`). The docs say so.
 
 ## 6. Station access time (A1)
 
@@ -466,7 +466,7 @@ The price: walk-in arrivals come in groups of 1/*f*. §11.4 measures the effect.
 - **Seats.** Companions occupy seats until their exit. Free seats = capacity − real passengers − companions on board. The stop handler checks this itself; v1 already checks the actual occupancy itself.
 - **Time.** Companions are served in queue order like real persons, so their boarding and alighting take window time.
 - **No MATSim agents.** Companions never appear in `PersonEntersVehicleEvent` or in scoring, so the core analyses and the mode shares stay per agent.
-- **Events.** `cablecarPassengerService` carries companions as person `<agentId>#c<k>`, with the attribute `companionOf`. `cablecarStopVisitClosed` counts them in `boarded`, `alighted` and `occupancy`, and adds `companionsOnBoard`.
+- **Events.** `cablecarPassengerService` carries companions as person `<agentId>#c<k>`, with the attributes `companionOf` and `leg` (the agent's leg index; `COMPANIONS_JOINED` carries `leg` too), because an agent may come back to a station while a companion of its earlier leg still waits there **(coordinator's call)**. `cablecarStopVisitClosed` counts them in `boarded`, `alighted` and `occupancy`, and adds `companionsOnBoard`.
 - **Analysis.** Station measures (queues, waits, LOS, area, occupancy) count companions as persons. The ride analysis of the KPI writers counts a companion's ride with the access, egress and mode-before categories of its agent.
 - **Validation.** The SAMPLE_SIZE check changes: the run is allowed at any *f*. The validator warns if `cablecar.sampleSize` differs from `qsim.flowCapacityFactor`.
 
@@ -651,9 +651,9 @@ One dashboard, seven tabs **(designer's call)**:
 | Overview | KPI tiles: rides a day, transfer share, mean and 95th-percentile wait, LOS A share, peak section load, cost per ride, kWh per passenger-km. A line map with stations sized by boardings and sections coloured by peak load. Rides over the iterations. | `Tile`, `MapPlot`, `Line` |
 | Live | Animated cabins over the day, coloured by occupancy. People waiting at the stations as growing points. The whole pt network with the cable car highlighted. | `Vehicles`, `XYTime`, `TransitViewer` |
 | Stations | Queue per minute (inside and outside, §10). Waits per 15 min against the LOS bands. LOS A–F per station for the day and the peak hour. Area grade. λ against μ. | `Area`, `Line`, `Bar`, `Plotly` |
-| Riders | Access to station to egress as a Sankey. Station-to-station flows on the map. Mode before over the iterations. Transfer table. | `Sankey`, `FlowMap`, `Bar`, `Table` |
+| Riders | Access to station to egress as a Sankey. Station-to-station flows on the map. Transfer table. | `Sankey`, `FlowMap`, `Table` |
 | Operation & costs | Section load per hour as a heatmap against capacity. Load factor. Costs per day by component, cable car beside bus. Cost per passenger-km. Energy per hour, with recuperation. | `Heatmap`, `Bar`, `Area`, `Table` |
-| Convergence | The over-iteration KPI history: rides, waits, LOS shares, mode shift. | `Line`, `Bar` |
+| Convergence | The over-iteration KPI history: rides, waits, LOS shares. | `Line`, `Bar` |
 | Setup | Technology, windows, profiles, access times, sample size, fare, cost assumptions, read from `output_cablecar.xml` and the config. | `Table`, `TextBlock` |
 
 **Look.**

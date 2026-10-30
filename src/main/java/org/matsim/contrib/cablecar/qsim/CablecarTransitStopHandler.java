@@ -284,7 +284,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		public void companionsJoined(PassengerRef agent, int count, int position) {
 			station.recordExit(agent, agent(agent).getDesiredDestinationStopId());
 			events.processEvent(CablecarPassengerServiceEvent.companionsJoined(now, agent.personId(), service.vehicleId(),
-					facilityId, count, position));
+					facilityId, count, position, agent.legIndex()));
 		}
 
 		@Override
@@ -301,11 +301,12 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		public List<PassengerRef> waitingList() {
 			List<PassengerRef> refs = new ArrayList<>();
 			for (PTPassengerAgent agent : tracker.getAgentsAtFacility(facilityId)) {
-				if (station.isInService(agent.getId()) || vehicle.getPassengers().contains(agent)) {
+				PassengerRef ref = remember(agent);
+				if (station.isInService(ref) || vehicle.getPassengers().contains(agent)) {
 					continue;
 				}
 				checkWaitsForThisRoute(agent);
-				refs.add(remember(agent));
+				refs.add(ref);
 			}
 			return refs;
 		}
@@ -351,7 +352,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 
 		/** A companion's event names its agent in {@code companionOf}. */
 		private CablecarPassengerServiceEvent forPassenger(CablecarPassengerServiceEvent event, PassengerRef p) {
-			return p.isCompanion() ? event.withCompanionOf(p.personId()) : event;
+			return p.isCompanion() ? event.withCompanionOf(p.personId(), p.legIndex()) : event;
 		}
 
 		@Override
