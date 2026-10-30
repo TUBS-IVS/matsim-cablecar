@@ -76,8 +76,9 @@ import org.matsim.vehicles.Vehicles;
  * insurance are their share of the capex per year over the days. Energy is the signed kWh of the day (a negative hour is net
  * feed-in and a credit) times the electricity price. Overhead is its share of staff, maintenance, insurance and energy. The
  * operating hours are those of the specification: the first departure of the first route to the last departure plus the
- * travel time, over all routes of the line. The hours of the energy model are the clock hours of that span, so a partly used
- * hour counts whole.
+ * travel time, over all routes of the line. The hours of the energy model are the clock hours of that span; the kWh of a clock hour that
+ * the span covers only partly count with the covered fraction. The cabins in service are the day's event peak, applied to every
+ * hour (an assumption: it overstates the rolling power in the off-peak hours).
  *
  * <p><b>Bus line.</b> Fleet is the peak number of vehicles. Capital is fleet x (1 + spare ratio) x (price + charging
  * infrastructure) x AF(i, life) / days; the column "staff" holds the vehicle operations, vehicle-hours x the rate per revenue
@@ -135,12 +136,29 @@ public final class CostModel {
 	 * What the cable car formulas need from a line.
 	 *
 	 * @param technology the technology of the cost file
+	 * @param startSeconds the start of operation, the first departure
+	 * @param endSeconds the end of operation, the last departure plus the travel time
 	 * @param ropeSpeedMps the rope speed
 	 * @param loads the merged section loads, see {@link SectionHourLoad}
 	 * @param heights the height difference of every section, the "up" end being the higher
 	 */
-	public record CablecarInputs(String lineId, String technology, double lineLengthM, int stations, double operatingHours,
-			int firstHour, int lastHour, double ropeSpeedMps, List<SectionHourLoad> loads, Map<String, Double> heights) {
+	public record CablecarInputs(String lineId, String technology, double lineLengthM, int stations, double startSeconds,
+			double endSeconds, double ropeSpeedMps, List<SectionHourLoad> loads, Map<String, Double> heights) {
+
+		/** The operating hours: the span from the start to the end of operation. */
+		public double operatingHours() {
+			return (endSeconds - startSeconds) / SECONDS_PER_HOUR;
+		}
+
+		/** The clock hour of the start. */
+		public int firstHour() {
+			return (int) Math.floor(startSeconds / SECONDS_PER_HOUR);
+		}
+
+		/** The clock hour of the end; the end of an hour belongs to the hour before it. */
+		public int lastHour() {
+			return Math.max(firstHour(), (int) Math.ceil(endSeconds / SECONDS_PER_HOUR) - 1);
+		}
 	}
 
 	/** The costs and the hourly energy of one cable car line. */
@@ -151,7 +169,7 @@ public final class CostModel {
 	}
 
 	private record CablecarLine(Line line, String technology, double ropeSpeedMps, double lengthM, int stations,
-			double operatingHours, int firstHour, int lastHour, Map<String, SectionInfo> sections) {
+			double startSeconds, double endSeconds, Map<String, SectionInfo> sections) {
 	}
 
 	private final CostParameters costs;
@@ -273,8 +291,15 @@ public final class CostModel {
 
 		EnergyParameters energyParameters = EnergyParameters.of(costs, in.technology());
 		int cabins = Math.max(1, operation == null ? 0 : operation.peakVehicles());
-		List<HourEnergy> hours = CablecarEnergyModel.perHour(new EnergyInputs(in.lineLengthM(), in.stations(), cabins,
-				in.ropeSpeedMps(), in.loads(), in.heights(), in.firstHour(), in.lastHour()), energyParameters);
+		List<HourEnergy> hours = new ArrayList<>();
+		for (HourEnergy h : CablecarEnergyModel.perHour(new EnergyInputs(in.lineLengthM(), in.stations(), cabins,
+				in.ropeSpeedMps(), in.loads(), in.heights(), in.firstHour(), in.lastHour()), energyParameters)) {
+			// an hour that the operation only partly covers counts with the covered fraction; the powers stay powers
+			double covered = Math.min(in.endSeconds(), (h.hour() + 1) * SECONDS_PER_HOUR)
+					- Math.max(in.startSeconds(), h.hour() * SECONDS_PER_HOUR);
+			double fraction = Math.max(0, Math.min(1, covered / SECONDS_PER_HOUR));
+			hours.add(new HourEnergy(h.hour(), h.pRollKw(), h.pGravKw(), h.pAuxKw(), h.pElKw(), h.regeneratedKw(), h.kWh() * fraction));
+		}
 		double kWh = hours.stream().mapToDouble(HourEnergy::kWh).sum();
 		double energy = kWh * c.electricityPricePerKWh().value();
 		double overhead = c.overheadShareOfDirectCosts().value() * (staff + maintenance + insurance + energy);
@@ -442,7 +467,7 @@ public final class CostModel {
 		Map<String, Double> heights = new HashMap<>();
 		built.sections().forEach((id, info) -> heights.put(id, info.heightDifferenceM()));
 		return new CablecarInputs(built.line().id(), built.technology(), built.lengthM(), built.stations(),
-				built.operatingHours(), built.firstHour(), built.lastHour(), built.ropeSpeedMps(), loads, heights);
+				built.startSeconds(), built.endSeconds(), built.ropeSpeedMps(), loads, heights);
 	}
 
 	// --- the scenario ------------------------------------------------------------------------------------------
@@ -533,10 +558,7 @@ public final class CostModel {
 			firstDeparture = 0;
 			end = 0;
 		}
-		int firstHour = (int) Math.floor(firstDeparture / SECONDS_PER_HOUR);
-		int lastHour = Math.max(firstHour, (int) Math.ceil(end / SECONDS_PER_HOUR) - 1);
-		return new CablecarLine(line, technology, speedMps, length, stations.size(), (end - firstDeparture) / SECONDS_PER_HOUR,
-				firstHour, lastHour, sections);
+		return new CablecarLine(line, technology, speedMps, length, stations.size(), firstDeparture, end, sections);
 	}
 
 	private static Section section(Line line, String a, String b) {

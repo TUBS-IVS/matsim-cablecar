@@ -65,6 +65,7 @@ public final class CostModule extends AbstractModule {
 		} else {
 			bind(FareRevenue.class).toInstance(FareRevenue.NONE);
 		}
+		addControllerListenerBinding().to(CostParametersListener.class);
 		if (standalone) {
 			addControllerListenerBinding().to(CostListener.class);
 		}

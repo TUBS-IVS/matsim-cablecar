@@ -543,7 +543,7 @@ Per line and simulated day:
 | Energy | kWh of the day (§12.3) × electricity price | 0.12 USD/kWh | unsourced (EIA South Dakota 10.9–11.7 ¢) |
 | Overhead | 10 % of staff + maintenance + insurance + energy | – | unsourced |
 
-**Check against Bonn** (Appendix A). With the Appendix A defaults the design found an operating cost of 4.72 M USD a year, 7 % above Bonn's own planning figure of 3.9 M€ = 4.41 M USD. The shipped EU defaults (Task 33, pinned by `CostModelTest.bonnCheck`) give 2.90 M USD a year without capital, 34 % below it; `docs/costs.md` states the inputs and why the figure moved.
+**Check against Bonn** (Appendix A). With the Appendix A defaults the design found an operating cost of 4.72 M USD a year, 7 % above Bonn's own planning figure of 3.9 M€ = 4.41 M USD. The shipped EU defaults on Bonn's own capex (155 M€ = 175.1 M USD) give 4.29 M USD a year without capital, 2.7 % below it (pinned by `CostModelTest.bonnCheck`); on the generic MDG capex they give 2.90 M USD. `docs/costs.md` states the inputs and the chain of estimates.
 
 ### 12.3 Cable car energy
 

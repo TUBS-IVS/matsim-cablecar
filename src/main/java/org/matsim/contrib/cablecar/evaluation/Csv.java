@@ -26,7 +26,7 @@ import org.apache.commons.csv.CSVPrinter;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.misc.Time;
 
-/** The CSV helpers of the analysis files (§7.5): the printer with the configured delimiter, numbers and times. */
+/** Internal helper, not API (public only so that the cost writer in another package can use it). The CSV helpers of the analysis files (§7.5): the printer with the configured delimiter, numbers and times. */
 public final class Csv {
 
 	private Csv() {

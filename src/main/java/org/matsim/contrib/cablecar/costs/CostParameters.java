@@ -504,6 +504,11 @@ public final class CostParameters {
 		return cablecar(technology, cablecarPriceLevel);
 	}
 
+	/** Every cable car block of the file, ordered by technology and price level. */
+	public List<CablecarCosts> cablecarBlocks() {
+		return List.copyOf(cablecar.values());
+	}
+
 	/** True if the file has parameters for the technology at the price level. */
 	public boolean hasCablecar(String technology, PriceLevel level) {
 		return cablecar.containsKey(key(technology, level));

@@ -37,6 +37,7 @@ import org.matsim.contrib.cablecar.costs.CostAnalysis;
 import org.matsim.contrib.cablecar.costs.CostModel;
 import org.matsim.contrib.cablecar.costs.CostParameters;
 import org.matsim.contrib.cablecar.costs.CostParametersReader;
+import org.matsim.contrib.cablecar.costs.CostParametersWriter;
 import org.matsim.contrib.cablecar.costs.FareRevenue;
 import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis;
 import org.matsim.contrib.cablecar.events.CablecarEvents;
@@ -150,7 +151,7 @@ public final class CablecarReanalysis {
 		CablecarTrajectoryExporter trajectories = new CablecarTrajectoryExporter(index, spec, config);
 		// the costs: the run's cost file, the fare revenue from a fare handler whose money events go nowhere
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
-		CostParameters costParameters = CostParametersReader.read(group.getCostsFileURL(config.getContext()));
+		CostParameters costParameters = readCostParameters(runDirectory, prefix);
 		TransitOperationAnalysis transit = new TransitOperationAnalysis(scenario);
 		CostModel costModel = new CostModel(costParameters, spec, scenario.getNetwork(), scenario.getTransitSchedule(),
 				scenario.getTransitVehicles(), group.getSampleSize());
@@ -219,6 +220,21 @@ public final class CablecarReanalysis {
 			writer.finishIteration(iteration, OutputGates.chartsActive(iteration, last, graphsInterval), endTime);
 			LOG.info("iteration {} re-analysed from {}", iteration, eventsFile);
 		}
+	}
+
+	/**
+	 * The effective cost parameters the run wrote ({@code output_cablecar-costs.xml}). A run from before that file existed has
+	 * none: the shipped defaults then stand in, which is logged, and the costs can differ from the live ones if the run had a
+	 * cost file of its own.
+	 */
+	static CostParameters readCostParameters(Path runDirectory, String prefix) {
+		Path file = runDirectory.resolve(prefix + CostParametersWriter.FILE);
+		if (Files.isRegularFile(file)) {
+			return CostParametersReader.read(toUrl(file));
+		}
+		LOG.warn("no {} in {} (a run from before it was written): the cost files use the shipped default parameters, not the run's"
+				+ " cablecar.costsFile, if it had one (fallback: defaults)", file.getFileName(), runDirectory);
+		return CostParametersReader.readDefaults();
 	}
 
 	/** {@code output_config.xml}, or with a run id {@code <runId>.output_config.xml}, which must then be the only one. */

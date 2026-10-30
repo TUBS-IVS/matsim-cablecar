@@ -244,19 +244,6 @@ public final class CablecarKpis {
 			String peakSection, OptionalInt peakHour, int cabinsLeftWithFreeSeatsWhileWaiting, int censored,
 			Map<String, Integer> tripsByModeBefore, int maxOutside, double costPerDay, double kWh) {
 
-		/** For tests only: a line without costs. */
-		public LineStats(int iteration, String lineId, int rides, double passengerKm, double transferShare,
-				double ptTripShare, double waitMean, double waitMedian, double waitP95, double waitMax, double[] losShares,
-				int waitsAtLeast20Min, int maxQueue, Optional<Grade> worstAreaLos, int cabinRuns, double cabinKm,
-				double cabinHours, double seatKm, double loadFactor, double peakSectionLoad, String peakRoute,
-				String peakSection, OptionalInt peakHour, int cabinsLeftWithFreeSeatsWhileWaiting, int censored,
-				Map<String, Integer> tripsByModeBefore, int maxOutside) {
-			this(iteration, lineId, rides, passengerKm, transferShare, ptTripShare, waitMean, waitMedian, waitP95, waitMax,
-					losShares, waitsAtLeast20Min, maxQueue, worstAreaLos, cabinRuns, cabinKm, cabinHours, seatKm, loadFactor,
-					peakSectionLoad, peakRoute, peakSection, peakHour, cabinsLeftWithFreeSeatsWhileWaiting, censored,
-					tripsByModeBefore, maxOutside, Double.NaN, Double.NaN);
-		}
-
 		/** For tests only: a line without a waiting area limit, nobody waits outside, and without costs. */
 		public LineStats(int iteration, String lineId, int rides, double passengerKm, double transferShare,
 				double ptTripShare, double waitMean, double waitMedian, double waitP95, double waitMax, double[] losShares,

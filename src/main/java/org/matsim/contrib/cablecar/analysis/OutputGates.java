@@ -21,7 +21,7 @@ package org.matsim.contrib.cablecar.analysis;
 
 /**
  * The gates that decide in which iterations the per-iteration analysis files and the charts are written (design §7).
- * All gates are pure functions.
+ * All gates are pure functions. Internal helper, not API (public only so that the cost listener in another package can use it).
  */
 public final class OutputGates {
 
