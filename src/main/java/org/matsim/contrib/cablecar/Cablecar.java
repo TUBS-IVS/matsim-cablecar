@@ -55,7 +55,7 @@ public final class Cablecar {
 		if (cablecars) {
 			controler.addOverridingModule(new CablecarModule());
 		}
-		controler.addOverridingModule(new FareModule());
+		controler.addOverridingModule(new FareModule(cablecars));
 		controler.addOverridingModule(new RaptorOccupancyFixModule());
 	}
 }
