@@ -44,6 +44,7 @@ import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.testing.AnalysisFiles;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
@@ -135,6 +136,42 @@ class GridKpiTest {
 		assertThat(parse(iterationFile("limit", 0, "cablecar_operation.csv"), ";").stream()
 			.mapToInt(r -> Integer.parseInt(r.get("walkIn"))).sum()).isEqualTo(2);
 		assertThat(new File(iterationFile("limit", 0, "cablecar_queue_L1.png"))).exists();
+	}
+
+	/**
+	 * A2 (§11.2): at a sample of 50 % each of the six agents brings one companion. Every file counts the companions as
+	 * persons, and the consistency rules of the KPI design (§9) hold with them; the pt trip share stays per agent.
+	 */
+	@Test
+	void kpiConsistencyRulesHoldWithCompanions() throws IOException {
+		Config config = config("sampled", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(0.5);
+		run("sampled", config, 6);
+
+		int persons = 12; // six agents, six companions
+		AnalysisFiles.StationRow a = stationsRow(iterationFile("sampled", 0, "cablecar_stations.csv"), "A", "AB");
+		assertThat(a.boardings()).isEqualTo(persons);
+		assertThat(stationsRow(iterationFile("sampled", 0, "cablecar_stations.csv"), "B", "AB").alightings())
+			.isEqualTo(persons);
+		CSVRecord stats = parse(outputFile("sampled", "cablecar_stats.csv"), ";").getFirst();
+		assertThat(stats.get("rides")).isEqualTo(Integer.toString(persons));
+		assertThat(stats.get("ptTripShare")).isEqualTo("1");
+		assertThat(stats.get("censored")).isEqualTo("0");
+		assertThat(sum(iterationFile("sampled", 0, "cablecar_transfers.csv"), "access")).isEqualTo(persons);
+		assertThat(sum(iterationFile("sampled", 0, "cablecar_transfers.csv"), "egress")).isEqualTo(persons);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_od.csv"), "rides")).isEqualTo(persons);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_boardings.csv"), "boardings")).isEqualTo(persons);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_boardings.csv"), "alightings")).isEqualTo(persons);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "queueEntries")).isEqualTo(persons);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "boarded")).isEqualTo(persons);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_queue_per_minute.csv"), "queueEntries"))
+			.isEqualTo(persons);
+		assertThat(parse(outputFile("sampled", "cablecar_mode_shift.csv"), ";"))
+			.extracting(r -> r.get("modeBefore"), r -> r.get("cablecarTrips"))
+			.containsOnly(tuple("cablecar", Integer.toString(persons)));
+		List<String> passengers = AnalysisFiles.readPassengerColumn(
+			iterationFile("sampled", 0, "cablecar_passengers.csv.gz"), "person");
+		assertThat(passengers).hasSize(persons).filteredOn(p -> p.endsWith("#c1")).hasSize(persons / 2);
 	}
 
 	/** grid-cablecar.xml with GridRoutingTest.t14's transferring travelers: 7 "xfer_" travelers come by bus F. */

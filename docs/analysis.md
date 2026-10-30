@@ -25,7 +25,12 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 - The wait is the service start minus the queue entry.
 - A trip runs from the end of the last activity that is not a stage activity (`pt interaction`) to the start of the next such activity.
 
-**Samples below 100 % (interim).** At `cablecar.sampleSize` below 1, the per-visit counts that come from `cablecarStopVisitClosed` (occupancy at departure, cabins that left with free seats while people waited) include the companions, while the per-person episodes (queues, waits, boardings, level of service) skip the companion events and count the agents only. The two kinds of figures are therefore at different scales until the analysis opens an episode per companion (planned for v2 phase 3, Task 29). See [Model](model.md#samples-below-100-).
+**Samples below 100 %.** At `cablecar.sampleSize` below 1, every companion (see [Model](model.md#samples-below-100-)) is measured as a person, so all station figures have full scale: queues, queue entries, waits, boardings, alightings, LOS, the waiting area and the occupancy. A companion differs from an agent in four points:
+
+- **Queue entry.** The analysis learns of a group from `COMPANIONS_JOINED`, which the first cabin call that sees the agent in the queue writes. Each companion gets the queue entry of its agent's `AgentWaitingForPtEvent`. That entry can lie minutes before the report. The queue curve of a facility is therefore integrated only up to the earliest queue entry whose group is not known yet. A group is known at its `COMPANIONS_JOINED`, at the agent's own service start, or when a visit at the facility closes after the entry: that visit saw the agent, and an agent without companions gets no report. At a sample size of 1 this hold only delays the integration and changes no figure.
+- **Boarded.** A companion has no `PersonEntersVehicleEvent`. It counts as boarded when the visit of the cabin in which its boarding started closes. Its `boarded` time in `cablecar_passengers.csv.gz` is its virtual service end.
+- **Trip.** A companion's trip starts and ends with its agent's trip. If the agent's trip ends before the companion boards (the group was split over two cabins), the companion's trip ends there too.
+- **Id.** A companion's row in `cablecar_passengers.csv.gz` has its own id `<agentId>#c<k>`.
 
 A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
 
@@ -101,7 +106,7 @@ One row per completed or censored boarding:
 | `person`, `station`, `route`, `stopFacility` | Passenger and facility. |
 | `vehicle` | Cabin; empty while waiting. |
 | `queueEntry`, `serviceStart`, `serviceEnd` | Queue entry and virtual service times. |
-| `boarded` | Time of the `PersonEntersVehicleEvent`. |
+| `boarded` | Time of the `PersonEntersVehicleEvent`; for a companion its virtual service end. |
 | `cabinDeparture` | Time the cabin left the facility; empty if it never left. |
 | `wait` | Service start − queue entry; for `WAITING_AT_END` the minimum wait, end − queue entry. |
 | `tripDuration` | Duration of the trip; empty if the trip was still open at the end. |
@@ -133,6 +138,7 @@ Three files in the output directory hold one record per iteration, so you can fo
 - **Nominal capacity of a route.** 3600 / headway × cabin capacity, persons per hour and direction.
 - **Section load ratio.** The section load divided by the nominal capacity of the route. It does not use the seats offered, because an hour at the end of service can hold a single cabin, and a ratio against its seats would reach 1 and fake a peak.
 - **Peak section load.** The highest section load ratio of the line over its sections, both directions and all hours. Ties go to the earliest hour.
+- **Companions.** Below a sample size of 100 %, a companion's ride is a ride. It counts in the rides, passenger-km, transfers, OD, boardings and alightings, and in the section loads and occupancy. It has the access and egress category of its agent's ride on the same leg. It begins at the companion's virtual boarding end and ends at the stop and virtual end of its alighting service. In `cablecar_mode_shift.csv`, every companion who rode the line in a trip counts as one cable car trip, with the mode before of its agent's trip. The pt trips and the pt trip share stay per agent: the other pt riders have no companions, so the share is a ratio of the sample. The mode of an agent's trip ignores its companions.
 
 ### `cablecar_stats.csv`
 

@@ -65,6 +65,21 @@ class CablecarReanalysisTest {
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
 	}
 
+	/**
+	 * A2: at a sample of 50 % the companions are in the events only, through {@code COMPANIONS_JOINED} and their own
+	 * service events, so the re-analysed files must still equal the live files.
+	 */
+	@Test
+	void reanalysisEqualsLiveWithCompanions() throws IOException {
+		Path run = liveRun("sampled", null, ";", 6, 0, 0.5);
+		assertThat(eventsText(run.resolve("ITERS/it.1/1.events.xml.zst"))).contains("COMPANIONS_JOINED");
+		Path out = Path.of(utils.getOutputDirectory(), "re-sampled");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+		assertThat(Files.readString(run.resolve("ITERS/it.1/1.cablecar_stations.csv"))).contains(";12;");
+	}
+
 	/** The reanalysis binds no fare handler: the money events of the run are not thrown again, and no file holds them. */
 	@Test
 	void theReanalysisAddsNoMoneyEvents() throws IOException {
@@ -160,12 +175,19 @@ class CablecarReanalysisTest {
 
 	/** As above; with a {@code fare} above 0 the run has the fare module, so its events file holds money events. */
 	private Path liveRun(String name, String runId, String delimiter, int travelers, double fare) throws IOException {
+		return liveRun(name, runId, delimiter, travelers, fare, 1.0);
+	}
+
+	/** As above at the sample size {@code sampleSize} (§11.2). */
+	private Path liveRun(String name, String runId, String delimiter, int travelers, double fare, double sampleSize)
+			throws IOException {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
 		if (fare > 0) {
 			CablecarConfigGroup.FareParameterSet fareSet = new CablecarConfigGroup.FareParameterSet();
 			fareSet.setFare(fare);
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fareSet);
 		}
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(sampleSize);
 		config.controller().setLastIteration(1);
 		config.controller().setWriteEventsInterval(1);
 		config.controller().setRunId(runId);
