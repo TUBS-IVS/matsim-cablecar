@@ -177,15 +177,30 @@ class CablecarSupplyBuilderTest {
 	@Test
 	void facilitiesCarryTheStationTimes() {
 		CablecarSpecification base = twoLines(0, 0, 60);
+		Scenario s = buildWithStationA(base, 60, 30);
+		for (String route : List.of("cc_AB_A", "cc_AC_A")) {
+			TransitStopFacility atA = s.getTransitSchedule().getFacilities().get(Id.create(route, TransitStopFacility.class));
+			assertThat(TransitScheduleUtils.getStopAccessTime(atA)).isEqualTo(60.0);
+			assertThat(TransitScheduleUtils.getStopEgressTime(atA)).isEqualTo(30.0);
+		}
+		TransitStopFacility atB = s.getTransitSchedule().getFacilities().get(Id.create("cc_AB_B", TransitStopFacility.class));
+		assertThat(atB.getAttributes().getAsMap()).doesNotContainKeys("accessTime", "egressTime");
+	}
+
+	@Test
+	void onlyAPositiveTimeSetsItsAttribute() {
+		Scenario s = buildWithStationA(twoLines(0, 0, 60), 0, 20);
+		TransitStopFacility atA = s.getTransitSchedule().getFacilities().get(Id.create("cc_AB_A", TransitStopFacility.class));
+		assertThat(atA.getAttributes().getAsMap()).doesNotContainKey("accessTime").containsKey("egressTime");
+		assertThat(TransitScheduleUtils.getStopEgressTime(atA)).isEqualTo(20.0);
+	}
+
+	private static Scenario buildWithStationA(CablecarSpecification base, double access, double egress) {
 		List<Station> stations = base.stations().stream()
-				.map(s -> s.id().equals("A") ? new Station("A", "A", 0, 0, OptionalDouble.empty(), 60, 60) : s).toList();
+				.map(st -> st.id().equals("A") ? new Station("A", "A", 0, 0, OptionalDouble.empty(), access, egress) : st).toList();
 		Scenario s = emptyScenario();
 		CablecarSupplyBuilder.build(s, new CablecarSpecification(null, base.cabinTypes(), List.of(), List.of(), stations, base.lines()));
-		TransitStopFacility atA = s.getTransitSchedule().getFacilities().get(Id.create("cc_AB_A", TransitStopFacility.class));
-		TransitStopFacility atB = s.getTransitSchedule().getFacilities().get(Id.create("cc_AB_B", TransitStopFacility.class));
-		assertThat(TransitScheduleUtils.getStopAccessTime(atA)).isEqualTo(60.0);
-		assertThat(TransitScheduleUtils.getStopEgressTime(atA)).isEqualTo(60.0);
-		assertThat(atB.getAttributes().getAsMap()).doesNotContainKeys("accessTime", "egressTime");
+		return s;
 	}
 
 	private static Line line(String lineId, String routeId, String from, String to, double first, double last, double headway) {

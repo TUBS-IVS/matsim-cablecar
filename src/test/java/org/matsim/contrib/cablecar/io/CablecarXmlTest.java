@@ -120,6 +120,25 @@ class CablecarXmlTest {
 	}
 
 	@Test
+	void defaultStationWritesNeitherTimeAndExplicitZeroEgressIsKept() throws IOException {
+		CablecarSpecification plain = CablecarReader.read(resource("grid-cablecar.xml"));
+		CablecarWriter.write(plain, utils.getOutputDirectory() + "plain.xml");
+		String text = Files.readString(new File(utils.getOutputDirectory() + "plain.xml").toPath());
+		assertThat(text).doesNotContain("accessSeconds").doesNotContain("egressSeconds");
+
+		URL url = variant("zero-egress.xml", "<station id=\"B\" name=\"Middle\"",
+				"<station id=\"B\" accessSeconds=\"60\" egressSeconds=\"0\" name=\"Middle\"");
+		CablecarSpecification spec = CablecarReader.read(url);
+		assertThat(spec.station("B").egressSeconds()).isZero();
+		CablecarWriter.write(spec, utils.getOutputDirectory() + "zero-egress-out.xml");
+		String out = Files.readString(new File(utils.getOutputDirectory() + "zero-egress-out.xml").toPath());
+		assertThat(out).contains("egressSeconds=\"0.0\"");
+		Station b = CablecarReader.read(fileUrl(utils.getOutputDirectory() + "zero-egress-out.xml")).station("B");
+		assertThat(b.accessSeconds()).isEqualTo(60.0);
+		assertThat(b.egressSeconds()).isZero();
+	}
+
+	@Test
 	void egressDefaultsToAccess() throws IOException {
 		URL url = variant("access.xml", "<station id=\"B\" name=\"Middle\"", "<station id=\"B\" accessSeconds=\"45\" name=\"Middle\"");
 		Station b = CablecarReader.read(url).station("B");
