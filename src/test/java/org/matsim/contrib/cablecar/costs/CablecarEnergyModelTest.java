@@ -23,8 +23,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
+
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.LoggerConfig;
+import org.apache.logging.log4j.core.config.Property;
 
 import org.junit.jupiter.api.Test;
 import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.EnergyInputs;
@@ -116,12 +126,12 @@ class CablecarEnergyModelTest {
 		return CablecarEnergyModel.perHour(inputs, parameters).stream().mapToDouble(HourEnergy::pElKw).average().orElseThrow();
 	}
 
-
 	/** The factor of the rolling term: (anchor power x efficiency - auxiliaries - gravity) / rolling power, the anchor having no net gravity. */
 	private static double factor(double anchorKw, EnergyInputs inputs, EnergyParameters p) {
 		HourEnergy h = CablecarEnergyModel.perHour(inputs, p.withCalibrationFactor(1.0)).get(0);
 		return (anchorKw * p.driveEfficiency() - h.pAuxKw() - h.pGravKw()) / h.pRollKw();
 	}
+
 	@Test
 	void calibrationFactorsReproduceTheAnchors() {
 		CostParameters costs = CostParametersReader.readDefaults();
@@ -158,7 +168,6 @@ class CablecarEnergyModelTest {
 		assertThat(perKm.get(2).hour()).isEqualTo(9);
 	}
 
-
 	@Test
 	void inputsAreChecked() {
 		assertThatThrownBy(() -> new EnergyInputs(1000, 2, 10, 0.0, List.of(), Map.of(), 8, 8)).isInstanceOf(IllegalArgumentException.class)
@@ -172,9 +181,51 @@ class CablecarEnergyModelTest {
 		SectionHourLoad outside = new SectionHourLoad("s", 3, 500, 0, 1000);
 		SectionHourLoad noHeight = new SectionHourLoad("other", 8, 500, 0, 1000);
 		EnergyInputs inputs = new EnergyInputs(1000, 2, 10, 5.0, List.of(outside, noHeight), Map.of("s", 100.0), 8, 8);
+		List<String> warnings = new ArrayList<>();
 
-		assertThat(CablecarEnergyModel.perHour(inputs, plain(false))).singleElement().satisfies(h -> assertThat(h.pGravKw()).isZero());
+		List<HourEnergy> hours = withWarnings(warnings, () -> CablecarEnergyModel.perHour(inputs, plain(false)));
+
+		assertThat(hours).singleElement().satisfies(h -> assertThat(h.pGravKw()).isZero());
+		assertThat(warnings).hasSize(2);
+		assertThat(warnings).anySatisfy(w -> assertThat(w).contains("no height difference").contains("other"));
+		assertThat(warnings).anySatisfy(w -> assertThat(w).contains("1 section loads lie outside the hours 8 to 8"));
 	}
+
+	@Test
+	void aCleanRunWarnsAboutNothing() {
+		EnergyInputs inputs = new EnergyInputs(1000, 2, 10, 5.0, List.of(new SectionHourLoad("s", 8, 10, 10, 1000)), Map.of("s", 100.0), 8, 8);
+		List<String> warnings = new ArrayList<>();
+
+		withWarnings(warnings, () -> CablecarEnergyModel.perHour(inputs, plain(false)));
+
+		assertThat(warnings).isEmpty();
+	}
+
+	/** Runs the action and collects the warnings of the energy model's logger. */
+	private static <T> T withWarnings(List<String> warnings, Supplier<T> action) {
+		String loggerName = CablecarEnergyModel.class.getName();
+		LoggerContext context = (LoggerContext) LogManager.getContext(false);
+		LoggerConfig loggerConfig = context.getConfiguration().getLoggerConfig(loggerName);
+		AbstractAppender appender = new AbstractAppender("cablecarEnergyWarnings", null, null, true, Property.EMPTY_ARRAY) {
+			@Override
+			public void append(LogEvent event) {
+				if (event.getLoggerName().equals(loggerName) && event.getLevel() == Level.WARN) {
+					warnings.add(event.getMessage().getFormattedMessage());
+				}
+			}
+		};
+		appender.start();
+		loggerConfig.addAppender(appender, Level.WARN, null);
+		context.updateLoggers();
+		try {
+			return action.get();
+		} finally {
+			loggerConfig.removeAppender(appender.getName());
+			context.updateLoggers();
+			appender.stop();
+		}
+	}
+
 	private static EnergyInputs withLoads(EnergyInputs in, SectionHourLoad load) {
 		return new EnergyInputs(in.lineLengthM(), in.stations(), in.cabinsInService(), in.ropeSpeedMps(), List.of(load),
 				in.sectionHeightDifferenceM(), in.firstHour(), in.lastHour());

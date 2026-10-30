@@ -571,7 +571,7 @@ P_el(h)   = (max(calibrationFactor × P_roll + P_grav, 0) + stations × P_aux) /
   - BDG and TDG_TRI: the TDG factor, since bicable and tricable lines both run on track ropes **(designer's call)**.
 
   The plan computes the factors once, and a test pins them.
-- **Where the factor applies (coordinator's call, 2026-10-30).** The factor scales the rolling term only, not gravity, station auxiliaries or regeneration: the misfit against the anchors is a rolling-resistance question (monocable μ, assumed masses), while lifting passengers and running the stations are not uncertain in that way. Factor = (anchor kW × 0.90 − P_aux − P_grav) / P_roll. Values: MDG 1.704, TDG 0.332.- **Sign.** `P_el` stays signed per hour; a negative hour is net feed-in, and the cost model credits the signed kWh at the electricity price.
+- **Where the factor applies (coordinator's call, 2026-10-30).** The factor scales the rolling term only, not gravity, station auxiliaries or regeneration: the misfit against the anchors is a rolling-resistance question (monocable μ, assumed masses), while lifting passengers and running the stations are not uncertain in that way. Factor = (anchor kW × 0.90 − P_aux − P_grav) / P_roll. Values: MDG 1.704, TDG 0.332.
 - **Sign.** `P_el` stays signed per hour; a negative hour is net feed-in, and the cost model credits the signed kWh at the electricity price.
 - **Regeneration.** Off by default, because no ropeway measurement was found.
 - **Alternatives,** selectable per technology for quick estimates:
@@ -839,7 +839,8 @@ The plan takes its values from there.
 | Station auxiliaries | 15 kW per station | 20 kW per station | unsourced |
 
 BDG and TDG_TRI use the TDG masses scaled by cabin size, and their capex is TDG's 40 M USD per km (TDG_TRI) or the interpolated 30 M (BDG) **(designer's call)**.
-**Shipped masses (note).** The defaults use the Table B-14 guide values, not the assumptions in the table above: MDG cabin 500 kg and rope 10 kg/m, TDG cabin 3,500 kg and rope 8 kg/m; see `docs/costs.md`.
+
+**Shipped masses (note).** The defaults use the Table B-14 guide values, not the assumptions in the table above: MDG cabin 500 kg and rope 10 kg/m, TDG cabin 3,500 kg and rope 8 kg/m; BDG ships the TDG masses unscaled; see `docs/costs.md`.
 
 | Value | Source | Confidence |
 |---|---|---|

@@ -144,7 +144,7 @@ The physics model of the hourly energy (design section 12.3, `CablecarEnergyMode
 - BDG and TDG_TRI take the TDG factor, because bicable and tricable lines both run on track ropes (design 12.3). BDG masses are the TDG values, unscaled.
 - The factors depend on the energy inputs. A user cost file is merged key by key with the defaults, so an overridden mass or the auxiliaries change the model but not the factor; override the factor too. If a cost file overrides a mass or the auxiliaries, the factor still fits the defaults' inputs, not the override.
 - The anchors are planning figures (status L), the Wuppertal hours, load and the height flows are assumptions, and Bonn's height difference is unknown.
-- Wuppertal: the research notes give a net gravity power of about 14 kW; the symmetric-flow assumption leaves it out, which would lower the TDG factor by about 1.5 %.
+- Wuppertal: the research notes give a net gravity power of about 14 kW; the symmetric-flow assumption leaves it out, which would lower the TDG factor by about 5 % (0.332 to 0.316: (279.3 - 14) / 841 kW of rolling power).
 - The uncalibrated TDG model gives about 1,000 kW, which lies inside the 600 to 1,000 kW that the Wuppertal review quotes. So the 377 kW anchor itself is a doubt, and the TDG factor of 0.33 may fit a low planning figure.
 - The hourly power `pElKw` is signed. With regeneration on, a negative hour is net feed-in; a cost model sums the signed kWh and credits them at the electricity price.
 - The modes `perCabinHour` and `kwPerKm` do not use the factor. The caller of `CablecarEnergyModel.perHour` chooses the mode; the parameter file has no mode.
