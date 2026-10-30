@@ -554,8 +554,8 @@ m_mov(h)  = ropeMass × 2L + cabinsInService × (cabinMass + passengersPerCabin(
 μ(v)      = 0.0096 + 0.0052 s/m × v
 P_roll(h) = μ(v) × g × m_mov(h) × v × (1 + 0.04)                        // 4 % air resistance
 P_grav(h) = g × 80 kg × Σ_sections Δh_s × (upFlow_s(h) − downFlow_s(h)) / 3600
-P_el(h)   = calibrationFactor × (max(P_roll + P_grav, 0) + stations × P_aux) / 0.90
-            − regenEnabled × regenEfficiency × max(−(P_roll + P_grav), 0)
+P_el(h)   = (max(calibrationFactor × P_roll + P_grav, 0) + stations × P_aux) / 0.90
+            − regenEnabled × regenEfficiency × max(−(calibrationFactor × P_roll + P_grav), 0)
 ```
 
 - **Inputs from the run:**
@@ -571,6 +571,8 @@ P_el(h)   = calibrationFactor × (max(P_roll + P_grav, 0) + stations × P_aux) /
   - BDG and TDG_TRI: the TDG factor, since bicable and tricable lines both run on track ropes **(designer's call)**.
 
   The plan computes the factors once, and a test pins them.
+- **Where the factor applies (coordinator's call, 2026-10-30).** The factor scales the rolling term only, not gravity, station auxiliaries or regeneration: the misfit against the anchors is a rolling-resistance question (monocable μ, assumed masses), while lifting passengers and running the stations are not uncertain in that way. Factor = (anchor kW × 0.90 − P_aux − P_grav) / P_roll. Values: MDG 1.704, TDG 0.332.- **Sign.** `P_el` stays signed per hour; a negative hour is net feed-in, and the cost model credits the signed kWh at the electricity price.
+- **Sign.** `P_el` stays signed per hour; a negative hour is net feed-in, and the cost model credits the signed kWh at the electricity price.
 - **Regeneration.** Off by default, because no ropeway measurement was found.
 - **Alternatives,** selectable per technology for quick estimates:
   - `perCabinHour`: 7.0 kWh per cabin-hour for MDG (Bonn 7.6, ski line 5.75);
@@ -837,6 +839,7 @@ The plan takes its values from there.
 | Station auxiliaries | 15 kW per station | 20 kW per station | unsourced |
 
 BDG and TDG_TRI use the TDG masses scaled by cabin size, and their capex is TDG's 40 M USD per km (TDG_TRI) or the interpolated 30 M (BDG) **(designer's call)**.
+**Shipped masses (note).** The defaults use the Table B-14 guide values, not the assumptions in the table above: MDG cabin 500 kg and rope 10 kg/m, TDG cabin 3,500 kg and rope 8 kg/m; see `docs/costs.md`.
 
 | Value | Source | Confidence |
 |---|---|---|

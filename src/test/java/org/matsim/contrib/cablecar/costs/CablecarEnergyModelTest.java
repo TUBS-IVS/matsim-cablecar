@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.costs;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import java.util.List;
@@ -63,6 +64,11 @@ class CablecarEnergyModelTest {
 
 		// 80 kg * 9.81 * 100 m * 100 persons / 3600 s = 2,180 W
 		assertThat(h.pGravKw()).isCloseTo(2.18, within(0.005));
+
+		// the factor scales the rolling term only: with an efficiency of 0.9 the same persons, going up instead of half each way, cost 2.18 / 0.9 = 2.42 kW more
+		EnergyParameters withDrive = new EnergyParameters(Mode.PHYSICS, 0.0096, 0.0052, 0.9, 0.04, 80, 500, 10.0, 0, 1.0, false, 0.8, 7.0, 150);
+		double empty = CablecarEnergyModel.perHour(withLoads(inputs, new SectionHourLoad("s", 8, 50, 50, 1000)), withDrive).get(0).pElKw();
+		assertThat(CablecarEnergyModel.perHour(inputs, withDrive).get(0).pElKw() - empty).isCloseTo(2.42, within(0.005));
 
 		// the same persons going down give the same power with the opposite sign; equal flows cancel
 		SectionHourLoad down = new SectionHourLoad("s", 8, 0, 100, 1000);
@@ -110,11 +116,17 @@ class CablecarEnergyModelTest {
 		return CablecarEnergyModel.perHour(inputs, parameters).stream().mapToDouble(HourEnergy::pElKw).average().orElseThrow();
 	}
 
+
+	/** The factor of the rolling term: (anchor power x efficiency - auxiliaries - gravity) / rolling power, the anchor having no net gravity. */
+	private static double factor(double anchorKw, EnergyInputs inputs, EnergyParameters p) {
+		HourEnergy h = CablecarEnergyModel.perHour(inputs, p.withCalibrationFactor(1.0)).get(0);
+		return (anchorKw * p.driveEfficiency() - h.pAuxKw() - h.pGravKw()) / h.pRollKw();
+	}
 	@Test
 	void calibrationFactorsReproduceTheAnchors() {
 		CostParameters costs = CostParametersReader.readDefaults();
-		double mdg = 725 / average(bonn(), EnergyParameters.of(costs, "MDG").withCalibrationFactor(1.0));
-		double tdg = 377 / average(wuppertal(), EnergyParameters.of(costs, "TDG").withCalibrationFactor(1.0));
+		double mdg = factor(725, bonn(), EnergyParameters.of(costs, "MDG"));
+		double tdg = factor(377, wuppertal(), EnergyParameters.of(costs, "TDG"));
 
 		// the factors in the defaults are the ones the anchor inputs give
 		assertThat(costs.cablecar("MDG").calibrationFactor().value()).isCloseTo(mdg, within(1e-4));
@@ -146,6 +158,23 @@ class CablecarEnergyModelTest {
 		assertThat(perKm.get(2).hour()).isEqualTo(9);
 	}
 
+
+	@Test
+	void inputsAreChecked() {
+		assertThatThrownBy(() -> new EnergyInputs(1000, 2, 10, 0.0, List.of(), Map.of(), 8, 8)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("rope speed");
+		assertThatThrownBy(() -> new EnergyInputs(1000, 2, 10, 5.0, List.of(), Map.of(), 9, 8)).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("first hour");
+	}
+
+	@Test
+	void loadsOutsideTheHoursAreIgnoredAndSectionsWithoutHeightAreFlat() {
+		SectionHourLoad outside = new SectionHourLoad("s", 3, 500, 0, 1000);
+		SectionHourLoad noHeight = new SectionHourLoad("other", 8, 500, 0, 1000);
+		EnergyInputs inputs = new EnergyInputs(1000, 2, 10, 5.0, List.of(outside, noHeight), Map.of("s", 100.0), 8, 8);
+
+		assertThat(CablecarEnergyModel.perHour(inputs, plain(false))).singleElement().satisfies(h -> assertThat(h.pGravKw()).isZero());
+	}
 	private static EnergyInputs withLoads(EnergyInputs in, SectionHourLoad load) {
 		return new EnergyInputs(in.lineLengthM(), in.stations(), in.cabinsInService(), in.ropeSpeedMps(), List.of(load),
 				in.sectionHeightDifferenceM(), in.firstHour(), in.lastHour());

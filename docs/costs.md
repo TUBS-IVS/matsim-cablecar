@@ -119,14 +119,13 @@ The energy model inputs are also in the cable car blocks (they are the same at b
 | `ropeMassKgPerM` | 10 | 8 | 8 | 8 | same | A2 pdf p15 / printed p12, Table B-14: Förderseil 10 kg per m, Zugseil 8 kg per m. |
 | `kwhPerCabinHour` | 7.0 | 8.0 | 8.5 | 8.5 | MDG, TDG, TDG_TRI derived; BDG unsourced | MDG: Bonn 7.6, ski line 5.75. TDG: Wuppertal 8.6 (A8a pdf p17 / printed p11). BDG: interpolated. |
 | `kwPerKmOfLine` | 150 | 140 | 137 | 137 | same | MDG: Doha 125 to 150, Bonn 191. TDG: Wuppertal 2.2 GWh a year over 16 h x 365 on 2.75 km. BDG: interpolated. |
-| `calibrationFactor` | 1.57678 | 0.37657 | 0.37657 | 0.37657 | derived | B1, B4 (MDG), A8, A8a (TDG, BDG and TDG_TRI): see "Energy calibration" below |
+| `calibrationFactor` | 1.70446 | 0.33209 | 0.33209 | 0.33209 | derived | B1, B4 (MDG), A8, A8a (TDG, BDG and TDG_TRI): see "Energy calibration" below |
 
 The cable car cost formulas are those of the design (section 12.2): capital is the sum over the three components of share x capex x AF(*i*, *n*) / 365, with AF(*i*, *n*) = *i* / (1 − (1 + *i*)^−*n*). With the default split and 1.7 % the blended factor is 0.0417 per year. The calibration factors of the energy model are explained under "Energy calibration".
 
-
 ### Energy calibration
 
-The physics model of the hourly energy (design section 12.3, `CablecarEnergyModel`) is multiplied by a `calibrationFactor` per technology, so that it reproduces the average power of its anchor line with that line's inputs. The factor is computed once from the inputs below and written into the defaults (status `derived`). A test (`CablecarEnergyModelTest.calibrationFactorsReproduceTheAnchors`) recomputes it and checks that the model gives 725 kW (Bonn) and 377 kW (Wuppertal) within 0.5 kW.
+The physics model of the hourly energy (design section 12.3, `CablecarEnergyModel`) scales its rolling term (not gravity, not the station auxiliaries, not regeneration) by a `calibrationFactor` per technology, so that it reproduces the average power of its anchor line with that line's inputs: factor = (anchor power x drive efficiency - auxiliary power - gravity power) / rolling power (coordinator's call, 2026-10-30). The factor is computed once from the inputs below and written into the defaults (status `derived`). A test (`CablecarEnergyModelTest.calibrationFactorsReproduceTheAnchors`) recomputes it and checks that the model gives 725 kW (Bonn) and 377 kW (Wuppertal) within 0.5 kW.
 
 | Input | MDG, anchor Bonn (B1, B4) | TDG, anchor Wuppertal (A8, A8a) |
 |---|---|---|
@@ -139,13 +138,17 @@ The physics model of the hourly energy (design section 12.3, `CablecarEnergyMode
 | Height difference | none given, taken as 0 | 165 m; equal flows up and down, so the net gravity power is 0 |
 | Cabin mass, rope mass, auxiliaries per station | 500 kg, 10 kg/m, 15 kW (defaults) | 3,500 kg, 8 kg/m, 20 kW (defaults) |
 | Average power of the anchor | 725 kW (4.5 GWh a year) | 377 kW (2.2 GWh a year) |
-| Factor | 1.57678 | 0.37657 |
+| Factor | 1.70446 | 0.33209 |
 
-- The MDG factor is above 1, as expected for the sourced resistance (design 12.3: the model is 17 to 36 % below Bonn). The TDG factor is below 1: with the Table B-14 cabin mass of 3,500 kg (3S guide value), 44 cabins and the sourced resistance, the uncalibrated model gives about 1,000 kW, 2.7 times the Wuppertal planning figure. The factor absorbs that, so for TDG it is a fitted constant and not a correction of a small gap.
+- The MDG factor is above 1, as expected for the sourced resistance (design 12.3: the model is 17 to 36 % below Bonn). The TDG factor is below 1: with the Table B-14 cabin mass of 3,500 kg (3S guide value), 44 cabins and the monocable resistance of Szlosarek et al. applied to a tricable line, the uncalibrated model gives about 1,000 kW, 2.7 times the Wuppertal planning figure. The factor absorbs that, so for TDG it is a fitted constant and not a correction of a small gap.
 - BDG and TDG_TRI take the TDG factor, because bicable and tricable lines both run on track ropes (design 12.3). BDG masses are the TDG values, unscaled.
-- The factors change when the energy inputs change. If a cost file overrides a mass or the auxiliaries, the factor still fits the defaults' inputs, not the override.
+- The factors depend on the energy inputs. A user cost file is merged key by key with the defaults, so an overridden mass or the auxiliaries change the model but not the factor; override the factor too. If a cost file overrides a mass or the auxiliaries, the factor still fits the defaults' inputs, not the override.
 - The anchors are planning figures (status L), the Wuppertal hours, load and the height flows are assumptions, and Bonn's height difference is unknown.
+- Wuppertal: the research notes give a net gravity power of about 14 kW; the symmetric-flow assumption leaves it out, which would lower the TDG factor by about 1.5 %.
+- The uncalibrated TDG model gives about 1,000 kW, which lies inside the 600 to 1,000 kW that the Wuppertal review quotes. So the 377 kW anchor itself is a doubt, and the TDG factor of 0.33 may fit a low planning figure.
+- The hourly power `pElKw` is signed. With regeneration on, a negative hour is net feed-in; a cost model sums the signed kWh and credits them at the electricity price.
 - The modes `perCabinHour` and `kwPerKm` do not use the factor. The caller of `CablecarEnergyModel.perHour` chooses the mode; the parameter file has no mode.
+
 ### Buses
 
 | Parameter | `diesel40ft_US` | `battery40ft_US` | `diesel12m_DE` | `battery12m_DE` |

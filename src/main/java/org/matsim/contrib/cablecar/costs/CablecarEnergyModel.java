@@ -23,6 +23,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
@@ -38,9 +43,12 @@ import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
  * mu(v)     = rollingResistanceBase + rollingResistancePerMps * v
  * P_roll(h) = mu(v) * g * m_mov(h) * v * (1 + airDragShareOfRolling)
  * P_grav(h) = g * paxMass * sum over sections of dh_s * (upFlow_s(h) - downFlow_s(h)) / 3600
- * P_el(h)   = calibrationFactor * (max(P_roll + P_grav, 0) + stations * stationAux) / driveEfficiency
- *             - regenEnabled * regenEfficiency * max(-(P_roll + P_grav), 0)
+ * P_el(h)   = (max(calibrationFactor * P_roll + P_grav, 0) + stations * stationAux) / driveEfficiency
+ *             - regenEnabled * regenEfficiency * max(-(calibrationFactor * P_roll + P_grav), 0)
  * </pre>
+ *
+ * The calibration factor scales the rolling term only (coordinator's call, 2026-10-30). {@code P_el} is signed: a
+ * negative hour is a net feed-in.
  *
  * The passengers per cabin are the passengers on the line at one time (the flows times the section length over the
  * rope speed) divided by the cabins in service. The other two modes are quick estimates: {@link Mode#PER_CABIN_HOUR}
@@ -48,6 +56,8 @@ import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
  * the mode, not the parameter file.
  */
 public final class CablecarEnergyModel {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarEnergyModel.class);
 
 	private static final double G = 9.81;
 
@@ -89,6 +99,12 @@ public final class CablecarEnergyModel {
 			Map<String, Double> sectionHeightDifferenceM, int firstHour, int lastHour) {
 
 		public EnergyInputs {
+			if (!(ropeSpeedMps > 0)) {
+				throw new IllegalArgumentException("the rope speed must be positive, but is " + ropeSpeedMps + " m/s");
+			}
+			if (firstHour > lastHour) {
+				throw new IllegalArgumentException("the first hour " + firstHour + " is after the last hour " + lastHour);
+			}
 			loads = List.copyOf(loads);
 			sectionHeightDifferenceM = Map.copyOf(sectionHeightDifferenceM);
 		}
@@ -153,10 +169,10 @@ public final class CablecarEnergyModel {
 	 * The energy of one clock hour. In the empirical modes only {@code pElKw} and {@code kWh} are set.
 	 *
 	 * @param hour the clock hour
-	 * @param pRollKw the rolling and air resistance power, before calibration
+	 * @param pRollKw the rolling and air resistance power, before calibration (the factor is applied inside {@code pElKw})
 	 * @param pGravKw the gravity power of the net upward flow; negative when more passengers go down
 	 * @param pAuxKw the auxiliary power of the stations
-	 * @param pElKw the electric power of the hour, after calibration and regeneration
+	 * @param pElKw the electric power of the hour, after calibration and regeneration; signed, negative is net feed-in
 	 * @param regeneratedKw the power fed back, zero when regeneration is off
 	 * @param kWh the energy of the hour, {@code pElKw} over one hour
 	 */
@@ -165,6 +181,7 @@ public final class CablecarEnergyModel {
 
 	/** The energy of every clock hour from the first to the last hour of the inputs. */
 	public static List<HourEnergy> perHour(EnergyInputs inputs, EnergyParameters parameters) {
+		warnAboutLoads(inputs);
 		Map<Integer, List<SectionHourLoad>> byHour = new HashMap<>();
 		for (SectionHourLoad l : inputs.loads()) {
 			byHour.computeIfAbsent(l.hour(), h -> new ArrayList<>()).add(l);
@@ -178,6 +195,26 @@ public final class CablecarEnergyModel {
 			});
 		}
 		return result;
+	}
+
+	/** Warns once per call about loads whose section has no height (when heights are given) and loads outside the hour range. */
+	private static void warnAboutLoads(EnergyInputs in) {
+		Set<String> noHeight = new TreeSet<>();
+		int outside = 0;
+		for (SectionHourLoad l : in.loads()) {
+			if (!in.sectionHeightDifferenceM().isEmpty() && !in.sectionHeightDifferenceM().containsKey(l.sectionId())) {
+				noHeight.add(l.sectionId());
+			}
+			if (l.hour() < in.firstHour() || l.hour() > in.lastHour()) {
+				outside++;
+			}
+		}
+		if (!noHeight.isEmpty()) {
+			LOG.warn("energy model: no height difference for the sections {}; they are taken as flat", noHeight);
+		}
+		if (outside > 0) {
+			LOG.warn("energy model: {} section loads lie outside the hours {} to {} and are ignored", outside, in.firstHour(), in.lastHour());
+		}
 	}
 
 	private static HourEnergy empirical(int hour, double kw) {
@@ -198,9 +235,9 @@ public final class CablecarEnergyModel {
 		double pRollKw = mu * G * massKg * v * (1 + p.airDragShareOfRolling()) / 1000.0;
 		double pGravKw = G * p.paxMassKg() * netUpMetres / 3600.0 / 1000.0;
 		double pAuxKw = in.stations() * p.stationAuxKw();
-		double mechanical = pRollKw + pGravKw;
+		double mechanical = p.calibrationFactor() * pRollKw + pGravKw;
 		double regeneratedKw = p.regenEnabled() ? p.regenEfficiency() * Math.max(-mechanical, 0) : 0;
-		double pElKw = p.calibrationFactor() * (Math.max(mechanical, 0) + pAuxKw) / p.driveEfficiency() - regeneratedKw;
+		double pElKw = (Math.max(mechanical, 0) + pAuxKw) / p.driveEfficiency() - regeneratedKw;
 		return new HourEnergy(hour, pRollKw, pGravKw, pAuxKw, pElKw, regeneratedKw, pElKw);
 	}
 }
