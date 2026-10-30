@@ -23,8 +23,12 @@ import java.net.URL;
 import java.util.Map;
 
 import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.google.inject.Key;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.fare.PtFareHandler;
@@ -44,6 +48,8 @@ import org.matsim.core.controler.AbstractModule;
  * {@code COSTS} if a transit line is mapped to a bus type that lacks labour parameters.
  */
 public final class CostModule extends AbstractModule {
+
+	private static final Logger LOG = LogManager.getLogger(CostModule.class);
 
 	private final boolean standalone;
 
@@ -77,8 +83,17 @@ public final class CostModule extends AbstractModule {
 		private final PtFareHandler handler;
 
 		@Inject
-		PtFareRevenue(PtFareHandler handler) {
+		PtFareRevenue(PtFareHandler handler, Injector injector) {
 			this.handler = handler;
+			if (!handlerBound(injector)) {
+				LOG.warn("the fare is on, but no FareModule binds the PtFareHandler as an event handler (install Cablecar.install or"
+						+ " FareModule): no fare is charged and the fare revenue of the cost files is 0");
+			}
+		}
+
+		/** Whether a module binds the fare handler explicitly; without it Guice would make an instance that sees no events. */
+		static boolean handlerBound(Injector injector) {
+			return injector.getExistingBinding(Key.get(PtFareHandler.class)) != null;
 		}
 
 		@Override

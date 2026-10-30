@@ -131,32 +131,93 @@ class CablecarDashboardTest {
 		}
 		assertDashboard(yaml);
 		// the extra files the views need are written next to the run's outputs
-		assertThat(run.resolve("cablecar_kpi_tiles.csv")).exists();
-		assertThat(run.resolve("cablecar_sankey.csv")).exists();
-		assertThat(run.resolve("cablecar_waiting_points.xyt.csv")).exists();
+		assertThat(run.resolve("analysis/cablecar/cablecar_kpi_tiles.csv")).exists();
+		assertThat(run.resolve("analysis/cablecar/cablecar_sankey.csv")).exists();
+		assertThat(run.resolve("analysis/cablecar/cablecar_waiting_points.xyt.csv")).exists();
 		// the transit viewer reads gzip: the zstd network and schedule of the run get gzip copies
-		assertThat(run.resolve("output_network.xml.gz")).exists();
-		assertThat(run.resolve("output_transitSchedule.xml.gz")).exists();
-		assertThat(Files.readString(yaml)).contains("network: output_network.xml.gz")
-			.contains("transitSchedule: output_transitSchedule.xml.gz");
+		assertThat(run.resolve("analysis/cablecar/output_network.xml.gz")).exists();
+		assertThat(run.resolve("analysis/cablecar/output_transitSchedule.xml.gz")).exists();
+		assertThat(Files.readString(yaml)).contains("network: analysis/cablecar/output_network.xml.gz")
+			.contains("transitSchedule: analysis/cablecar/output_transitSchedule.xml.gz");
+	}
+
+	/** SimWrapper configures the dashboard when the run starts: the files are then named, not there yet. */
+	@Test
+	void aDashboardGeneratedAtStartupNamesTheFilesTheRunWillWrite() throws IOException {
+		Path out = Path.of(utils.getOutputDirectory(), "startup");
+		Files.createDirectories(out);
+		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
+		config.controller().setLastIteration(3);
+		List<org.matsim.simwrapper.Dashboard> dashboards = new CablecarDashboardProvider().getDashboards(config, null);
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		dashboards.forEach(simWrapper::addDashboard);
+		simWrapper.generate(out);
+
+		String yaml = Files.readString(singleYaml(out));
+		assertThat(yaml).doesNotContain("not available for this run");
+		assertThat(yaml).contains("ITERS/it.3/3.cablecar_vehicles.json.gz", "ITERS/it.3/3.cablecar_costs.csv",
+			"ITERS/it.3/3.cablecar_transfers.csv", "analysis/cablecar/cablecar_kpi_tiles.csv",
+			"analysis/cablecar/cablecar_sankey.csv", "analysis/cablecar/cablecar_waiting_points.xyt.csv",
+			"analysis/cablecar/output_network.xml.gz");
+		assertThat(out.resolve("analysis")).doesNotExist();
+	}
+
+	/** The cable car analysis off: the run cannot make the files, so the views say so. */
+	@Test
+	void withTheAnalysisOffTheViewsAreTextBlocks() throws IOException {
+		Path out = Path.of(utils.getOutputDirectory(), "analysisoff");
+		Files.createDirectories(out);
+		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
+		org.matsim.core.config.ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setAnalysis(false);
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		new CablecarDashboardProvider().getDashboards(config, null).forEach(simWrapper::addDashboard);
+		simWrapper.generate(out);
+		String yaml = Files.readString(singleYaml(out));
+		assertThat(yaml).contains("not available for this run").doesNotContain("cablecar_kpi_tiles.csv");
+	}
+
+	/** The whole way: SimWrapperModule generates the dashboard at startup and computes the extra files at shutdown. */
+	@Test
+	void theDashboardOfARunWithSimWrapperHasEveryFileItNamesAfterShutdown() throws IOException {
+		Path run = gridRun("endtoend", true);
+		Path yaml = singleYaml(run);
+		assertThat(Files.readString(yaml)).doesNotContain("not available for this run");
+		assertDashboard(yaml);
+		assertThat(run.resolve("analysis/cablecar/cablecar_kpi_tiles.csv")).exists();
+	}
+
+	private static Path singleYaml(Path directory) throws IOException {
+		try (Stream<Path> files = Files.list(directory)) {
+			List<Path> yamls = files.filter(p -> p.getFileName().toString().matches("dashboard-.*\\.yaml")).toList();
+			assertThat(yamls).hasSize(1);
+			return yamls.getFirst();
+		}
 	}
 
 	@Test
-	void theProviderPathWritesAValidDashboard() throws IOException {
-		Path run = gridRun("provider");
-		Config config = CreateCablecarGridExample.createConfig(run.toString(), "fixture-6seat.xml");
-		List<org.matsim.simwrapper.Dashboard> dashboards = new CablecarDashboardProvider().getDashboards(config, null);
-		assertThat(dashboards).hasSize(1);
-
-		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
-		dashboards.forEach(simWrapper::addDashboard);
-		simWrapper.generate(run);
-		Path yaml;
-		try (Stream<Path> files = Files.list(run)) {
-			yaml = files.filter(p -> p.getFileName().toString().matches("dashboard-.*\\.yaml")).findFirst().orElseThrow();
+	void theEnergySeriesKeepTheGrossPowerDrawnAndTheNetPowerApart() throws IOException {
+		Path run = gridRun("energy");
+		CablecarDashboardCli.write(run, run);
+		Map<String, String> gross = new HashMap<>();
+		Path energy;
+		try (Stream<Path> files = Files.walk(run)) {
+			energy = files.filter(p -> p.getFileName().toString().endsWith("cablecar_energy.csv")).findFirst().orElseThrow();
 		}
-		assertDashboard(yaml);
-		assertThat(run.resolve("cablecar_kpi_tiles.csv")).exists();
+		// the hour of the grid run: the energy file has P_el net of the recuperation, the dashboard drawn = P_el + regenerated
+		List<String> lines = Files.readAllLines(energy);
+		String[] header = lines.getFirst().split(";", -1);
+		String[] first = lines.get(1).split(";", -1);
+		for (int i = 0; i < header.length; i++) {
+			gross.put(header[i], first[i]);
+		}
+		List<String> hourly = Files.readAllLines(run.resolve("analysis/cablecar/cablecar_energy_hourly.csv"));
+		assertThat(hourly.getFirst()).isEqualTo("hour;power drawn (kW);power recuperated (kW);net power (kW);energy (kWh)");
+		String[] row = hourly.get(1).split(";", -1);
+		double pEl = Double.parseDouble(gross.get("P_el"));
+		double regenerated = Double.parseDouble(gross.get("regenerated"));
+		assertThat(Double.parseDouble(row[1])).isCloseTo(pEl + regenerated, within(0.05));
+		assertThat(Double.parseDouble(row[2])).isCloseTo(regenerated, within(0.05));
+		assertThat(Double.parseDouble(row[3])).isCloseTo(pEl, within(0.05));
 	}
 
 	@Test
@@ -204,7 +265,7 @@ class CablecarDashboardTest {
 			cablecar.put(header[i], row[i]);
 		}
 		Map<String, Double> tiles = new HashMap<>();
-		for (String line : Files.readAllLines(run.resolve("cablecar_kpi_tiles.csv")).stream().skip(1).toList()) {
+		for (String line : Files.readAllLines(run.resolve("analysis/cablecar/cablecar_kpi_tiles.csv")).stream().skip(1).toList()) {
 			tiles.put(line.split(";")[0], Double.parseDouble(line.split(";")[1]));
 		}
 		assertThat(tiles.get("Cost per ride (USD)")).isCloseTo(Double.parseDouble(cablecar.get("costPerPassenger")), within(0.005));
@@ -235,7 +296,7 @@ class CablecarDashboardTest {
 
 		Map<String, String> stats = lastRow(run.resolve("cablecar_stats.csv"));
 		Map<String, Double> tiles = new HashMap<>();
-		for (String line : Files.readAllLines(run.resolve("cablecar_kpi_tiles.csv")).stream().skip(1).toList()) {
+		for (String line : Files.readAllLines(run.resolve("analysis/cablecar/cablecar_kpi_tiles.csv")).stream().skip(1).toList()) {
 			String[] cells = line.split(";");
 			tiles.put(cells[0], Double.parseDouble(cells[1]));
 		}
@@ -260,7 +321,7 @@ class CablecarDashboardTest {
 		double access = 0;
 		double between = 0;
 		double egress = 0;
-		for (String line : Files.readAllLines(run.resolve("cablecar_sankey.csv")).stream().skip(1).toList()) {
+		for (String line : Files.readAllLines(run.resolve("analysis/cablecar/cablecar_sankey.csv")).stream().skip(1).toList()) {
 			String[] cells = line.split(";");
 			double value = Double.parseDouble(cells[2]);
 			if (cells[0].startsWith("Access:")) {
@@ -342,12 +403,25 @@ class CablecarDashboardTest {
 
 	/** One iteration of the grid example with the events file, in the output directory of the test. */
 	private Path gridRun(String name) {
+		return gridRun(name, false);
+	}
+
+	/** As {@link #gridRun(String)}; with {@code simWrapper} the run has the SimWrapper module, which writes the dashboard. */
+	private Path gridRun(String name, boolean simWrapper) {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
 		config.controller().setLastIteration(0);
 		config.controller().setWriteEventsInterval(1);
+		if (simWrapper) {
+			org.matsim.core.config.ConfigUtils.addOrGetModule(config, org.matsim.simwrapper.SimWrapperConfigGroup.class)
+				.setDefaultDashboards(org.matsim.simwrapper.SimWrapperConfigGroup.DefaultDashboardsMode.disabled);
+		}
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 8, 0.0, 0.0, "fixed_");
-		SimulationRun.run(scenario, new CablecarModule());
+		if (simWrapper) {
+			SimulationRun.run(scenario, new CablecarModule(), new org.matsim.simwrapper.SimWrapperModule());
+		} else {
+			SimulationRun.run(scenario, new CablecarModule());
+		}
 		return Path.of(utils.getOutputDirectory(), name);
 	}
 }

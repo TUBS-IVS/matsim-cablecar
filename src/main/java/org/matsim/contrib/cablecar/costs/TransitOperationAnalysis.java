@@ -100,7 +100,7 @@ public final class TransitOperationAnalysis implements TransitDriverStartsEventH
 
 	private final Scenario scenario;
 	private final Map<String, RouteGeometry> geometries = new HashMap<>();
-	private final Map<Id<Vehicle>, Run> runs = new HashMap<>();
+	private final Map<Id<Vehicle>, Run> runs = new TreeMap<>(); // ordered by vehicle id: the float sums are then the same live and in a re-analysis
 	private final List<Summary> finished = new ArrayList<>();
 	private int unmatchedArrivals;
 	private int stopsWithoutPosition;
