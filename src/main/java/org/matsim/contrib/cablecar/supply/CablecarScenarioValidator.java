@@ -235,10 +235,11 @@ public final class CablecarScenarioValidator {
 	public static List<ValidationProblem> fareWarnings(Config config) {
 		List<ValidationProblem> warnings = new ArrayList<>();
 		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
 		if (group instanceof CablecarConfigGroup cablecar) {
 			FareParameterSet fare = cablecar.getFareParameters();
 			if (fare.getCablecarSurcharge() > 0 && fare.isSurchargeInRouting()
-					&& ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).isUseCapacityConstraints()) {
+					&& raptor instanceof SwissRailRaptorConfigGroup rr && rr.isUseCapacityConstraints()) {
 				warnings.add(new ValidationProblem(Code.FARE, "config cablecar, parameter set fare",
 						"the cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker "
 								+ "would charge it into the score a second time"));

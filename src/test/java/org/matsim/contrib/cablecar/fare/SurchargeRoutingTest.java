@@ -64,13 +64,18 @@ class SurchargeRoutingTest {
 
 	@Test
 	void aHighSurchargeMovesTheTripToTheBus() {
-		assertThat(lineIds(0, true, "free")).contains("cc_L1").doesNotContain("direct");
-		assertThat(lineIds(20, true, "dear")).contains("direct").doesNotContain("cc_L1");
+		assertThat(lineIds(0, true, "free", false)).contains("cc_L1").doesNotContain("direct");
+		assertThat(lineIds(20, true, "dear", false)).contains("direct").doesNotContain("cc_L1");
 	}
 
 	@Test
 	void theSurchargeStaysOutOfRoutingWhenSwitchedOff() {
-		assertThat(lineIds(20, false, "off")).contains("cc_L1").doesNotContain("direct");
+		assertThat(lineIds(20, false, "off", false)).contains("cc_L1").doesNotContain("direct");
+	}
+
+	@Test
+	void theTravellerStillTakesTheCableCarWithCapacityLearningOn() {
+		assertThat(lineIds(20, true, "capacity", true)).contains("cc_L1").doesNotContain("direct");
 	}
 
 	/** With capacity learning on, the surcharge stays out of routing and the validator warns under FARE. */
@@ -115,12 +120,8 @@ class SurchargeRoutingTest {
 	}
 
 	/** The pt lines of the routed plan of one traveller who leaves at 07:30 from the cable car's valley station to the hill. */
-	private List<String> lineIds(double surcharge, boolean inRouting, String name) {
-		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name + "/", "grid-cablecar.xml");
-		FareParameterSet fare = new FareParameterSet();
-		fare.setCablecarSurcharge(surcharge);
-		fare.setSurchargeInRouting(inRouting);
-		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fare);
+	private List<String> lineIds(double surcharge, boolean inRouting, String name, boolean capacityConstraints) {
+		Config config = surchargeConfig(name, surcharge, inRouting, capacityConstraints);
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		CreateCablecarGridExample.addRoutedTravelers(scenario, "t_", 1, A, HILL, Time.parseTime("07:30:00"), 0);
 		Controler controler = new Controler(scenario);

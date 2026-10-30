@@ -36,6 +36,7 @@ import org.matsim.vehicles.Vehicle;
  * {@code cablecarSurcharge x marginalUtilityOfMoney} (a positive disutility) to the default in-vehicle cost; every other
  * vehicle costs what the default calculator says. It keeps no state, because the router factory is shared by all
  * routing threads. {@link FareModule} binds it only if the surcharge is above 0 and {@code surchargeInRouting} is on.
+ * The global {@code marginalUtilityOfMoney} is used; values of single subpopulations are ignored.
  * <p>
  * Capacity learning: with {@code SwissRailRaptor.useCapacityConstraints} on, SwissRailRaptor's {@code OccupancyTracker}
  * would call this calculator too, because it is not the default one, and turn the difference to the default cost into a

@@ -62,7 +62,9 @@ public final class FareModule extends AbstractModule {
 	public void install() {
 		CablecarScenarioValidator.requireValid(CablecarScenarioValidator.validateFare(getConfig()));
 		FareParameterSet fare = ConfigUtils.addOrGetModule(getConfig(), CablecarConfigGroup.class).getFareParameters();
-		CablecarScenarioValidator.fareWarnings(getConfig()).forEach(w -> LOG.warn("warning in the fare settings, {}", w));
+		if (cablecars) {
+			CablecarScenarioValidator.fareWarnings(getConfig()).forEach(w -> LOG.warn("warning in the fare settings, {}", w));
+		}
 		boolean capacityLearning = ConfigUtils.addOrGetModule(getConfig(), SwissRailRaptorConfigGroup.class)
 			.isUseCapacityConstraints();
 		if (fare.getFare() > 0 || fare.getCablecarSurcharge() > 0) {

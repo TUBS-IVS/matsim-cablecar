@@ -36,7 +36,7 @@ The parameter set `fare` of the `cablecar` group charges one pt fare per trip, w
 |---|---|---|
 | `fare` | number >= 0, 0 (off) | Money per pt trip. |
 | `cablecarSurcharge` | number >= 0, 0 | Extra money per pt trip with at least one cable car ride. |
-| `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge: it adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. |
+| `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge: it adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. |
 | `transactionPartner` | string, `pt operator` | Written into the money events. |
 | parameter set `fareClass` | none | A fare by age: `minAge`, `maxAge` (both inclusive) and `fare`. The age is the person attribute `age`. A person without the attribute, or outside all classes, pays `fare`. |
 
