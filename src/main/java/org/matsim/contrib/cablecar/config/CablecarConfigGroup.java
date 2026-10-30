@@ -73,7 +73,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		comments.put(SAMPLE_SIZE, "The population sample f in (0, 1] (design section 11). Below 1, every agent who joins a "
 				+ "cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, "
 				+ "take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. "
-				+ "Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. Default: 1.");
+				+ "Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least 0.001 (999 companions per agent). Default: 1.");
 		return comments;
 	}
 

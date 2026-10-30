@@ -94,6 +94,9 @@ class CablecarEventsTest {
 		assertThat(closed.getOccupancy()).isEqualTo(6);
 		assertThat(closed.getStillWaiting()).isEqualTo(3);
 		assertThat(closed.getReason()).isEqualTo(CloseReason.HEAD_DID_NOT_FIT);
+		// a run at 100 % writes no companionsOnBoard, and reading gives 0
+		assertThat(closed.getAttributes()).doesNotContainKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD);
+		assertThat(closed.getCompanionsOnBoard()).isZero();
 	}
 
 	@Test

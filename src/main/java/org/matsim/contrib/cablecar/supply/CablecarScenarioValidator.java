@@ -29,6 +29,7 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareClassParameter
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.qsim.CablecarStopService;
+import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
@@ -224,26 +225,49 @@ public final class CablecarScenarioValidator {
 	}
 
 	/**
-	 * §11.2: a run is allowed at any sample size, but {@code cablecar.sampleSize} must lie in (0, 1], and capacity
-	 * learning is refused below 1, because SwissRailRaptor's OccupancyTracker sees real riders only.
+	 * §11.2: a run is allowed at any sample size, but {@code cablecar.sampleSize} must lie in
+	 * [{@value Companions#MIN_SAMPLE_SIZE}, 1], and capacity learning is refused below 1, because SwissRailRaptor's
+	 * OccupancyTracker sees real riders only. Groups read from a file without their registered classes are plain
+	 * {@link ConfigGroup}s; their parameters are read by name.
 	 */
 	private static void checkSampleSize(Config config, List<ValidationProblem> problems) {
-		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
-		if (!(group instanceof CablecarConfigGroup cablecar)) {
+		double f = sampleSize(config);
+		if (!Companions.isValidSampleSize(f)) {
+			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize must lie in ["
+					+ Companions.MIN_SAMPLE_SIZE + ", 1], but is " + f));
 			return;
 		}
-		double f = cablecar.getSampleSize();
-		if (!(f > 0 && f <= 1)) {
-			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar",
-					"cablecar.sampleSize must lie in (0, 1], but is " + f));
-			return;
-		}
-		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
-		if (f < 1 && raptor instanceof SwissRailRaptorConfigGroup rr && rr.isUseCapacityConstraints()) {
+		if (f < 1 && useCapacityConstraints(config)) {
 			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize " + f
 					+ " is below 1 while swissRailRaptor.useCapacityConstraints is on; capacity learning sees real riders "
 					+ "only and does not support companions"));
 		}
+	}
+
+	/** {@code cablecar.sampleSize}, from a typed or a plain group; 1 without one, NaN if it cannot be read. */
+	private static double sampleSize(Config config) {
+		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
+		if (group instanceof CablecarConfigGroup cablecar) {
+			return cablecar.getSampleSize();
+		}
+		String value = group == null ? null : group.getParams().get("sampleSize");
+		if (value == null) {
+			return 1.0;
+		}
+		try {
+			return Double.parseDouble(value.trim());
+		} catch (NumberFormatException e) {
+			return Double.NaN;
+		}
+	}
+
+	/** {@code swissRailRaptor.useCapacityConstraints}, from a typed or a plain group; false without one. */
+	private static boolean useCapacityConstraints(Config config) {
+		ConfigGroup raptor = config.getModules().get(SwissRailRaptorConfigGroup.GROUP);
+		if (raptor instanceof SwissRailRaptorConfigGroup rr) {
+			return rr.isUseCapacityConstraints();
+		}
+		return raptor != null && Boolean.parseBoolean(raptor.getParams().get("useCapacityConstraints"));
 	}
 
 	/**
@@ -252,8 +276,7 @@ public final class CablecarScenarioValidator {
 	 */
 	public static List<ValidationProblem> sampleSizeWarnings(Config config) {
 		List<ValidationProblem> warnings = new ArrayList<>();
-		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
-		double f = group instanceof CablecarConfigGroup cablecar ? cablecar.getSampleSize() : 1.0;
+		double f = sampleSize(config);
 		if (f != config.qsim().getFlowCapFactor()) {
 			warnings.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize " + f
 					+ " differs from qsim.flowCapFactor " + config.qsim().getFlowCapFactor()));

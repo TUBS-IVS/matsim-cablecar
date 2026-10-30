@@ -43,6 +43,7 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
@@ -731,7 +732,7 @@ class CablecarScenarioValidatorTest {
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
 		assertThat(CablecarScenarioValidator.sampleSizeWarnings(config)).isEmpty();
 
-		for (double outside : new double[] { 0.0, -0.5, 1.5, Double.NaN }) {
+		for (double outside : new double[] { 0.0, 0.0009, -0.5, 1.5, Double.NaN }) {
 			cablecar.setSampleSize(outside);
 			assertOnly(Code.SAMPLE_SIZE, "config cablecar");
 		}
@@ -742,6 +743,36 @@ class CablecarScenarioValidatorTest {
 		assertOnly(Code.SAMPLE_SIZE, "config cablecar");
 		cablecar.setSampleSize(1.0);
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		cablecar.setSampleSize(Companions.MIN_SAMPLE_SIZE);
+		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(false);
+		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+	}
+
+	/** Both settings are read by name from groups loaded without their registered classes. */
+	@Test
+	void sampleSizeChecksReadUntypedGroups() throws Exception {
+		init();
+		config.removeModule(CablecarConfigGroup.GROUP_NAME);
+		config.removeModule(SwissRailRaptorConfigGroup.GROUP);
+		ConfigGroup cablecar = new ConfigGroup(CablecarConfigGroup.GROUP_NAME);
+		cablecar.addParam("sampleSize", "0.1");
+		config.addModule(cablecar);
+		ConfigGroup raptor = new ConfigGroup(SwissRailRaptorConfigGroup.GROUP);
+		raptor.addParam("useCapacityConstraints", "true");
+		config.addModule(raptor);
+		assertThat(config.getModules().get(CablecarConfigGroup.GROUP_NAME)).isNotInstanceOf(CablecarConfigGroup.class);
+
+		assertThat(CablecarScenarioValidator.validateConfig(config)).extracting(ValidationProblem::code)
+				.containsExactly(Code.SAMPLE_SIZE);
+		assertThat(CablecarScenarioValidator.validateConfig(config).get(0).message()).contains("useCapacityConstraints");
+		assertThat(CablecarScenarioValidator.sampleSizeWarnings(config)).extracting(ValidationProblem::code)
+				.containsExactly(Code.SAMPLE_SIZE);
+
+		raptor.addParam("useCapacityConstraints", "false");
+		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		cablecar.addParam("sampleSize", "0.0001");
+		assertThat(CablecarScenarioValidator.validateConfig(config)).extracting(ValidationProblem::message)
+				.singleElement().asString().contains("0.001");
 	}
 
 	@Test

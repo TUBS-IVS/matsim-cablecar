@@ -13,7 +13,7 @@ The `cablecar` config group has four parameters and the parameter set `fare`. Th
 | `writeGeometry` | boolean, true | Write the geometry once at startup. A section with one point after removing repeated points is left out, with a warning, because a LineString needs two. |
 | `analysis` | boolean, true | Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off. |
 | `outsideWaitingUtilsPerHour` | double, 0 | Utility per hour of waiting outside a full waiting area. A disutility is negative, for example -1. Each walk-in throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` with this rate times the hours outside. One value for all stations; 0 switches it off. See [Model](model.md#waiting-area-limit). |
-| `sampleSize` | double in (0, 1], 1 | The population sample *f*. Below 1, every agent who joins a cable car queue brings 1/*f* − 1 companions, who queue, take seats, ride and alight like persons but are not MATSim agents. Set it to `qsim.flowCapacityFactor`; the validator warns if they differ. Not supported with capacity learning. See [Model](model.md#samples-below-100-). |
+| `sampleSize` | double in [0.001, 1], 1 | The population sample *f*; at least 0.001, which brings 999 companions per agent. Below 1, every agent who joins a cable car queue brings 1/*f* − 1 companions, who queue, take seats, ride and alight like persons but are not MATSim agents. Set it to `qsim.flowCapacityFactor`; the validator warns if they differ. Not supported with capacity learning. See [Model](model.md#samples-below-100-). |
 
 In a config file the group looks like this:
 
@@ -77,7 +77,7 @@ The existing groups stay in charge, and the cable car module never changes them 
 | `qsim.timeStepSize` = 1 | `TIME_STEP` |
 | `controller.mobsim` = `qsim` (no DSim, no Hermes) | `MOBSIM` |
 | `qsim.numberOfThreads` = 1 | `THREADS` |
-| `cablecar.sampleSize` in (0, 1], and 1 while `swissRailRaptor.useCapacityConstraints` is on; a `cablecar.sampleSize` other than `qsim.flowCapFactor` is only a warning | `SAMPLE_SIZE` |
+| `cablecar.sampleSize` in [0.001, 1], and 1 while `swissRailRaptor.useCapacityConstraints` is on; a `cablecar.sampleSize` other than `qsim.flowCapFactor` is only a warning | `SAMPLE_SIZE` |
 | `transit.useTransit` and `transit.usingTransitInMobsim` true | `TRANSIT_OFF` |
 | `swissRailRaptor.transferCalculation` = `Initial` (the default); only then Raptor honours the boarding and alighting flags of the route stops | `TRANSFER_CALCULATION` |
 | a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that `TransformationFactory` can transform to WGS84 (a fictional CRS such as `Atlantis` cannot), while `writeGeometry` is on or `writeAnalysisInterval > 0` | `GEO_TRANSFORM` |

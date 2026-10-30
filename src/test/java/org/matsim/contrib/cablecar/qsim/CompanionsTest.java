@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.qsim;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder.BY_VEHICLE_ID;
 
@@ -57,6 +58,7 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.events.EventsUtils;
 import org.matsim.core.utils.misc.Time;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.testcases.MatsimTestUtils;
 
 /** Companions for population samples below 100 % in the stop service (§11.2, A2). */
@@ -229,6 +231,8 @@ class CompanionsTest {
 		assertThat(closed).filteredOn(c -> c.getStopId().toString().equals("cc_AC_C")).isNotEmpty()
 				.allSatisfy(c -> assertThat(c.getOccupancy()).isZero());
 		assertThat(closed).extracting(CablecarStopVisitClosedEvent::getCompanionsOnBoard).contains(1);
+		assertThat(closed).allSatisfy(c -> assertThat(c.getAttributes())
+				.containsKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD));
 		// companions are no MATSim agents
 		assertThat(events.ofType(PersonEntersVehicleEvent.class))
 				.noneMatch(e -> e.getPersonId().toString().contains("#c"));
@@ -244,6 +248,53 @@ class CompanionsTest {
 		events.iteration(0).forEach(manager::processEvent);
 		manager.finishProcessing();
 		assertThat(analysis.unmatchedEvents()).isZero();
+	}
+
+	/**
+	 * An agent who leaves the waiting list without boarding leaves the queue with its waiting companions; a companion
+	 * already in service keeps the group, and so its exit, until its boarding completes.
+	 */
+	@Test
+	void aPrunedAgentsGroupLivesWhileACompanionIsInService() {
+		CablecarStationState station = new CablecarStationState();
+		station.configureCompanions(0.25, SEED, "A");
+		PassengerRef agent = PassengerRef.agent(Id.createPersonId("p1"), 0);
+		assertThat(station.observeWaitingList(List.of(agent), 0)).singleElement()
+				.satisfies(g -> assertThat(g.count()).isEqualTo(3));
+		Id<TransitStopFacility> exit = Id.create("cc_AC_C", TransitStopFacility.class);
+		station.recordExit(agent, exit);
+		PassengerRef c1 = new PassengerRef(agent.personId(), 0, 1);
+		PassengerRef c2 = new PassengerRef(agent.personId(), 0, 2);
+		station.markInService(c1.id(), Id.createVehicleId("x"));
+
+		station.observeWaitingList(List.of(), 1);
+		assertThat(station.isQueued(agent)).isFalse();
+		assertThat(station.isQueued(c2)).isFalse();
+		assertThat(station.isQueued(c1)).isTrue();
+		assertThat(station.queueHead()).isNull();
+		assertThat(station.waitingCompanions()).isEqualTo(1);
+		assertThat(station.exitOf(c1)).isEqualTo(exit);
+
+		station.release(c1);
+		assertThat(station.waitingCompanions()).isZero();
+		assertThatThrownBy(() -> station.exitOf(c1)).isInstanceOf(IllegalStateException.class);
+	}
+
+	/** At f = 1 the events keep the attributes of v1: no companion attributes and no companion events. */
+	@Test
+	void aFullRunWritesNoCompanionAttributes() {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-dropoff.xml");
+		config.qsim().setEndTime(Time.parseTime("08:00:00"));
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AC", "A", "C", 3, Time.parseTime("07:00:00"), 2.0, "full_");
+		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
+
+		assertThat(events.ofType(CablecarStopVisitClosedEvent.class)).isNotEmpty().allSatisfy(c -> assertThat(
+				c.getAttributes()).doesNotContainKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD));
+		assertThat(events.ofType(CablecarPassengerServiceEvent.class)).isNotEmpty().allSatisfy(s -> {
+			assertThat(s.getKind()).isNotEqualTo(Kind.COMPANIONS_JOINED);
+			assertThat(s.getAttributes()).doesNotContainKey(CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF);
+		});
 	}
 
 	@Test

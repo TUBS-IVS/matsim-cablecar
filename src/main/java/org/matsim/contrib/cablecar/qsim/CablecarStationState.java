@@ -139,8 +139,9 @@ public final class CablecarStationState {
 		if (!firstSeen.isEmpty()) {
 			throw new IllegalStateException("the companions must be configured before the first observation");
 		}
-		if (!(sampleSize > 0 && sampleSize <= 1)) {
-			throw new IllegalArgumentException("the sample size must lie in (0, 1], but is " + sampleSize);
+		if (!Companions.isValidSampleSize(sampleSize)) {
+			throw new IllegalArgumentException("the sample size must lie in [" + Companions.MIN_SAMPLE_SIZE + ", 1], but is "
+					+ sampleSize);
 		}
 		this.sampleSize = sampleSize;
 		this.seed = seed;
@@ -196,10 +197,18 @@ public final class CablecarStationState {
 				.filter(m -> !m.isCompanion() && !present.contains(m.id()) && !inService.containsKey(m.id())).toList();
 		for (PassengerRef agent : gone) {
 			queue.remove(agent.id());
-			Group group = groups.remove(agent.personId());
-			if (group != null) {
-				queue.values().removeIf(m -> m.isCompanion() && m.personId().equals(agent.personId())
-						&& !inService.containsKey(m.id()));
+			Group group = groups.get(agent.personId());
+			if (group == null) {
+				continue;
+			}
+			group.waiting--;
+			List<PassengerRef> waitingCompanions = queue.values().stream().filter(m -> m.isCompanion()
+					&& m.personId().equals(agent.personId()) && !inService.containsKey(m.id())).toList();
+			waitingCompanions.forEach(m -> queue.remove(m.id()));
+			group.waiting -= waitingCompanions.size();
+			// companions in service keep the group, and so their exit, until release
+			if (group.waiting == 0) {
+				groups.remove(agent.personId());
 			}
 		}
 		return joined;

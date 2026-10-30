@@ -21,10 +21,12 @@ package org.matsim.contrib.cablecar.qsim;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 import org.matsim.api.core.v01.Id;
@@ -146,7 +148,9 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 			throw new IllegalStateException("cable car " + service.vehicleId() + " called at " + stop.getId()
 					+ " but the next stop of route " + service.route().routeId() + " is " + template.facilityId());
 		}
-		return new Visit(template, stop.getLinkId(), nextStop == stops.size());
+		Set<Id<TransitStopFacility>> downstream = new HashSet<>();
+		stops.subList(nextStop, stops.size()).forEach(s -> downstream.add(s.facilityId()));
+		return new Visit(template, stop.getLinkId(), nextStop == stops.size(), downstream);
 	}
 
 	/** Real passengers and companions together within the capacity (§11.2); the engine cannot see a violation. */
@@ -169,13 +173,17 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		private final CablecarStopService stopService;
 		/** The last stop of the route: every companion still on board must get off here. */
 		private final boolean lastStop;
+		/** Whether the stop boards, and the later stops of the route: where the people waiting here may go. */
+		private final boolean boards;
+		private final Set<Id<TransitStopFacility>> downstream;
 		/** Every agent seen during the visit: a person in service can be missing from SBB's truncated candidate list. */
 		private final Map<Id<Person>, PTPassengerAgent> agents = new HashMap<>();
 		private double now;
 		private PassengerAccessEgress accessEgress;
 		private TransitVehicle vehicle;
 
-		Visit(StopTemplate template, Id<Link> linkId, boolean lastStop) {
+		Visit(StopTemplate template, Id<Link> linkId, boolean lastStop, Set<Id<TransitStopFacility>> downstream) {
+			this.downstream = downstream;
 			this.linkId = linkId;
 			this.lastStop = lastStop;
 			this.facilityId = template.facilityId();
@@ -184,7 +192,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 			station.configureCompanions(sampleSize, seed, template.stationId());
 			double t0 = service.departureTime();
 			double alightingClose = t0 + template.alightingCloseOffset();
-			boolean boards = template.boardingOpenOffset().isPresent();
+			this.boards = template.boardingOpenOffset().isPresent();
 			VisitWindows windows = new VisitWindows(t0 + template.arrivalOffset(), alightingClose,
 					boards ? t0 + template.boardingOpenOffset().getAsDouble() : alightingClose,
 					boards ? t0 + template.boardingCloseOffset().getAsDouble() : alightingClose, boards);
@@ -296,9 +304,23 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 				if (station.isInService(agent.getId()) || vehicle.getPassengers().contains(agent)) {
 					continue;
 				}
+				checkWaitsForThisRoute(agent);
 				refs.add(remember(agent));
 			}
 			return refs;
+		}
+
+		/**
+		 * The queue head comes from this list, not from the engine's candidate list, so the engine must accept every
+		 * person in it. A stop facility {@code cc_<route>_<station>} belongs to one route by construction, so everyone
+		 * waiting at a stop that boards wants a later stop of this route; the check makes a broken assumption loud.
+		 */
+		private void checkWaitsForThisRoute(PTPassengerAgent agent) {
+			if (boards && !downstream.contains(agent.getDesiredDestinationStopId())) {
+				throw new IllegalStateException("person " + agent.getId() + " waits at " + facilityId + " for "
+						+ agent.getDesiredDestinationStopId() + ", which is not a later stop of route "
+						+ service.route().routeId());
+			}
 		}
 
 		@Override
@@ -332,8 +354,12 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 
 		@Override
 		public void visitClosed(VisitSummary s) {
-			events.processEvent(new CablecarStopVisitClosedEvent(now, s.vehicleId(), facilityId, s.boarded(),
-					s.alighted(), s.occupancy(), s.stillWaiting(), s.reason(), s.companionsOnBoard()));
+			// companionsOnBoard only below 100 %, so the events of a full run keep the attributes of v1
+			events.processEvent(sampleSize < 1
+					? new CablecarStopVisitClosedEvent(now, s.vehicleId(), facilityId, s.boarded(), s.alighted(),
+							s.occupancy(), s.stillWaiting(), s.reason(), s.companionsOnBoard())
+					: new CablecarStopVisitClosedEvent(now, s.vehicleId(), facilityId, s.boarded(), s.alighted(),
+							s.occupancy(), s.stillWaiting(), s.reason()));
 		}
 	}
 }

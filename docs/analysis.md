@@ -25,6 +25,8 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 - The wait is the service start minus the queue entry.
 - A trip runs from the end of the last activity that is not a stage activity (`pt interaction`) to the start of the next such activity.
 
+**Samples below 100 % (interim).** At `cablecar.sampleSize` below 1, the per-visit counts that come from `cablecarStopVisitClosed` (occupancy at departure, cabins that left with free seats while people waited) include the companions, while the per-person episodes (queues, waits, boardings, level of service) skip the companion events and count the agents only. The two kinds of figures are therefore at different scales until the analysis opens an episode per companion (planned for v2 phase 3, Task 29). See [Model](model.md#samples-below-100-).
+
 A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
 
 ## `cablecar_stations.csv`

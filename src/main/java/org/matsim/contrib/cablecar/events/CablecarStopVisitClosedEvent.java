@@ -30,7 +30,8 @@ import org.matsim.vehicles.Vehicle;
 /**
  * End of one cabin visit at a stop, sent once per visit when the cabin may depart (§7.4). {@code boarded},
  * {@code alighted}, {@code occupancy} and {@code stillWaiting} count companions as persons (§11.2);
- * {@code companionsOnBoard} is their share of the occupancy, 0 at a sample size of 1.
+ * {@code companionsOnBoard} is their share of the occupancy. It is written only by runs at a sample size below 1, so
+ * the events of a 100 % run keep the attributes of v1; without it the share is 0.
  */
 public final class CablecarStopVisitClosedEvent extends Event implements HasVehicleId {
 
@@ -52,16 +53,26 @@ public final class CablecarStopVisitClosedEvent extends Event implements HasVehi
 	private final int stillWaiting;
 	private final CloseReason reason;
 	private final int companionsOnBoard;
+	/** Whether {@code companionsOnBoard} is written: only by runs at a sample size below 1. */
+	private final boolean sampled;
 
-	/** A visit without companions on board. */
+	/** A visit of a run without companions (sample size 1); {@code companionsOnBoard} is 0 and not written. */
 	public CablecarStopVisitClosedEvent(double time, Id<Vehicle> vehicleId, Id<TransitStopFacility> stopId,
 			int boarded, int alighted, int occupancy, int stillWaiting, CloseReason reason) {
-		this(time, vehicleId, stopId, boarded, alighted, occupancy, stillWaiting, reason, 0);
+		this(time, vehicleId, stopId, boarded, alighted, occupancy, stillWaiting, reason, 0, false);
 	}
 
+	/** A visit of a run at a sample size below 1; {@code companionsOnBoard} is written. */
 	public CablecarStopVisitClosedEvent(double time, Id<Vehicle> vehicleId, Id<TransitStopFacility> stopId,
 			int boarded, int alighted, int occupancy, int stillWaiting, CloseReason reason, int companionsOnBoard) {
+		this(time, vehicleId, stopId, boarded, alighted, occupancy, stillWaiting, reason, companionsOnBoard, true);
+	}
+
+	private CablecarStopVisitClosedEvent(double time, Id<Vehicle> vehicleId, Id<TransitStopFacility> stopId,
+			int boarded, int alighted, int occupancy, int stillWaiting, CloseReason reason, int companionsOnBoard,
+			boolean sampled) {
 		super(time);
+		this.sampled = sampled;
 		this.vehicleId = vehicleId;
 		this.stopId = stopId;
 		this.boarded = boarded;
@@ -122,7 +133,9 @@ public final class CablecarStopVisitClosedEvent extends Event implements HasVehi
 		attr.put(ATTRIBUTE_OCCUPANCY, Integer.toString(occupancy));
 		attr.put(ATTRIBUTE_STILL_WAITING, Integer.toString(stillWaiting));
 		attr.put(ATTRIBUTE_REASON, reason.name());
-		attr.put(ATTRIBUTE_COMPANIONS_ON_BOARD, Integer.toString(companionsOnBoard));
+		if (sampled) {
+			attr.put(ATTRIBUTE_COMPANIONS_ON_BOARD, Integer.toString(companionsOnBoard));
+		}
 		return attr;
 	}
 }

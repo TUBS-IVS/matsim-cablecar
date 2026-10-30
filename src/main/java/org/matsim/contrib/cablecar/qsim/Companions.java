@@ -37,25 +37,36 @@ public final class Companions {
 	/** Below this distance, 1/f − 1 counts as a whole number, so a rounding error of 1/f draws nothing. */
 	private static final double WHOLE_TOLERANCE = 1e-9;
 
+	/**
+	 * The smallest sample size, 0.1 %: 999 companions per agent. Below it the groups would grow without a sensible bound.
+	 */
+	public static final double MIN_SAMPLE_SIZE = 0.001;
+
 	private Companions() {
+	}
+
+	/** Whether f lies in [{@value #MIN_SAMPLE_SIZE}, 1]; false for NaN. */
+	public static boolean isValidSampleSize(double sampleSize) {
+		return sampleSize >= MIN_SAMPLE_SIZE && sampleSize <= 1;
 	}
 
 	/**
 	 * The number of companions: ⌊1/f − 1⌋, plus one if a keyed uniform draw falls below the fractional part, so the
 	 * mean is exactly 1/f − 1. No draw if 1/f − 1 is a whole number, so f = 1 gives 0 and changes nothing.
 	 *
-	 * @throws IllegalArgumentException if f is not in (0, 1]
+	 * @throws IllegalArgumentException if f is not in [{@value #MIN_SAMPLE_SIZE}, 1]
 	 */
 	public static int count(double sampleSize, long seed, Id<Person> person, int legIndex, String stationId) {
-		if (!(sampleSize > 0 && sampleSize <= 1)) {
-			throw new IllegalArgumentException("the sample size must lie in (0, 1], but is " + sampleSize);
+		if (!isValidSampleSize(sampleSize)) {
+			throw new IllegalArgumentException("the sample size must lie in [" + MIN_SAMPLE_SIZE + ", 1], but is "
+					+ sampleSize);
 		}
 		double mean = 1 / sampleSize - 1;
 		long whole = Math.round(mean);
 		if (Math.abs(mean - whole) < WHOLE_TOLERANCE) {
 			return Math.toIntExact(whole);
 		}
-		int n = (int) Math.floor(mean);
+		int n = Math.toIntExact((long) Math.floor(mean));
 		double u = KeyedRandomDurationSource.uniform(seed, key(person, legIndex, stationId, "companions"));
 		return u < mean - n ? n + 1 : n;
 	}

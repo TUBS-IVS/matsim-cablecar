@@ -247,7 +247,10 @@ class WaitingAreaLimitTest {
 				.cabin("c1", thereFromZero(5, 12), 0, 0).cabin("c2", firstStation(20, 60), 0, 0)
 				.waiting(4, 0.0).waiting(4, 10.0);
 		e.run(0, 9, order);
+		// the rule holds p3: c1 has boarded two, started nobody else and assigned no draw
 		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2");
+		assertThat(e.boardingRecords()).hasSize(2);
+		assertThat(e.durationAssigned()).isEmpty();
 		e.run(10, 65, order);
 		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2");
 		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.WALK_IN);

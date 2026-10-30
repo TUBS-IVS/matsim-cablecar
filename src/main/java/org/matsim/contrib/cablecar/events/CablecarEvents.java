@@ -90,18 +90,22 @@ public final class CablecarEvents {
 
 	private static CablecarStopVisitClosedEvent stopVisitClosed(GenericEvent event) {
 		Map<String, String> a = event.getAttributes();
-		return new CablecarStopVisitClosedEvent(event.getTime(),
-				Id.create(required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
-				Id.create(required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
-				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_BOARDED, event, Integer::parseInt),
-				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_ALIGHTED, event, Integer::parseInt),
-				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_OCCUPANCY, event, Integer::parseInt),
-				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STILL_WAITING, event, Integer::parseInt),
-				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_REASON, event, CloseReason::valueOf),
-				// files written before companions (§11.2) have no such attribute: no companions
-				a.containsKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD)
-						? parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD, event, Integer::parseInt)
-						: 0);
+		Id<Vehicle> vehicle = Id.create(required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class);
+		Id<TransitStopFacility> stop = Id.create(required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STOP, event),
+				TransitStopFacility.class);
+		int boarded = parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_BOARDED, event, Integer::parseInt);
+		int alighted = parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_ALIGHTED, event, Integer::parseInt);
+		int occupancy = parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_OCCUPANCY, event, Integer::parseInt);
+		int stillWaiting = parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STILL_WAITING, event, Integer::parseInt);
+		CloseReason reason = parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_REASON, event, CloseReason::valueOf);
+		// only runs below 100 % write companionsOnBoard (§11.2); without it there are no companions
+		if (!a.containsKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD)) {
+			return new CablecarStopVisitClosedEvent(event.getTime(), vehicle, stop, boarded, alighted, occupancy,
+					stillWaiting, reason);
+		}
+		return new CablecarStopVisitClosedEvent(event.getTime(), vehicle, stop, boarded, alighted, occupancy,
+				stillWaiting, reason,
+				parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD, event, Integer::parseInt));
 	}
 
 	private static <T> T parse(Map<String, String> attributes, String name, GenericEvent event,

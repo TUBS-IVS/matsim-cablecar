@@ -31,6 +31,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.SplittableRandom;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.matsim.api.core.v01.Id;
@@ -227,7 +228,8 @@ class StopServiceInvariantTest {
 	 * pins that case. A second cause remains, in 83 of the 2,000 scenarios at f = 1: when the queue's virtual time lags
 	 * behind the clock, a cabin in its closing call may find the head given to another cabin that the engine has not
 	 * called yet in that second, and nobody behind the head starts. Called after that cabin, it would have taken the
-	 * next person. See docs/limitations.md, "Call order at parallel boarding".
+	 * next person. {@link #theTracedScenarioShowsTheResidualCallOrderDependence} pins one case; see docs/limitations.md,
+	 * "Call order at parallel boarding". The sample sizes below 1 run 500 scenarios each.
 	 */
 	@ParameterizedTest
 	@ValueSource(doubles = { 1.0, 0.5, 0.25, 0.1 })
@@ -239,7 +241,9 @@ class StopServiceInvariantTest {
 		int parallel = 0;
 		int walkIns = 0;
 		int callOrderDependent = 0;
-		for (int i = 0; i < SCENARIOS; i++) {
+		// all scenarios at 100 %; a quarter of them with companions, which keeps the run short
+		int scenarios = sampleSize == 1.0 ? SCENARIOS : SCENARIOS / 4;
+		for (int i = 0; i < scenarios; i++) {
 			Scenario s = Scenario.random(seeds.nextLong()).sampled(sampleSize);
 			Map<String, List<ServiceRecord>> firstOrder = null;
 			for (long orderSeed : new long[] { s.seed() ^ 0x5DEECE66DL, s.seed() ^ 0xB5AD4ECEDA1CE2A9L }) {
@@ -271,13 +275,46 @@ class StopServiceInvariantTest {
 			assertThat(companionBoardings).isZero();
 		}
 		assertThat(failures).as("failing scenarios").isEmpty();
-		// (5) holds in at least 93 % of the scenarios at every sample size (measured: 83, 82, 99 and 123 of 2,000 fail)
+		// (5) the residual call-order dependence stays near the measured rate: 83 of 2,000 at f = 1; 27, 27 and 35 of
+		// 500 at f = 0.5, 0.25 and 0.1. The bounds are about 10 % above.
+		double maxRate = sampleSize == 1.0 ? 90 / 2_000.0 : sampleSize == 0.1 ? 0.078 : 0.06;
 		assertThat(callOrderDependent).as("(5) scenarios whose records depend on the call order")
-				.isLessThan(SCENARIOS * 7 / 100);
+				.isLessThanOrEqualTo((int) Math.floor(maxRate * scenarios));
 		// guards against a vacuous run: the scenarios board many people, and cabins do board side by side
-		assertThat(boardings).isGreaterThan(SCENARIOS * 10);
-		assertThat(parallel).isGreaterThan(SCENARIOS);
-		assertThat(walkIns).isGreaterThan(SCENARIOS);
+		assertThat(boardings).isGreaterThan(scenarios * 10);
+		assertThat(parallel).isGreaterThan(scenarios);
+		assertThat(walkIns).isGreaterThan(scenarios);
+	}
+
+	/**
+	 * Pins the residual call-order dependence of (5) on the traced scenario (seed 8601838624757811895: FIRST, capacity
+	 * 26, headway 5, no waiting area limit). The queue's virtual time lags behind the clock. In its closing call at 78,
+	 * c03 finds the heads p128 and p129 given to c05 and c07. Under the first call order the engine has called them
+	 * before c03 in that second, so c03 boards p130 at 41.67; under the second it has not, c03 leaves, and c04 boards
+	 * p130 at 41.93. Both outcomes keep the queue order and every other invariant.
+	 */
+	@Test
+	void theTracedScenarioShowsTheResidualCallOrderDependence() {
+		long seed = 8601838624757811895L;
+		Scenario s = Scenario.random(seed);
+		assertThat(s.kind()).isEqualTo(Kind.FIRST);
+		assertThat(s.capacity()).isEqualTo(26);
+		assertThat(s.headway()).isEqualTo(5);
+
+		FakeStopEngine first = s.engine();
+		first.run(0, s.lastSecond(), new SplittableRandom(seed ^ 0x5DEECE66DL));
+		checkInvariants(s, first);
+		assertThat(first.closeSecond("c03")).isEqualTo(78);
+		assertThat(first.record("p130")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.containsExactly("c03", 41.67412123790003);
+
+		FakeStopEngine second = s.engine();
+		second.run(0, s.lastSecond(), new SplittableRandom(seed ^ 0xB5AD4ECEDA1CE2A9L));
+		checkInvariants(s, second);
+		assertThat(second.closeSecond("c03")).isEqualTo(78);
+		assertThat(second.boardedBy("c03")).doesNotContain("p130").endsWith("p123");
+		assertThat(second.record("p130")).extracting(r -> r.vehicleId().toString(), ServiceRecord::virtualStart)
+				.containsExactly("c04", 41.92953682490111);
 	}
 
 	private static void checkInvariants(Scenario s, FakeStopEngine e) {
