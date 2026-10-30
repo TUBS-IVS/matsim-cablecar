@@ -154,42 +154,46 @@ class GridKpiTest {
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 6, 0.0, 0.0, "fixed_");
 		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
 
-		int persons = 12; // six agents, six companions
-		AnalysisFiles.StationRow a = stationsRow(iterationFile("sampled", 0, "cablecar_stations.csv"), "A", "AB");
-		assertThat(a.boardings()).isEqualTo(persons);
-		assertThat(stationsRow(iterationFile("sampled", 0, "cablecar_stations.csv"), "B", "AB").alightings())
-			.isEqualTo(persons);
+		// KPI design §9: the rides equal the boardings, the transfer sides and the OD sum to the rides, and the
+		// mode-shift total equals the line's cable car trips
+		String stations = iterationFile("sampled", 0, "cablecar_stations.csv");
+		int boardings = AnalysisFiles.readStations(stations).stream().mapToInt(AnalysisFiles.StationRow::boardings).sum();
+		int alightings = AnalysisFiles.readStations(stations).stream().mapToInt(AnalysisFiles.StationRow::alightings).sum();
 		CSVRecord stats = parse(outputFile("sampled", "cablecar_stats.csv"), ";").getFirst();
-		assertThat(stats.get("rides")).isEqualTo(Integer.toString(persons));
-		assertThat(stats.get("ptTripShare")).isEqualTo("1");
-		assertThat(stats.get("censored")).isEqualTo("0");
-		assertThat(sum(iterationFile("sampled", 0, "cablecar_transfers.csv"), "access")).isEqualTo(persons);
-		assertThat(sum(iterationFile("sampled", 0, "cablecar_transfers.csv"), "egress")).isEqualTo(persons);
-		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_od.csv"), "rides")).isEqualTo(persons);
-		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_boardings.csv"), "boardings")).isEqualTo(persons);
-		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_boardings.csv"), "alightings")).isEqualTo(persons);
-		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "queueEntries")).isEqualTo(persons);
-		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "boarded")).isEqualTo(persons);
-		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_queue_per_minute.csv"), "queueEntries"))
-			.isEqualTo(persons);
-		assertThat(parse(outputFile("sampled", "cablecar_mode_shift.csv"), ";"))
-			.extracting(r -> r.get("modeBefore"), r -> r.get("cablecarTrips"))
-			.containsOnly(tuple("cablecar", Integer.toString(persons)));
-		// the trip counts agree: the mode-shift total is the line's cable car trips, each agent trip weighted by
-		// 1 + the companions of its first cable car leg; the pt trip share above stays per agent
-		CablecarRideAnalysis rides = new CablecarRideAnalysis(CablecarServiceIndex.build(
+		int rides = Integer.parseInt(stats.get("rides"));
+		assertThat(rides).isEqualTo(boardings);
+		assertThat(sum(iterationFile("sampled", 0, "cablecar_transfers.csv"), "access")).isEqualTo(rides);
+		assertThat(sum(iterationFile("sampled", 0, "cablecar_transfers.csv"), "egress")).isEqualTo(alightings);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_od.csv"), "rides")).isEqualTo(rides);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_boardings.csv"), "boardings")).isEqualTo(boardings);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_boardings.csv"), "alightings")).isEqualTo(alightings);
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "boarded")).isEqualTo(boardings);
+		int queueEntries = sumColumn(iterationFile("sampled", 0, "cablecar_queue_per_minute.csv"), "queueEntries");
+		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "queueEntries")).isEqualTo(queueEntries);
+		CablecarRideAnalysis rideAnalysis = new CablecarRideAnalysis(CablecarServiceIndex.build(
 			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
 			scenario.getTransitSchedule()), scenario);
-		rides.startIteration(0);
+		rideAnalysis.startIteration(0);
 		EventsManager manager = EventsUtils.createEventsManager();
-		manager.addHandler(rides);
+		manager.addHandler(rideAnalysis);
 		manager.initProcessing();
 		events.iteration(0).forEach(manager::processEvent);
 		manager.finishProcessing();
-		CablecarRideAnalysis.LineRides line = rides.finish().lines().getFirst();
-		assertThat(line.cablecarTrips()).isEqualTo(
-			sumColumn(outputFile("sampled", "cablecar_mode_shift.csv"), "cablecarTrips")).isEqualTo(persons);
+		CablecarRideAnalysis.LineRides line = rideAnalysis.finish().lines().getFirst();
+		assertThat(rideAnalysis.unmatchedCompanionEvents()).isZero();
+		assertThat(line.rides()).isEqualTo(rides);
+		assertThat(sumColumn(outputFile("sampled", "cablecar_mode_shift.csv"), "cablecarTrips"))
+			.isEqualTo(line.cablecarTrips());
+
+		// and the scale: six agents with one companion each, all served; the pt trip share stays per agent
+		int persons = 12;
+		assertThat(boardings).isEqualTo(persons);
+		assertThat(alightings).isEqualTo(persons);
+		assertThat(queueEntries).isEqualTo(persons);
+		assertThat(line.cablecarTrips()).isEqualTo(persons);
 		assertThat(line.agentCablecarTrips()).isEqualTo(persons / 2);
+		assertThat(stats.get("ptTripShare")).isEqualTo("1");
+		assertThat(stats.get("censored")).isEqualTo("0");
 		List<String> passengers = AnalysisFiles.readPassengerColumn(
 			iterationFile("sampled", 0, "cablecar_passengers.csv.gz"), "person");
 		assertThat(passengers).hasSize(persons).filteredOn(p -> p.endsWith("#c1")).hasSize(persons / 2);

@@ -26,6 +26,10 @@ import static org.assertj.core.api.Assertions.within;
 import static org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State.BOARDED;
 import static org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State.WAITING_AT_END;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -43,6 +47,7 @@ import org.matsim.api.core.v01.events.PersonLeavesVehicleEvent;
 import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.FacilityRides;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.LineRides;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.OdRides;
@@ -62,6 +67,8 @@ import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
 import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.events.EventsUtils;
 import org.matsim.core.events.handler.EventHandler;
 import org.matsim.pt.transitSchedule.api.Departure;
@@ -196,6 +203,113 @@ class CompanionAnalysisTest {
 		assertThat(atB.egressByCategory()).containsExactly(entry("walk", 2));
 		assertThat(r.od()).extracting(OdRides::fromStation, OdRides::toStation, OdRides::rides)
 			.containsExactly(tuple("A", "B", 2));
+	}
+
+	/**
+	 * fixture-6seat with a waiting area for one person at A and a 2 s walk-in (§10.3). p1 waits from 0 with one
+	 * companion behind it, so the companion stands outside from 0. p1's service starts at 100; the companion takes the
+	 * free place then and walks in until 102, when its own service starts. As a person, the companion makes
+	 * {@code outside(t) = max(waiting(t) − 1, 0) + walkingIn(t)} 1 on [0, 102).
+	 */
+	@Test
+	void aCompanionWaitsOutsideAndWalksInAsAPerson() throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "limited", "fixture-6seat.xml");
+		Path file = Path.of(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile());
+		String text = Files.readString(file, StandardCharsets.UTF_8);
+		String stop = "boardingProfile=\"one\"/>";
+		assertThat(text).contains(stop);
+		Files.writeString(file, text.replace(stop,
+			"boardingProfile=\"one\" waitingAreaSquareMeters=\"60\" waitingAreaCapacity=\"1\" walkInSeconds=\"2\"/>"),
+			StandardCharsets.UTF_8);
+		Id<TransitStopFacility> a = facility("cc_AB_A");
+		Id<TransitStopFacility> b = facility("cc_AB_B");
+		String cabin = "cc_AB_0";
+		Id<Person> p1 = person("p1");
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(CreateCablecarGridExample.createScenario(config)));
+		analysis.startIteration(0, row -> {
+		});
+		process(analysis,
+			new ActivityEndEvent(0, p1, null, null, "h"),
+			new AgentWaitingForPtEvent(0, p1, a, b),
+			CablecarPassengerServiceEvent.companionsJoined(100, p1, vehicle(cabin), a, 1, 0),
+			service(100, p1, cabin, a, ServiceProcess.BOARDING, 100, 101),
+			new PersonEntersVehicleEvent(101, p1, vehicle(cabin)),
+			CablecarPassengerServiceEvent.walkedIn(102, companion("p1", 1), vehicle(cabin), a, 0, 100)
+				.withCompanionOf(p1),
+			service(102, companion("p1", 1), cabin, a, ServiceProcess.BOARDING, 102, 103).withCompanionOf(p1),
+			new CablecarStopVisitClosedEvent(103, vehicle(cabin), a, 2, 0, 2, 0, CloseReason.QUEUE_EMPTY, 1),
+			new VehicleDepartsAtFacilityEvent(103, vehicle(cabin), a, 0.0),
+			new ActivityStartEvent(400, p1, null, null, "w"));
+		StationMeasures atA = analysis.finish(500).measures().get(0);
+
+		assertThat(analysis.unmatchedEvents()).isZero();
+		assertThat(atA.boardings()).isEqualTo(2);
+		assertThat(atA.maxWaiting()).isEqualTo(2);
+		assertThat(atA.maxOutside()).isEqualTo(1);
+		assertThat(atA.maxInside()).isEqualTo(1);
+		assertThat(atA.outsideWaits()).containsExactly(100.0);
+		// minute 0 wholly outside for one person; minute 1 from 60 to 102
+		assertThat(atA.minutes()).extracting(MinuteStats::minute, m -> m.waitingOutside() * 60)
+			.containsExactly(tuple(0, 60.0), tuple(1, 42.0));
+		assertThat(atA.minutes()).allSatisfy(m -> assertThat(m.waitingInside() + m.waitingOutside())
+			.isCloseTo(m.meanWaiting(), within(1e-9)));
+	}
+
+	/**
+	 * grid-cablecar: x1 rides A to B with one companion, then B to C with two. The rides count every person, the trip
+	 * weighs 1 + the companions of its first cable car leg (§11.2).
+	 */
+	@Test
+	void aTripWeighsOnePlusTheCompanionsOfItsFirstCablecarLeg() {
+		Id<TransitStopFacility> a = facility("cc_AC_A");
+		Id<TransitStopFacility> b = facility("cc_AC_B");
+		Id<TransitStopFacility> c = facility("cc_AC_C");
+		Scenario scenario = scenario("grid-cablecar.xml");
+		CablecarRideAnalysis analysis = new CablecarRideAnalysis(index(scenario), scenario);
+		analysis.startIteration(0);
+		Id<Person> x1 = person("x1");
+		process(analysis,
+			driver("pt_cc_AC_0", "cc_AC_0", "cc_L1"),
+			driver("pt_cc_AC_1", "cc_AC_1", "cc_L1"),
+			new ActivityEndEvent(21000, x1, null, null, "h"),
+			new PersonDepartureEvent(21000, x1, null, "walk", "pt"),
+			new PersonDepartureEvent(21100, x1, null, "pt", "pt"),
+			new AgentWaitingForPtEvent(21100, x1, a, c),
+			new VehicleArrivesAtFacilityEvent(21600, vehicle("cc_AC_0"), a, 0.0),
+			CablecarPassengerServiceEvent.companionsJoined(21600, x1, vehicle("cc_AC_0"), a, 1, 0),
+			service(21600, x1, "cc_AC_0", a, ServiceProcess.BOARDING, 21600, 21610),
+			new PersonEntersVehicleEvent(21610, x1, vehicle("cc_AC_0")),
+			service(21610, companion("x1", 1), "cc_AC_0", a, ServiceProcess.BOARDING, 21610, 21611).withCompanionOf(x1),
+			new CablecarStopVisitClosedEvent(21612, vehicle("cc_AC_0"), a, 2, 0, 2, 0, CloseReason.QUEUE_EMPTY, 1),
+			new VehicleArrivesAtFacilityEvent(21868, vehicle("cc_AC_0"), b, 0.0),
+			new PersonLeavesVehicleEvent(21869, x1, vehicle("cc_AC_0")),
+			service(21869, companion("x1", 1), "cc_AC_0", b, ServiceProcess.ALIGHTING, 21869, 21870).withCompanionOf(x1),
+			new PersonDepartureEvent(21870, x1, null, "walk", "pt"),
+			new PersonDepartureEvent(21900, x1, null, "pt", "pt"),
+			new AgentWaitingForPtEvent(21900, x1, b, c),
+			new VehicleArrivesAtFacilityEvent(22000, vehicle("cc_AC_1"), b, 0.0),
+			CablecarPassengerServiceEvent.companionsJoined(22000, x1, vehicle("cc_AC_1"), b, 2, 0),
+			service(22000, x1, "cc_AC_1", b, ServiceProcess.BOARDING, 22000, 22010),
+			new PersonEntersVehicleEvent(22010, x1, vehicle("cc_AC_1")),
+			service(22010, companion("x1", 1), "cc_AC_1", b, ServiceProcess.BOARDING, 22010, 22011).withCompanionOf(x1),
+			service(22011, companion("x1", 2), "cc_AC_1", b, ServiceProcess.BOARDING, 22011, 22012).withCompanionOf(x1),
+			new CablecarStopVisitClosedEvent(22013, vehicle("cc_AC_1"), b, 3, 0, 3, 0, CloseReason.QUEUE_EMPTY, 2),
+			new VehicleArrivesAtFacilityEvent(22300, vehicle("cc_AC_1"), c, 0.0),
+			new PersonLeavesVehicleEvent(22301, x1, vehicle("cc_AC_1")),
+			service(22301, companion("x1", 1), "cc_AC_1", c, ServiceProcess.ALIGHTING, 22301, 22302).withCompanionOf(x1),
+			service(22302, companion("x1", 2), "cc_AC_1", c, ServiceProcess.ALIGHTING, 22302, 22303).withCompanionOf(x1),
+			new PersonDepartureEvent(22303, x1, null, "walk", "pt"),
+			new ActivityStartEvent(22400, x1, null, null, "w"));
+		CablecarRideAnalysis.Result r = analysis.finish();
+
+		assertThat(analysis.unmatchedCompanionEvents()).isZero();
+		LineRides l1 = r.lines().getFirst();
+		assertThat(l1.rides()).isEqualTo(5);
+		assertThat(l1.cablecarTrips()).isEqualTo(2);
+		assertThat(l1.agentCablecarTrips()).isEqualTo(1);
+		assertThat(l1.tripsByModeBefore()).containsExactly(entry("cablecar", 2));
+		assertThat(r.od()).extracting(OdRides::fromStation, OdRides::toStation, OdRides::rides)
+			.containsExactly(tuple("A", "B", 2), tuple("B", "C", 3));
 	}
 
 	// --- helpers -----------------------------------------------------------------------------------------------

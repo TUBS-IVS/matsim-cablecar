@@ -107,8 +107,10 @@ import org.matsim.vehicles.Vehicle;
  * passenger-km, transfers, OD, boardings and alightings. Companions are drawn per leg, so a companion trip is defined
  * by the agent's first cable car leg: an agent's cable car trip of a line weighs 1 + the companions of the first cable
  * car leg of the trip, in {@link LineRides#cablecarTrips()} and in the trips by mode before, with the agent's mode
- * before. The two counts therefore agree. Companions do not change the mode of the agent's trip or the pt trips, and
- * the pt trip share uses {@link LineRides#agentCablecarTrips()}, a ratio of the sample.
+ * before. The two counts therefore agree. If only the companions rode, because the agent never boarded, their rides
+ * count but the trip does not, so the rides can exceed the trips. Companions do not change the mode of the agent's trip
+ * or the pt trips, and the pt trip share uses {@link LineRides#agentCablecarTrips()}, a ratio of the sample. Companion
+ * events that match nothing are counted in {@link #unmatchedCompanionEvents()} and logged by {@link #finish}.
  */
 public final class CablecarRideAnalysis implements TransitDriverStartsEventHandler, AgentWaitingForPtEventHandler,
 		PersonDepartureEventHandler, PersonEntersVehicleEventHandler, PersonLeavesVehicleEventHandler,
@@ -203,6 +205,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	private boolean buildingBaseline;
 	private int linesFromDriverEvents;
 	private int linesFromSchedule;
+	private int unmatchedCompanionEvents;
 
 	@Inject
 	public CablecarRideAnalysis(CablecarServiceIndex index, Scenario scenario) {
@@ -259,6 +262,17 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		closedPtTrips = 0;
 		linesFromDriverEvents = 0;
 		linesFromSchedule = 0;
+		unmatchedCompanionEvents = 0;
+	}
+
+	/**
+	 * Companion events since {@link #startIteration} that match nothing and are dropped (§11.2): a
+	 * {@code COMPANIONS_JOINED} without an open trip of the agent or at a stop that is not a cable car facility, a
+	 * companion who joined twice at one stop, a companion boarding without a group, a companion whose boarding visit
+	 * belongs to another route, and a companion alighting that is not on board or not at a stop of its route.
+	 */
+	public int unmatchedCompanionEvents() {
+		return unmatchedCompanionEvents;
 	}
 
 	/**
@@ -266,8 +280,12 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	 * {@link #UNKNOWN}. It does not change the state.
 	 */
 	public Result finish() {
-		LOG.info("transit line of the vehicles entered: {} from driver events, {} from the schedule (fallback)",
-				linesFromDriverEvents, linesFromSchedule);
+		LOG.info("transit line of the vehicles entered: {} from driver events, {} from the schedule (fallback); "
+				+ "{} unmatched companion events (dropped)", linesFromDriverEvents, linesFromSchedule,
+				unmatchedCompanionEvents);
+		if (unmatchedCompanionEvents > 0) {
+			LOG.warn("{} companion events matched no agent trip or companion and were dropped", unmatchedCompanionEvents);
+		}
 		Accumulator acc = new Accumulator();
 		int ptTrips = closedPtTrips;
 		for (Trip trip : closedCablecarTrips) {
@@ -384,13 +402,16 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 			Trip trip = tripOf(event.getPersonId());
 			StopTemplate stop = index.stopFor(event.getStopId()).orElse(null);
 			if (trip == null || stop == null) {
+				unmatchedCompanionEvents++;
 				return;
 			}
 			trip.companionsByLeg.merge(trip.legs.size() - 1, event.getCount(), Integer::sum);
 			for (int k = 1; k <= event.getCount(); k++) {
 				Id<Person> companion = Companions.companionId(event.getPersonId(), k);
-				companionsWaiting.put(new CompanionAtStop(companion, event.getStopId()),
-						new CompanionBoarding(companion, trip, stop, trip.legs.size() - 1));
+				if (companionsWaiting.putIfAbsent(new CompanionAtStop(companion, event.getStopId()),
+						new CompanionBoarding(companion, trip, stop, trip.legs.size() - 1)) != null) {
+					unmatchedCompanionEvents++;
+				}
 			}
 			return;
 		}
@@ -400,20 +421,24 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		if (event.getProcess() == ServiceProcess.BOARDING) {
 			CompanionBoarding boarding = companionsWaiting.remove(new CompanionAtStop(event.getPersonId(),
 					event.getStopId()));
-			if (boarding != null) {
-				boarding.vehicle = event.getVehicleId();
-				boarding.boardingTime = event.getVirtualEnd();
-				companionsInService.computeIfAbsent(new CabinVisit(event.getVehicleId(), event.getStopId()),
-						v -> new ArrayList<>()).add(boarding);
+			if (boarding == null) {
+				unmatchedCompanionEvents++;
+				return;
 			}
+			boarding.vehicle = event.getVehicleId();
+			boarding.boardingTime = event.getVirtualEnd();
+			companionsInService.computeIfAbsent(new CabinVisit(event.getVehicleId(), event.getStopId()),
+					v -> new ArrayList<>()).add(boarding);
 			return;
 		}
 		Ride ride = companionsOnBoard.remove(new CompanionInCabin(event.getPersonId(), event.getVehicleId()));
 		StopTemplate stop = index.stopFor(event.getStopId()).orElse(null);
-		if (ride != null && stop != null && stop.routeId().equals(ride.route.routeId())) {
-			ride.alighting = stop;
-			ride.alightingTime = event.getVirtualEnd();
+		if (ride == null || stop == null || !stop.routeId().equals(ride.route.routeId())) {
+			unmatchedCompanionEvents++;
+			return;
 		}
+		ride.alighting = stop;
+		ride.alightingTime = event.getVirtualEnd();
 	}
 
 	/** The companions whose boarding service started in this cabin visit are in the cabin when it closes. */
@@ -427,6 +452,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		CablecarService service = index.forVehicle(event.getVehicleId()).orElse(null);
 		for (CompanionBoarding b : boarded) {
 			if (service == null || !service.route().routeId().equals(b.stop.routeId())) {
+				unmatchedCompanionEvents++;
 				continue;
 			}
 			Ride ride = new Ride(service.route(), b.stop, b.leg, b.boardingTime, b.vehicle);
