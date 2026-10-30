@@ -381,6 +381,24 @@ class CablecarEventsAnalysisTest {
 		assertThat(minute.waitingInside()).isEqualTo(1.0);
 	}
 
+	/** A boarding that starts at 12, before the walk-in from 10 to 20 ends: inside is cut at 0 and the case is counted. */
+	@Test
+	void aBoardingBeforeTheWalkInEndsIsCountedAndInsideStaysNonNegative() {
+		limitAtA(1, 1.2);
+		CablecarEventsAnalysis analysis = started();
+		process(eventsFor(analysis), waits(0, "p1"), waits(0, "p2"), boarding(10, "p1", 10, 11), enters(11, "p1"),
+			walkedIn(12, "p2", 0, 10), boarding(12, "p2", 12, 13));
+		Result result = analysis.finish(30);
+
+		assertThat(analysis.unmatchedEvents()).isPositive();
+		StationMeasures a = result.measures().get(0);
+		assertThat(a.maxInside()).isNotNegative();
+		assertThat(a.minutes()).allSatisfy(m -> {
+			assertThat(m.waitingInside()).isNotNegative();
+			assertThat(m.waitingOutside()).isLessThanOrEqualTo(m.meanWaiting() + 1e-9);
+		});
+	}
+
 	/** p2 walks in from 55 to 65: its walk-in and the wait outside before it are split at the minute edge. */
 	@Test
 	void aWalkInThatSpansAMinuteBoundaryIsSplit() {

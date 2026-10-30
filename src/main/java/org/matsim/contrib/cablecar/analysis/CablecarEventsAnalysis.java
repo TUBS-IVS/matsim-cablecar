@@ -183,8 +183,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	/**
 	 * Events since {@link #startIteration} that belong to a cable car but to no open episode, and are dropped. Counted:
 	 * a {@code SERVICE_STARTED} boarding without a queue entry (or for another facility, or for a person already in
-	 * service), the entering of a cabin by a passenger without a matching episode, and a second queue entry of a person
-	 * who is still queued. Not counted: drivers entering their cabin, other vehicles, other facilities, alightings.
+	 * service), the entering of a cabin by a passenger without a matching episode, a second queue entry of a person
+	 * who is still queued, and, counted at {@link #finish}, a change point at which more people were walking in than
+	 * waiting. Not counted: drivers entering their cabin, other vehicles, other facilities, alightings.
 	 */
 	public int unmatchedEvents() {
 		return unmatchedEvents;
@@ -370,7 +371,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		List<StationMeasures> measures = new ArrayList<>();
 		for (FacilityState f : facilityOrder) {
 			f.integrateUntil(endTime);
-			f.integrateOutside(endTime);
+			unmatchedEvents += f.integrateOutside(endTime);
 			measures.add(f.measures());
 		}
 		sink = PassengerRowSink.NONE;
@@ -598,12 +599,14 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		 * {@code walkingIn} counts the people in their walk-in, the {@code walkInSeconds} from their
 		 * {@code WALKED_IN} {@code virtualTime} on. They hold a place but are not in the area yet. This is the physical
 		 * bound: it also covers people still outside at the end, who have no walk-in event. Without a limit nobody is
-		 * outside and the people inside are all who wait.
+		 * outside and the people inside are all who wait. Returns the change points at which more people were walking in
+		 * than waiting (a boarding that started before the walk-in ended); the outside count is then cut to those
+		 * waiting, and the caller counts them as unmatched events.
 		 */
-		void integrateOutside(double endTime) {
+		int integrateOutside(double endTime) {
 			if (stop.waitingAreaCapacity().isEmpty()) {
 				maxInside = maxWaiting;
-				return;
+				return 0;
 			}
 			int cap = stop.waitingAreaCapacity().getAsInt();
 			TreeMap<Double, Integer> walking = new TreeMap<>();
@@ -621,6 +624,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			Double previous = null;
 			int walkingNow = 0;
 			int outNow = 0;
+			int inconsistent = 0;
 			for (double t : all.headSet(endTime, true)) {
 				if (previous != null && outNow > 0) {
 					for (double s = previous; s < t;) {
@@ -634,10 +638,16 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 				Map.Entry<Double, Double> level = levels.floorEntry(t);
 				int waitingNow = level == null ? 0 : level.getValue().intValue();
 				outNow = Math.max(waitingNow - cap, 0) + walkingNow;
+				if (outNow > waitingNow) {
+					// a boarding started before the walk-in ended: nobody can be outside who is not waiting
+					outNow = waitingNow;
+					inconsistent++;
+				}
 				maxOutside = Math.max(maxOutside, outNow);
 				maxInside = Math.max(maxInside, waitingNow - outNow);
 				previous = t;
 			}
+			return inconsistent;
 		}
 
 		/** Piecewise-constant integration of the current levels from {@code integrated} to {@code t}, split by minute. */
