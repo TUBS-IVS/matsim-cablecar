@@ -51,7 +51,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification;
  * <li>in every iteration the KPIs join the history, which starts at the first iteration seen, and the over-iteration
  * files {@code cablecar_stats.csv}, {@code cablecar_station_stats.csv} and {@code cablecar_mode_shift.csv} are
  * rewritten; with {@code charts} on and a history of at least two iterations, the over-iteration charts follow;</li>
- * <li>in an iteration that is {@code writing}, the v1 files, the cabin trajectories and the six day CSVs are written,
+ * <li>in an iteration that is {@code writing}, the v1 files, the cabin trajectories, the vehicle animation and the six day CSVs are written,
  * and with {@code charts} on the six day charts.</li>
  * </ul>
  * The caller sends the events of the iteration to the analyses and the trajectory exporter between
@@ -178,6 +178,7 @@ public final class CablecarIterationWriter {
 		CablecarReportWriter.writeQueuePerMinute(evaluations,
 				files.iteration(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE), delimiter);
 		trajectories.write(files.iteration(iteration, CablecarTrajectoryExporter.FILE));
+		trajectories.writeVehicles(files.iteration(iteration, CablecarVehicleAnimationWriter.FILE));
 		CablecarDayWriter.writeBoardings(rideResult, files.iteration(iteration, CablecarDayWriter.BOARDINGS_FILE),
 				delimiter);
 		CablecarDayWriter.writeWaits(waits.bins(), files.iteration(iteration, CablecarDayWriter.WAITS_FILE), delimiter);

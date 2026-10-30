@@ -17,7 +17,8 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - run: ./mvnw -B verify
+      - run: ./mvnw -B install
+      - run: ./mvnw -B -f simwrapper/pom.xml verify
 
   matsim-weekly:
     if: ${{ vars.MATSIM_WEEKLY_VERSION != '' }}

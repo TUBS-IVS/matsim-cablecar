@@ -1,0 +1,182 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.simwrapper;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.cablecar.analysis.CablecarReanalysis;
+import org.matsim.simwrapper.SimWrapper;
+
+/**
+ * Writes the cable car dashboard for a finished run: {@code --run <dir> [--out <dir>]}. The dashboard file
+ * {@code dashboard-cablecar.yaml} goes into {@code --out}, by default the run directory, and shows in SimWrapper next
+ * to the run's own files.
+ *
+ * <p>
+ * If the run has no cable car analysis files (a run of v1, or one with {@code cablecar.analysis} off), the command first
+ * runs {@link CablecarReanalysis} over the iterations that have an events file; the files go to
+ * {@code <run>/cablecar-reanalysis}, which the dashboard then reads.
+ */
+public final class CablecarDashboardCli {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarDashboardCli.class);
+
+	public static final String DASHBOARD_FILE = "dashboard-cablecar.yaml";
+
+	private static final Pattern EVENTS = Pattern.compile("(?:.*\\.)?(\\d+)\\.events\\.xml(?:\\.gz|\\.zst)?");
+
+	private CablecarDashboardCli() {
+	}
+
+	public static void main(String[] args) {
+		Path run = null;
+		Path out = null;
+		for (int i = 0; i < args.length; i++) {
+			if (!List.of("--run", "--out").contains(args[i]) || i + 1 >= args.length) {
+				throw new IllegalArgumentException("usage: --run <dir> [--out <dir>]; got " + args[i]);
+			}
+			if (args[i].equals("--run")) {
+				run = Path.of(args[++i]);
+			} else {
+				out = Path.of(args[++i]);
+			}
+		}
+		if (run == null) {
+			throw new IllegalArgumentException("usage: --run <dir> [--out <dir>]");
+		}
+		Path yaml = write(run, out != null ? out : run);
+		LOG.info("wrote {}", yaml);
+	}
+
+	/** Writes the dashboard for {@code run} into {@code out} and returns the dashboard file. */
+	public static Path write(Path run, Path out) {
+		if (!Files.isDirectory(run)) {
+			throw new IllegalArgumentException("not a run directory: " + run);
+		}
+		Path data = dataDirectory(run);
+		LOG.info("the dashboard reads the cable car files of {}", data);
+		try {
+			Files.createDirectories(out);
+			Path scratch = Files.createTempDirectory("cablecar-dashboard");
+			try {
+				SimWrapper simWrapper = SimWrapper.create();
+				simWrapper.addDashboard(new CablecarDashboard());
+				simWrapper.generate(scratch);
+				Path yaml = out.resolve(DASHBOARD_FILE);
+				Files.move(scratch.resolve("dashboard-1.yaml"), yaml, StandardCopyOption.REPLACE_EXISTING);
+				return yaml;
+			} finally {
+				try (Stream<Path> files = Files.walk(scratch)) {
+					files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+				}
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot write the dashboard to " + out, e);
+		}
+	}
+
+	/**
+	 * The directory with the cable car analysis files of the run: the run itself if it has them, else the output of
+	 * {@link CablecarReanalysis}, which is run now unless it is already there.
+	 */
+	static Path dataDirectory(Path run) {
+		if (hasAnalysisFiles(run)) {
+			return run;
+		}
+		Path reanalysed = run.resolve(CablecarReanalysis.DEFAULT_OUTPUT);
+		if (hasAnalysisFiles(reanalysed)) {
+			return reanalysed;
+		}
+		List<Integer> iterations = iterationsWithEvents(run);
+		if (iterations.isEmpty()) {
+			throw new IllegalArgumentException("the run " + run + " has no cable car analysis files and no events file"
+					+ " ITERS/it.N/N.events.xml to analyse; run it with the events file written");
+		}
+		LOG.info("no cable car analysis files in {}: re-analysing iterations {}", run, iterations);
+		CablecarReanalysis.reanalyse(run, iterations, reanalysed);
+		return reanalysed;
+	}
+
+	/** Whether {@code directory} has the over-iteration KPI file and the station file of some iteration. */
+	static boolean hasAnalysisFiles(Path directory) {
+		if (!Files.isDirectory(directory)) {
+			return false;
+		}
+		try (Stream<Path> top = Files.list(directory)) {
+			if (top.noneMatch(p -> p.getFileName().toString().endsWith("cablecar_stats.csv"))) {
+				return false;
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot list " + directory, e);
+		}
+		for (Path dir : iterationDirectories(directory)) {
+			try (Stream<Path> files = Files.list(dir)) {
+				if (files.anyMatch(p -> p.getFileName().toString().endsWith("cablecar_stations.csv"))) {
+					return true;
+				}
+			} catch (IOException e) {
+				throw new UncheckedIOException("cannot list " + dir, e);
+			}
+		}
+		return false;
+	}
+
+	/** The iterations of the run that have an events file, ascending. */
+	private static List<Integer> iterationsWithEvents(Path run) {
+		List<Integer> iterations = new ArrayList<>();
+		for (Path dir : iterationDirectories(run)) {
+			try (Stream<Path> files = Files.list(dir)) {
+				files.map(p -> EVENTS.matcher(p.getFileName().toString())).filter(Matcher::matches)
+						.map(m -> Integer.parseInt(m.group(1))).findFirst().ifPresent(iterations::add);
+			} catch (IOException e) {
+				throw new UncheckedIOException("cannot list " + dir, e);
+			}
+		}
+		return iterations.stream().sorted().toList();
+	}
+
+	/** The {@code ITERS/it.N} directories of a run, or the {@code it.N} directories of a re-analysis output. */
+	private static List<Path> iterationDirectories(Path directory) {
+		List<Path> result = new ArrayList<>();
+		for (Path parent : List.of(directory.resolve("ITERS"), directory)) {
+			if (!Files.isDirectory(parent)) {
+				continue;
+			}
+			try (Stream<Path> dirs = Files.list(parent)) {
+				dirs.filter(p -> Files.isDirectory(p) && p.getFileName().toString().matches("it\\.\\d+")).forEach(result::add);
+			} catch (IOException e) {
+				throw new UncheckedIOException("cannot list " + parent, e);
+			}
+		}
+		return result;
+	}
+}

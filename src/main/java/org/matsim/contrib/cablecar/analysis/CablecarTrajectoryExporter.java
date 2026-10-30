@@ -34,6 +34,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
+import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
+import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEventHandler;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometry;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -58,9 +60,14 @@ import org.matsim.vehicles.Vehicle;
  * proportional to its arc length. The altitude is the height of the alignment where known and 0 elsewhere (kepler.gl
  * needs four values per point); {@code heightsKnown} says whether every section of the run has heights. A run
  * that ends in a departure without a following arrival ends at that departure and has {@code complete=false}.
+ *
+ * <p>
+ * It also remembers the occupancy of the cabin on the way out of every stop (the {@code occupancy} of the visit's
+ * {@link CablecarStopVisitClosedEvent}, companions included), for the vehicle animation
+ * ({@link CablecarVehicleAnimationWriter}, {@link #writeVehicles}).
  */
 public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilityEventHandler,
-		VehicleDepartsAtFacilityEventHandler {
+		VehicleDepartsAtFacilityEventHandler, CablecarStopVisitClosedEventHandler {
 
 	private static final Logger LOG = LogManager.getLogger(CablecarTrajectoryExporter.class);
 
@@ -71,6 +78,8 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 		final int stop;
 		double arrival = Double.NaN;
 		double departure = Double.NaN;
+		/** Persons on board when the cabin may depart; 0 if the visit was not closed in the events. */
+		int occupancy;
 
 		Visit(int stop) {
 			this.stop = stop;
@@ -120,6 +129,16 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 		}
 	}
 
+	@Override
+	public void handleEvent(CablecarStopVisitClosedEvent event) {
+		List<Visit> visits = runs.get(event.getVehicleId());
+		Visit last = visits == null || visits.isEmpty() ? null : visits.get(visits.size() - 1);
+		StopTemplate stop = stop(event.getVehicleId(), event.getStopId());
+		if (last != null && stop != null && last.stop == stop.index()) {
+			last.occupancy = event.getOccupancy();
+		}
+	}
+
 	private StopTemplate stop(Id<Vehicle> vehicle, Id<TransitStopFacility> facility) {
 		return index.isCablecarVehicle(vehicle) ? index.stopFor(facility).orElse(null) : null;
 	}
@@ -141,15 +160,55 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 		}
 	}
 
+	/** Writes the runs of this iteration to {@code file} in the format of SimWrapper's vehicle animation. */
+	public void writeVehicles(String file) {
+		CoordinateTransformation toWgs84 = CablecarGeometryExporter.toWgs84(config, spec);
+		List<CablecarVehicleAnimationWriter.Run> animated = new ArrayList<>();
+		for (Map.Entry<Id<Vehicle>, List<Visit>> run : runs.entrySet()) {
+			CablecarService service = index.forVehicle(run.getKey()).orElseThrow();
+			Trajectory trajectory = trajectory(service, run.getValue(), toWgs84);
+			animated.add(new CablecarVehicleAnimationWriter.Run(run.getKey().toString(), service.route().lineId(),
+				service.route().routeId(), service.route().capacity(), trajectory.complete, trajectory.points,
+				trajectory.occupancy));
+		}
+		CablecarVehicleAnimationWriter.write(animated, file);
+	}
+
 	/** The points of one run and what is known about them. */
 	private static final class Trajectory {
 		final List<List<Double>> points = new ArrayList<>();
+		/** The occupancy of the segment that starts at the point of the same index. */
+		final List<Integer> occupancy = new ArrayList<>();
 		boolean heightsKnown = true;
 		boolean complete = true;
+
+		void add(List<Double> point, int occupancy) {
+			points.add(point);
+			this.occupancy.add(occupancy);
+		}
 	}
 
 	private Map<String, Object> feature(Id<Vehicle> vehicle, List<Visit> visits, CoordinateTransformation toWgs84) {
 		CablecarService service = index.forVehicle(vehicle).orElseThrow();
+		Trajectory trajectory = trajectory(service, visits, toWgs84);
+		Map<String, Object> properties = new LinkedHashMap<>();
+		properties.put("vehicle", vehicle.toString());
+		properties.put("line", service.route().lineId());
+		properties.put("route", service.route().routeId());
+		properties.put("complete", trajectory.complete);
+		properties.put("heightsKnown", trajectory.heightsKnown);
+		Map<String, Object> geometry = new LinkedHashMap<>();
+		geometry.put("type", "LineString");
+		geometry.put("coordinates", trajectory.points);
+		Map<String, Object> feature = new LinkedHashMap<>();
+		feature.put("type", "Feature");
+		feature.put("geometry", geometry);
+		feature.put("properties", properties);
+		return feature;
+	}
+
+	/** The points of a run, with its {@code complete} and {@code heightsKnown} flags set. */
+	private Trajectory trajectory(CablecarService service, List<Visit> visits, CoordinateTransformation toWgs84) {
 		List<StopTemplate> stops = service.route().stops();
 		Line line = spec.lines().stream().filter(l -> l.id().equals(service.route().lineId())).findFirst().orElseThrow();
 		Trajectory trajectory = new Trajectory();
@@ -163,23 +222,9 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 		}
 		Visit first = visits.get(0);
 		Visit last = visits.get(visits.size() - 1);
-		boolean complete = trajectory.complete && first.stop == 0 && last.stop == stops.size() - 1
+		trajectory.complete = trajectory.complete && first.stop == 0 && last.stop == stops.size() - 1
 			&& !Double.isNaN(last.arrival);
-
-		Map<String, Object> properties = new LinkedHashMap<>();
-		properties.put("vehicle", vehicle.toString());
-		properties.put("line", service.route().lineId());
-		properties.put("route", service.route().routeId());
-		properties.put("complete", complete);
-		properties.put("heightsKnown", trajectory.heightsKnown);
-		Map<String, Object> geometry = new LinkedHashMap<>();
-		geometry.put("type", "LineString");
-		geometry.put("coordinates", trajectory.points);
-		Map<String, Object> feature = new LinkedHashMap<>();
-		feature.put("type", "Feature");
-		feature.put("geometry", geometry);
-		feature.put("properties", properties);
-		return feature;
+		return trajectory;
 	}
 
 	/** The station at its arrival and, if the cabin has left, at its departure. */
@@ -196,9 +241,9 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 		trajectory.heightsKnown &= section.heightsConsistent();
 		Position at = position(section, lastStop ? section.length() : 0, toWgs84);
 		double arrival = Double.isNaN(visit.arrival) ? visit.departure : visit.arrival;
-		trajectory.points.add(point(at, arrival));
+		trajectory.add(point(at, arrival), visit.occupancy);
 		if (!Double.isNaN(visit.departure)) {
-			trajectory.points.add(point(at, visit.departure));
+			trajectory.add(point(at, visit.departure), visit.occupancy);
 		}
 	}
 
@@ -222,7 +267,8 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 			s += Math.hypot(vertices.get(v).getX() - vertices.get(v - 1).getX(),
 				vertices.get(v).getY() - vertices.get(v - 1).getY());
 			double fraction = length > 0 ? s / length : 0;
-			trajectory.points.add(point(position(section, s, toWgs84), departure + (arrival - departure) * fraction));
+			trajectory.add(point(position(section, s, toWgs84), departure + (arrival - departure) * fraction),
+				from.occupancy);
 		}
 	}
 

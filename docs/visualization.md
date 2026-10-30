@@ -26,7 +26,7 @@ The coordinates are transformed with the `geoAnchor` of `cablecar.xml` if there 
 
 ## Cabin trajectories
 
-In the same iterations that write the analysis files, `CablecarTrajectoryExporter` writes `ITERS/it.N/N.cablecar_trajectories.json`, a GeoJSON `FeatureCollection` in the kepler.gl trip format. It uses the same WGS84 transform as the geometry export (`geoAnchor`, else `global.coordinateSystem`). Each cabin run is one `Feature` with a `LineString` of `[lon, lat, altitude, time]` points; the time is in seconds of the simulation day.
+In the same iterations that write the analysis files, `CablecarVehicleAnimationWriter` also writes `N.cablecar_vehicles.json` for the SimWrapper dashboard (see [Dashboard](dashboard.md)). `CablecarTrajectoryExporter` writes `ITERS/it.N/N.cablecar_trajectories.json`, a GeoJSON `FeatureCollection` in the kepler.gl trip format. It uses the same WGS84 transform as the geometry export (`geoAnchor`, else `global.coordinateSystem`). Each cabin run is one `Feature` with a `LineString` of `[lon, lat, altitude, time]` points; the time is in seconds of the simulation day.
 
 - At each stop, the station appears twice: at the arrival time and at the departure time (the dwell).
 - Between two stops, every vertex of the section appears at the time `dep_i + (arr_{i+1} - dep_i) * s / length`, where `s` is the arc length along the section; a route against the direction of a section runs it reversed.
