@@ -133,7 +133,82 @@ class CablecarDashboardTest {
 		// the extra files the views need are written next to the run's outputs
 		assertThat(run.resolve("cablecar_kpi_tiles.csv")).exists();
 		assertThat(run.resolve("cablecar_sankey.csv")).exists();
-		assertThat(run.resolve("cablecar_waiting_points.csv")).exists();
+		assertThat(run.resolve("cablecar_waiting_points.xyt.csv")).exists();
+		// the transit viewer reads gzip: the zstd network and schedule of the run get gzip copies
+		assertThat(run.resolve("output_network.xml.gz")).exists();
+		assertThat(run.resolve("output_transitSchedule.xml.gz")).exists();
+		assertThat(Files.readString(yaml)).contains("network: output_network.xml.gz")
+			.contains("transitSchedule: output_transitSchedule.xml.gz");
+	}
+
+	@Test
+	void theProviderPathWritesAValidDashboard() throws IOException {
+		Path run = gridRun("provider");
+		Config config = CreateCablecarGridExample.createConfig(run.toString(), "fixture-6seat.xml");
+		List<org.matsim.simwrapper.Dashboard> dashboards = new CablecarDashboardProvider().getDashboards(config, null);
+		assertThat(dashboards).hasSize(1);
+
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		dashboards.forEach(simWrapper::addDashboard);
+		simWrapper.generate(run);
+		Path yaml;
+		try (Stream<Path> files = Files.list(run)) {
+			yaml = files.filter(p -> p.getFileName().toString().matches("dashboard-.*\\.yaml")).findFirst().orElseThrow();
+		}
+		assertDashboard(yaml);
+		assertThat(run.resolve("cablecar_kpi_tiles.csv")).exists();
+	}
+
+	@Test
+	void noLosTraceHasAColorArrayShorterThanItsValues() throws IOException {
+		Path run = gridRun("colors");
+		Path yaml = CablecarDashboardCli.write(run, run);
+		JsonNode root = new YAMLMapper().readTree(yaml.toFile());
+		int checked = 0;
+		for (JsonNode views : root.get("layout")) {
+			for (JsonNode view : views) {
+				if (!"plotly".equals(view.get("type").asText())) {
+					continue;
+				}
+				for (JsonNode trace : view.get("traces")) {
+					JsonNode color = trace.path("marker").path("color");
+					if (!color.isArray()) {
+						continue;
+					}
+					// "$name.column": the rows of the dataset file are the points of the trace
+					String dataset = trace.get("x").asText().substring(1, trace.get("x").asText().indexOf('.'));
+					Path file = yaml.resolveSibling(view.get("datasets").get(dataset).asText());
+					long rows = Files.readAllLines(file).size() - 1;
+					assertThat((long) color.size()).as("colors of " + trace.get("name")).isGreaterThanOrEqualTo(rows);
+					assertThat(trace.get("marker").get("size").size()).isGreaterThanOrEqualTo((int) rows);
+					checked++;
+				}
+			}
+		}
+		assertThat(checked).isGreaterThanOrEqualTo(18); // three stacked LOS charts of six traces
+	}
+
+	@Test
+	void theCostTilesAreTheValuesOfTheCostFile() throws IOException {
+		Path run = gridRun("costtiles");
+		CablecarDashboardCli.write(run, run);
+		Path costs;
+		try (Stream<Path> files = Files.walk(run)) {
+			costs = files.filter(p -> p.getFileName().toString().endsWith("cablecar_costs.csv")).findFirst().orElseThrow();
+		}
+		Map<String, String> cablecar = new HashMap<>();
+		List<String> lines = Files.readAllLines(costs);
+		String[] header = lines.getFirst().split(";", -1);
+		String[] row = lines.stream().skip(1).filter(l -> l.startsWith("cablecar;")).findFirst().orElseThrow().split(";", -1);
+		for (int i = 0; i < header.length; i++) {
+			cablecar.put(header[i], row[i]);
+		}
+		Map<String, Double> tiles = new HashMap<>();
+		for (String line : Files.readAllLines(run.resolve("cablecar_kpi_tiles.csv")).stream().skip(1).toList()) {
+			tiles.put(line.split(";")[0], Double.parseDouble(line.split(";")[1]));
+		}
+		assertThat(tiles.get("Cost per ride (USD)")).isCloseTo(Double.parseDouble(cablecar.get("costPerPassenger")), within(0.005));
+		assertThat(tiles.get("kWh per passenger-km")).isCloseTo(Double.parseDouble(cablecar.get("kWhPerPassengerKm")), within(0.0005));
 	}
 
 	@Test

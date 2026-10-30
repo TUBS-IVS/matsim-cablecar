@@ -40,7 +40,8 @@ import org.matsim.simwrapper.SimWrapper;
 /**
  * Writes the cable car dashboard for a finished run: {@code --run <dir> [--out <dir>]}. The dashboard file
  * {@code dashboard-cablecar.yaml} goes into {@code --out}, by default the run directory, and shows in SimWrapper next
- * to the run's own files.
+ * to the run's own files. An {@code --out} outside the run directory is allowed but logged as a warning: the dashboard
+ * names its files relative to itself, so the names then start with {@code ../}.
  *
  * <p>
  * If the run has no cable car analysis files (a run of v1, or one with {@code cablecar.analysis} off), the command first
@@ -82,6 +83,10 @@ public final class CablecarDashboardCli {
 	public static Path write(Path run, Path out) {
 		if (!Files.isDirectory(run)) {
 			throw new IllegalArgumentException("not a run directory: " + run);
+		}
+		if (!out.toAbsolutePath().normalize().startsWith(run.toAbsolutePath().normalize())) {
+			LOG.warn("the dashboard directory {} lies outside the run directory {}: the files the dashboard names start with"
+					+ " ../, so it works only where SimWrapper can reach both directories", out, run);
 		}
 		Path data = dataDirectory(run);
 		LOG.info("the dashboard reads the cable car files of {}", data);
