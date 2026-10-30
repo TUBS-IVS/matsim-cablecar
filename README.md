@@ -31,6 +31,13 @@ as cabin trajectories for kepler.gl.
 | **Flesser LOS** | Waiting time grades A–F, waiting area per person, λ, μ and ρ per minute, peak hour, the 20-minute benchmark. |
 | **Strict validation** | One call checks `cablecar.xml` and the config together and lists every problem with a code. |
 | **Visualization** | Stations, alignment, towers and heights as GeoJSON; every cabin run as a kepler.gl trip. |
+| **Technology presets** | `MDG`, `BDG`, `TDG` and `TDG_TRI` fill in cabin capacity, headway, windows and travel times; a line can give its number of cabins instead of a headway. (v2) |
+| **Station access** | Walking time into and out of a station, in the pt router and in the transfer times. (v2) |
+| **Waiting area limit** | A full waiting area keeps people outside; they walk in as places free up, with an optional score for waiting outside. (v2) |
+| **Samples** | `--sample f` runs a population sample; companions fill the real cabins. (v2) |
+| **Pt fare** | One fare per trip, a cable car surcharge, fare classes by age. (v2) |
+| **Costs and energy** | Daily cost and energy of every transit line, with the status and source of every parameter. (v2) |
+| **Dashboard** | A SimWrapper dashboard with seven tabs and a cabin animation, in the module `simwrapper/`. (v2) |
 
 ## The station, up close
 
@@ -109,20 +116,27 @@ default. [Getting started](docs/getting-started.md) has the full setup and the e
 | Page | What you find there |
 |---|---|
 | [Getting started](docs/getting-started.md) | Build, activation, the grid and Sioux Falls examples |
-| [Configuration](docs/configuration.md) | Config group, required settings, the `cablecar.xml` format, validation codes |
+| [Configuration](docs/configuration.md) | Config group and fare, required settings, the `cablecar.xml` format with technologies, validation codes |
 | [Station model](docs/model.md) | Windows, service times, close reasons, parallel boarding, sharing rule, events |
 | [Analysis and LOS](docs/analysis.md) | Output files and columns, Flesser level of service, how to read the results |
 | [Visualization](docs/visualization.md) | GeoJSON, kepler.gl trajectories, regenerating these figures |
-| [Known limitations](docs/limitations.md) | Capacity learning, the Raptor timetable bound, QSim requirements |
+| [Dashboard](docs/dashboard.md) | The SimWrapper dashboard module and the cabin animation |
+| [Costs](docs/costs.md) | The cost parameters with status and source, the cost and energy model |
+| [Samples](docs/samples.md) | Population samples, companions and what they cannot do |
+| [Known limitations](docs/limitations.md) | Capacity learning, the Raptor timetable bound, samples, QSim requirements, cost and energy doubts |
 | [Sioux Falls example](docs/siouxfalls-cablecar-first-line.md) | Placement, setup and results of the example run |
 
-The [design spec](docs/superpowers/specs/2026-10-28-cablecar-v1-design.md) and the
-[implementation plan](docs/superpowers/plans/2026-10-28-cablecar-v1.md) record how v1 was decided and built.
+The design specs ([v1](docs/superpowers/specs/2026-10-28-cablecar-v1-design.md),
+[v2](docs/superpowers/specs/2026-10-29-cablecar-v2-design.md)) and the implementation plans
+([v1](docs/superpowers/plans/2026-10-28-cablecar-v1.md), [v2](docs/superpowers/plans/2026-10-29-cablecar-v2.md))
+record how the extension was decided and built.
 
 ## Status
 
-v1 is complete: MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default. With it on, a local
-workaround covers [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim
+v1 is complete. v2 is in progress: the features above are built and documented, and the version `1.1.0` is released
+after the final review. Until then the Sioux Falls example page describes the v1 run; the v2 runs follow. Target:
+MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default; it is not supported with samples. With
+it on, a local workaround covers [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim
 contains the fix; see [known limitations](docs/limitations.md).
 
 ## Reference

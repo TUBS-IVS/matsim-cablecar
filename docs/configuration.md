@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-The `cablecar` config group has four parameters and the parameter set `fare`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
+The `cablecar` config group has eight parameters and the parameter set `fare`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
 
 ## Config group `cablecar`
 
@@ -12,6 +12,7 @@ The `cablecar` config group has four parameters and the parameter set `fare`. Th
 | `writeAnalysisInterval` | int >= 0, 1 | Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (`cablecar_stats.csv` and others) are written in every iteration. Operation and events are not affected. |
 | `writeGeometry` | boolean, true | Write the geometry once at startup. A section with one point after removing repeated points is left out, with a warning, because a LineString needs two. |
 | `analysis` | boolean, true | Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off. |
+| `raptorOccupancyFix` | boolean, true | Install the local workaround for matsim-org/matsim-libs#5236. It acts only if `swissRailRaptor.useCapacityConstraints` is on, so with the default (capacity learning off) it changes nothing. Set it to false to test whether MATSim contains the fix; see [Known limitations](limitations.md#capacity-learning). |
 | `outsideWaitingUtilsPerHour` | double, 0 | Utility per hour of waiting outside a full waiting area. A disutility is negative, for example -1. Each walk-in throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` with this rate times the hours outside. One value for all stations; 0 switches it off. Must be finite: NaN or an infinite value stops the run with `WAITING_AREA`. See [Model](model.md#waiting-area-limit). |
 | `sampleSize` | double in [0.001, 1], 1 | The population sample *f*; at least 0.001, which brings 999 companions per agent. Below 1, every agent who joins a cable car queue brings 1/*f* − 1 companions, who queue, take seats, ride and alight like persons but are not MATSim agents. Set it to `qsim.flowCapacityFactor`; the validator warns if they differ. Not supported with capacity learning. See [Model](model.md#samples-below-100-). |
 | `costsFile` | string, none | Path to a cost parameter file, relative to the config file. It replaces the shipped defaults (`cablecar-costs.xml`) key by key; see [Costs](costs.md). A problem in it has the code `COSTS`. |
@@ -24,6 +25,10 @@ In a config file the group looks like this:
 	<param name="writeAnalysisInterval" value="10" />
 	<param name="writeGeometry" value="true" />
 	<param name="analysis" value="true" />
+	<param name="raptorOccupancyFix" value="true" />
+	<param name="outsideWaitingUtilsPerHour" value="0.0" />
+	<param name="sampleSize" value="1.0" />
+	<param name="costsFile" value="cablecar-costs.xml" />
 </module>
 ```
 
@@ -232,7 +237,7 @@ Route ids should be unique in the whole file. The generated ids start with `cc_`
 | `point` | `value`, `cumulativeProbability` | Both required. A point of the CDF of an empirical profile, and only allowed there. |
 | `sharingRule` | `id`, `partySize`, `aloneUpToQueue`, `fullFromQueue` | All required, all integers. See [Sharing rule element](#sharing-rule-element). |
 | `technology` | `id`, optional `basedOn`, `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile`, `ropeCouplingSeconds` | See [Technologies](#technologies). |
-| `station` | `id`, `x`, `y`, optional `name`, `z` | `x` and `y` are in the scenario's coordinate system. `name` defaults to the id. `z` is an absolute height. |
+| `station` | `id`, `x`, `y`, optional `name`, `z`, `accessSeconds`, `egressSeconds` | `x` and `y` are in the scenario's coordinate system. `name` defaults to the id. `z` is an absolute height. `accessSeconds` and `egressSeconds` are whole seconds, not negative; see [Station access and egress times](#station-access-and-egress-times). |
 | `line` | `id`, `cabinType`, optional `technology`, `cabins` | `id` is required. `cabinType` is the id of a `cabinType` and is required unless the line names a `technology`. See [Technologies](#technologies). |
 | `section` | `id`, `from`, `to`, `travelTimeSeconds`, optional `distanceMeters` | `from` and `to` are station ids. `travelTimeSeconds` is the travel time in whole seconds. `distanceMeters` is the operational distance; without it the distance is the straight line between the two stations. A route may run a section in either direction. |
 | `geometry` | none | At most one per section. Holds the `vertex` elements, at least two. |
@@ -388,6 +393,8 @@ The validator reports every problem with a code and a location, for example `rou
 | `WAITING_AREA` | `waitingAreaSquareMeters <= 0`; a stop that does not board gives an area or a `waitingAreaCapacity`; `waitingAreaCapacity` is below 1; `walkInSeconds` is negative or not finite; or `waitingAreaCapacity="auto"` comes without `waitingAreaSquareMeters`, which the expansion reports before the validator runs. Warning only, the run goes on: `waitingAreaCapacity` is below the cabin capacity, so a cabin can never fill; `CablecarScenarioValidator.warnings` reports it, and `CablecarSupplyBuilder.addCablecars` logs it. |
 | `START_TIME` | A defined `qsim.startTime` is after the earliest cabin arrival at the first stop of a route. The arrival is the first departure minus the boarding close (or alighting close) of that stop, as the cabins are scheduled. An undefined start time is accepted. |
 | `TRUNCATION` | The truncation leaves no probability: `F(truncMax) - F(truncMin) <= 0` for a triangular, gamma, lognormal or empirical profile. A constant profile has no truncation. |
+| `ACCESS_TIME` | A station has an `accessSeconds` or `egressSeconds` that is negative or not a whole second. See [Model](model.md#station-access). |
+| `FARE` | A negative fare, surcharge or class fare, a fare class with `minAge` above `maxAge`, or two classes with overlapping ages. With the surcharge in routing and capacity learning on it is a warning, not a problem. See [Pt fare](#pt-fare). |
 | `TECHNOLOGY` | The expansion of a technology fails: a technology or `basedOn` is unknown, `basedOn` forms a cycle, a value that is needed is missing (capacity, headway, rope speed, rope coupling, or a profile for a window), a profile has no finite maximum, `cabins` is below 1, or `cabins` comes with a `headwaySeconds` on a route of the line. All problems are reported together, and the same message only once (a missing profile is not repeated for every stop); the expansion runs before the validator. |
 | `COSTS` | The cost parameter file is wrong: a parameter lacks a value, unit or source, has a status other than `sourced`, `derived` or `unsourced`, a value that is not a number or is negative; a `cablecar` or `busType` block lacks a required parameter; the three capital shares do not add up to 1; a lifetime is not positive; a `lineType` names an unknown bus type; the price level is not `EU` or `US`. All problems are reported together. See [Costs](costs.md). |
 | `PROFILE_PARAMETERS` | The parameters of a distribution cannot be used: a triangular profile needs finite values with `min < max` and `min <= mode <= max`; a gamma profile needs a positive, finite `shape` and `scale`; a lognormal profile needs a finite `mu` and a positive, finite `sigma`. The message names the parameter. The truncation check is skipped for that profile. |

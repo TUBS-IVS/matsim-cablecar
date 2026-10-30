@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-What v1 cannot do on MATSim 2026.0, which setups it rejects, and which values are placeholders. The setup requirements are checked before the run and reported with a validation code.
+What the extension (v1 and the v2 features) cannot do on MATSim 2026.0, which setups it rejects, and which values are placeholders. The setup requirements are checked before the run and reported with a validation code.
 
 ## Capacity learning
 
@@ -52,6 +52,25 @@ Two consequences of how the stop handler sees the waiting area limit, see [Model
 - **Walk-ins are reported at the boarding start.** The `WALKED_IN` event and the score for waiting outside (`cablecar.outsideWaitingUtilsPerHour`) are thrown in the engine call in which the person's boarding starts, with the exact virtual walk-in time. A person who is still waiting outside, or who walked in but has not started boarding, when the run ends gets neither, so the outside waits of the last minutes of a run are missing from the events and the scores.
 - **A burst seen at one cabin arrival.** The stop handler sees arrivals only when a cabin calls. People who arrive while no cabin is at the station are all first seen when the next cabin arrives. If that cabin starts its first boarding at once, the person *C* places behind it is inside from its first-seen time and gets no walk-in, although it waited outside before. Stations served without gaps (a boarding window at least as long as the headway, as in the grid and Sioux Falls examples) are not affected.
 
+## One service channel per station
+
+A cabin serves one person at a time, and so does the station queue: boardings at a station start in queue order, one after the other, even when two cabins board at once. The extension has no model of several doors per cabin, or of two people who board in the same instant. A station with wide doors or a turnstile line looks slower in the model than in reality. Service times, not the number of channels, are the lever: give the profile the time per person that the real door achieves. See [Model](model.md#alighting-then-boarding).
+
+## Samples, companions and capacity learning
+
+- **Capacity learning is not supported below 100 %.** SwissRailRaptor's occupancy tracker counts real riders only, and the companions are not MATSim agents. `--sample` therefore switches `swissRailRaptor.useCapacityConstraints` off, with a log line, and a run that sets it on explicitly with `cablecar.sampleSize` below 1 stops with `SAMPLE_SIZE`. Routing in a sample run ignores crowding of the cabins.
+- **Companions are not agents.** They have no plan, no score and no choice. They take their place in the queue and the waiting area, board, ride and alight like people, and the analysis counts them as persons. In events they are persons `<agentId>#c<k>`. The cable car events of a companion carry the attribute `leg`, and the analyses key companions by the person id and the leg, because one agent can ride the cable car several times in a day. Events of a run at 100 % have neither companions nor this attribute, so their files stay as in v1.
+- **Companions arrive as a batch.** The companions of an agent join the queue in the second of the agent. At moderate load, a group of 1/*f* people is a batch arrival, which makes waits and queues longer than the same demand arriving person by person. A 25 % sample at a utilisation of about 0.9 showed a mean wait of 24 s against 7 s at 100 %; at higher loads the effect is small, because the queue is long anyway. Read the short waits of a sample run with this in mind. See [Samples](samples.md#the-grid-test).
+- **Trips with several cable car legs** count the companions of their first cable car leg for the trip-based figures (cable car trips, mode shift). Rides count the companions of each leg.
+
+## The queue head and the invariant (5)
+
+The randomized test of stations checks several invariants. Invariant (5) says that a closing cabin misses no person who could still board in time, whatever the call order. It fails in about 4 % of the random stations (83 of 2,000), most of them overloaded; see [Call order at parallel boarding](#call-order-at-parallel-boarding). The residual is counted and bounded in the test, not removed, because removing it would let one cabin's call start services in another cabin, which depends on the order in which the SBB engine calls the stop handler. In a normal run the effect is one cabin that leaves without the next person in a busy second.
+
+## Costs and energy
+
+The cost model and the energy model observe only; nothing in them enters the agents' scores. The anchors of the energy model are weak: the factors of the rolling term are fitted to one planning figure per technology (Bonn for MDG, Wuppertal for TDG), the hours, loads and height flows of Wuppertal are assumptions, and the uncalibrated TDG model gives about 1,000 kW, which lies inside the 600 to 1,000 kW that the Wuppertal review quotes. So the 377 kW anchor itself is a doubt, and the TDG factor may fit a low planning figure. Regeneration is off by default, its efficiency is unsourced, and a net feed-in hour is credited at the electricity price. Several cost defaults are unsourced or fitted (the US station staff, the capital split, lifetimes); the share of a total that rests on them is written next to it. German bus maintenance is not converted to USD defaults, so a German scenario supplies its own. The doubts are listed on the [Costs](costs.md#doubts) page.
+
 ## Why the extension needs its own stop handler
 
 A gondola cabin leaves after a fixed time, whether everyone got on or not. The stock SBB engine with the default stop handler does not behave like that. The core binds `ComplexTransitStopHandlerFactory` when transit runs in the mobsim. Its handler takes the vehicle type's access time per boarding passenger and keeps a cabin at the stop past its scheduled departure, so cabins that meet waiting passengers leave late.
@@ -84,14 +103,14 @@ All numbers in the examples are synthetic placeholders, because no empirical boa
 
 The Sioux Falls example is one run that shows the extension on a realistic scenario. It makes no claim about the effect of a cable car: there is no comparison run, no equilibrium (100 iterations, innovation switched off after iteration 90), no calibration of cabin, headway or profiles, and no capacity learning. See "Not claimed" on the [Sioux Falls example](siouxfalls-cablecar-first-line.md#not-claimed) page.
 
-## Not part of v1
+## Not part of the extension
 
-The design spec (section 2.2 and appendix C) leaves these out on purpose:
+The design spec of v1 (section 2.2 and appendix C) left these out on purpose. Population samples (v2, [Samples](samples.md)) and the cost and energy model (v2, [Costs](costs.md)) have been added since:
 
-- population samples below 100 % and the eqasim integration;
+- the eqasim integration;
 - DSim and a multi-threaded QSim; such setups fail before the run;
 - attaching service windows to existing public transport lines;
-- physical rope circulation, line-wide stops, speed changes, evacuation, wind and energy;
+- physical rope circulation, line-wide stops, speed changes, evacuation and wind;
 - explicit parties of travelers who ride together; the sharing rule represents them statistically;
 - the analytical reproduction of the Flesser model, which waits for the answers of the paper's author;
 - aerial tramways, which are out of scope in the paper as well.

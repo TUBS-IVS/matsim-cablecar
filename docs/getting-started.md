@@ -16,7 +16,7 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 .\mvnw verify
 ```
 
-`verify` builds the project and runs the tests of the default build. The default build includes `CapacityLearningTest`, which needs the workaround for matsim-org/matsim-libs#5236, see [Known limitations](limitations.md#capacity-learning).
+`verify` builds the project and runs the tests of the default build. The CI workflow sets `-Dmatsim.preferLocalDtds=true` (through `JAVA_TOOL_OPTIONS`) so that a slow DTD server of MATSim cannot fail the build; set the same property if a local build stalls on a DTD fetch. The default build includes `CapacityLearningTest`, which needs the workaround for matsim-org/matsim-libs#5236, see [Known limitations](limitations.md#capacity-learning).
 
 ## Use as a dependency
 
@@ -185,6 +185,9 @@ Everything goes to the directory given by `--output`, the controller output dire
 | `cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv` and the charts `cablecar_stats_*_<line>.png` | Output directory | The files in every iteration. The charts in the last iteration and every `controller.createGraphsInterval`-th iteration, once the run has two iterations. See [Analysis](analysis.md#over-the-iterations). |
 | `N.cablecar_stations.csv`, `N.cablecar_queue_per_minute.csv`, `N.cablecar_passengers.csv.gz`, `N.cablecar_trajectories.json` | `ITERS/it.N/` | In the first iteration, in the last one as the controller reports it (also after an early end by a termination criterion) and every `cablecar.writeAnalysisInterval`-th iteration. Not at all if the interval is 0. |
 | `N.cablecar_boardings.csv`, `N.cablecar_waits.csv`, `N.cablecar_section_loads.csv`, `N.cablecar_transfers.csv`, `N.cablecar_od.csv`, `N.cablecar_operation.csv` and the charts `N.cablecar_*_<line>.png` | `ITERS/it.N/` | The files in the same iterations as the files above. The charts in those iterations that `controller.createGraphsInterval` also selects. See [Analysis](analysis.md#one-day-in-detail). |
+| `output_cablecar-costs.xml` | Output directory | Once at startup. The effective cost parameters of the run; the re-analysis reads them. See [Costs](costs.md). |
+| `N.cablecar_costs.csv`, `N.cablecar_energy.csv` | `ITERS/it.N/` | In the same iterations as the other day files; not with `cablecar.analysis` off. See [Costs](costs.md#output-files). |
+| `N.cablecar_vehicles.json.gz` | `ITERS/it.N/` | In the same iterations as the trajectories; the cabin animation of the [dashboard](dashboard.md). |
 | `N.events.xml.zst` and `output_events.xml.zst` | `ITERS/it.N/` and the output directory | As `controller.writeEventsInterval` says. The analysis files do not depend on it. |
 
 The grid runner also copies `grid-cablecar.xml` into the output directory and points the config to the copy.
