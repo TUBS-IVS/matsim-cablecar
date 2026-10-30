@@ -33,7 +33,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
 
 class RunCablecarSiouxFallsTest {
@@ -117,5 +119,54 @@ class RunCablecarSiouxFallsTest {
 		assertThat(config.controller().getRunId()).isEqualTo("007");
 		assertThat(config.plans().getInputFile()).isEqualTo("plans.xml.gz");
 		assertThat(config.controller().getLastIteration()).isEqualTo(3);
+	}
+
+	@Test
+	void parseReadsTheVectorOfThePtoptTool() {
+		RunCablecarSiouxFalls.Options options = RunCablecarSiouxFalls.parse(new String[] {"run", "--config", "scenarios/siouxfalls/config.xml",
+			"--yaml", "params/run7.yaml", "--output", "runs/007", "--runId", "007", "--iterations", "500",
+			"--config:global.numberOfThreads=8", "--config:qsim.numberOfThreads=1", "--config:plans.inputPlansFile=runs/006/006.output_plans.xml.gz"});
+
+		assertThat(options.configFile()).isEqualTo("scenarios/siouxfalls/config.xml");
+		assertThat(options.yaml()).isEqualTo(Path.of("params/run7.yaml").toAbsolutePath().toString());
+		assertThat(options.output()).isEqualTo("runs/007");
+		assertThat(options.runId()).isEqualTo("007");
+		assertThat(options.iterations()).isEqualTo(500);
+		assertThat(options.noCablecar()).isFalse();
+		assertThat(options.overrides()).containsExactly("--config:global.numberOfThreads=8", "--config:qsim.numberOfThreads=1",
+			"--config:plans.inputPlansFile=runs/006/006.output_plans.xml.gz");
+	}
+
+	@Test
+	void runIsIgnoredOnlyAtIndexZero() {
+		assertThat(RunCablecarSiouxFalls.parse(new String[] {"run", "--output", "o", "--iterations", "1"}).output()).isEqualTo("o");
+		assertThatThrownBy(() -> RunCablecarSiouxFalls.parse(new String[] {"--output", "o", "run", "--iterations", "1"}))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Unknown argument run");
+	}
+
+	@Test
+	void cablecarAndNoCablecarExcludeEachOther() {
+		assertThatThrownBy(() -> RunCablecarSiouxFalls.parse(new String[] {"--cablecar", "c.xml", "--no-cablecar", "--output", "o", "--iterations", "1"}))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("exclude each other");
+	}
+
+	@Test
+	void relativePlansYamlAndCablecarPathsBecomeAbsolute() {
+		RunCablecarSiouxFalls.Options options = RunCablecarSiouxFalls.parse(new String[] {"--plans", "p/plans.xml.gz", "--yaml", "y.yaml",
+			"--cablecar", "c.xml", "--output", "o", "--iterations", "1"});
+
+		assertThat(Path.of(options.plans())).isAbsolute().isEqualTo(Path.of("p/plans.xml.gz").toAbsolutePath());
+		assertThat(Path.of(options.yaml())).isAbsolute();
+		assertThat(Path.of(options.cablecarFile())).isAbsolute();
+		Config config = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(options.configFile(), options.cablecarFile(), false,
+			null, options.plans(), "o", null, 1, List.of()));
+		assertThat(Path.of(config.plans().getInputFile())).isAbsolute();
+	}
+
+	@Test
+	void noCablecarKeepsTheFare() {
+		Config config = RunCablecarSiouxFalls.createConfig(RunCablecarSiouxFalls.parse(new String[] {"--no-cablecar", "--output", "o", "--iterations", "0"}));
+
+		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getFareParameters().getFare()).isEqualTo(1.5);
 	}
 }

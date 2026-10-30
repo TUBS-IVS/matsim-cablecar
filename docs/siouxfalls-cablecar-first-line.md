@@ -66,6 +66,30 @@ MAVEN_OPTS=-Xmx8g ./mvnw -o exec:java -Dexec.mainClass=org.matsim.contrib.cablec
 	-Dexec.args="--output output/siouxfalls-example --iterations 100"
 ```
 
+Command line, the protocol of the calibration scripts:
+
+```
+[run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
+      [--runId <id>] --iterations <n> [--config:<module>.<param>=<value> ...]
+```
+
+| Option | Meaning |
+|---|---|
+| `run` | A leading `run` is accepted and ignored. |
+| `--config <file>` | The MATSim config, default `scenarios/siouxfalls/config.xml`. |
+| `--cablecar <file>` | The cable car file, replaces `cablecarFile` of the `cablecar` module. |
+| `--no-cablecar` | Runs without a cable car. The fare of the config stays, so this is the base run of a calibration with prices but without the cable car. Not combinable with `--cablecar`. |
+| `--yaml <file>` | Sets the mode constants from `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`). |
+| `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
+| `--runId <id>` | Run id; it prefixes the output files. |
+| `--config:<module>.<param>=<value>` | Sets any config parameter, applied last. |
+
+The output is written as gzip. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+
+The prices of the config are the v2 prices of design section 9: car `monetaryDistanceRate` -0.00015, a pt fare of 1.5 per trip (`cablecar` module, parameter set `fare`), and the mode constants car -0.246 and pt 0.052. The constants are start values for the calibration (section 9.4), not calibrated ones. See [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
+
+The results below come from the run with the old prices (car `monetaryDistanceRate` -0.0004, no fare, calibrated constants); the config now carries the v2 prices.
+
 100 iterations (0 to 100) took about an hour (08:10-09:07) on the development machine, with no exception. The log has
 one harmless Guice warning (ASM cannot read the class file version of JDK 25) and the usual flow capacity warnings.
 

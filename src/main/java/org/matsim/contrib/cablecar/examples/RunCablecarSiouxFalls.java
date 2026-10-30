@@ -29,6 +29,8 @@ import java.util.Set;
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
@@ -50,6 +52,8 @@ public final class RunCablecarSiouxFalls {
 
 	static final Path CONFIG = Path.of("scenarios", "siouxfalls", "config.xml");
 
+	private static final Logger LOG = LogManager.getLogger(RunCablecarSiouxFalls.class);
+
 	private static final String OVERRIDE_PREFIX = "--config:";
 
 	private RunCablecarSiouxFalls() {
@@ -62,11 +66,13 @@ public final class RunCablecarSiouxFalls {
 		+ System.lineSeparator() + "  --iterations <n>     last iteration"
 		+ System.lineSeparator() + "  --config <file>      MATSim config, default " + CONFIG
 		+ System.lineSeparator() + "  --cablecar <file>    cable car file, overrides cablecarFile of the config"
-		+ System.lineSeparator() + "  --no-cablecar        run without a cable car"
+		+ System.lineSeparator() + "  --no-cablecar        run without a cable car; the fare of the config stays (the base run of the calibration)"
 		+ System.lineSeparator() + "  --yaml <file>        mode constants from scoring.scoringParameters[0].modeParams[] (mode, constant)"
 		+ System.lineSeparator() + "  --plans <file>       input plans file, overrides plans.inputPlansFile"
 		+ System.lineSeparator() + "  --runId <id>         run id, prefixes the output files"
-		+ System.lineSeparator() + "  --config:<m>.<p>=<v> set a config parameter, applied last"
+		+ System.lineSeparator() + "  --config:<m>.<p>=<v> set a config parameter, applied last, passed on as written: a path in it is resolved like any"
+		+ System.lineSeparator() + "                       config value, relative to the directory of the config file"
+		+ System.lineSeparator() + "                       (--cablecar, --yaml and --plans paths are relative to the working directory)"
 		+ System.lineSeparator() + "  --help               print this text and exit";
 
 	/**
@@ -87,6 +93,21 @@ public final class RunCablecarSiouxFalls {
 	}
 
 	public static void main(String[] args) {
+		for (String arg : args) {
+			if (arg.equals("--help") || arg.equals("-h")) {
+				System.out.println(USAGE);
+				return;
+			}
+		}
+		run(parse(args));
+	}
+
+	/**
+	 * Parses the command line. A leading {@code run} is ignored. {@code --cablecar}, {@code --yaml} and {@code --plans} are made
+	 * absolute against the working directory, because MATSim would resolve a relative path against the directory of the config file.
+	 * The {@code --config:} overrides are passed on unchanged.
+	 */
+	static Options parse(String[] args) {
 		String output = null;
 		Integer iterations = null;
 		String config = CONFIG.toString();
@@ -105,17 +126,13 @@ public final class RunCablecarSiouxFalls {
 				continue;
 			}
 			switch (args[i]) {
-				case "--help", "-h" -> {
-					System.out.println(USAGE);
-					return;
-				}
 				case "--output" -> output = value(args, ++i);
 				case "--iterations" -> iterations = Integer.valueOf(value(args, ++i));
 				case "--config" -> config = value(args, ++i);
-				case "--cablecar" -> cablecar = value(args, ++i);
+				case "--cablecar" -> cablecar = absolute(value(args, ++i));
 				case "--no-cablecar" -> noCablecar = true;
-				case "--yaml" -> yaml = value(args, ++i);
-				case "--plans" -> plans = value(args, ++i);
+				case "--yaml" -> yaml = absolute(value(args, ++i));
+				case "--plans" -> plans = absolute(value(args, ++i));
 				case "--runId" -> runId = value(args, ++i);
 				default -> throw new IllegalArgumentException("Unknown argument " + args[i] + System.lineSeparator() + USAGE);
 			}
@@ -126,7 +143,11 @@ public final class RunCablecarSiouxFalls {
 		if (noCablecar && cablecar != null) {
 			throw new IllegalArgumentException("--cablecar and --no-cablecar exclude each other" + System.lineSeparator() + USAGE);
 		}
-		run(new Options(config, cablecar, noCablecar, yaml, plans, output, runId, iterations, overrides));
+		return new Options(config, cablecar, noCablecar, yaml, plans, output, runId, iterations, overrides);
+	}
+
+	private static String absolute(String path) {
+		return Path.of(path).toAbsolutePath().toString();
 	}
 
 	private static String value(String[] args, int i) {
@@ -193,9 +214,13 @@ public final class RunCablecarSiouxFalls {
 		}
 		for (JsonNode node : modeParams) {
 			if (!node.hasNonNull("mode") || !node.hasNonNull("constant")) {
+				LOG.warn("The yaml file {} has a modeParams entry without mode or constant, ignored: {}", yamlFile, node);
 				continue;
 			}
-			config.scoring().getOrCreateModeParams(node.get("mode").asText()).setConstant(node.get("constant").asDouble());
+			String mode = node.get("mode").asText();
+			double constant = node.get("constant").asDouble();
+			config.scoring().getOrCreateModeParams(mode).setConstant(constant);
+			LOG.info("Mode constant from {}: {} = {}", yamlFile, mode, constant);
 		}
 	}
 
