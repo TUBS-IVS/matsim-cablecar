@@ -51,7 +51,7 @@ import pandas as pd
 from matsim import calibration
 
 ROOT = Path(__file__).resolve().parents[2]
-JAR = ROOT / "target" / "cablecar-1.1.0-SNAPSHOT-runner.jar"
+RUNNER_JAR_GLOB = "cablecar-*-runner.jar"  # in target/, built by ./mvnw -o -B -Prunner -DskipTests package
 CONFIG = ROOT / "scenarios" / "siouxfalls" / "config.xml"
 
 # Base parameters of every run besides the mode constants: capacity learning of SwissRailRaptor (spec 8.4)
@@ -78,23 +78,36 @@ MAX_DRIFT = 0.003
 # switch-off from annealingRates.txt (annealing_switch_off); for 500 iterations both give 450.
 INNOVATION_FRACTION = 0.9
 
-# Written into the study directory at start, read by dashboard.py
+# Written into the study directory at start: the settings of the study, checked when it is resumed
 STUDY_METADATA = "study.json"
 
 
 def use_jdk25() -> None:
     """The subprocesses invoke 'java'; system-wide, Java 21 may be the default.
 
-    Same logic as scripts/env.ps1: only for this process, nothing persistent. If JAVA_HOME already
-    names a JDK 25, it stays.
+    Same logic as scripts/env.ps1: only for this process, nothing persistent. A JAVA_HOME that already
+    names a JDK 25 is kept, but its bin directory is put first on the PATH in any case, because the
+    command calls a bare 'java'.
     """
-    if "jdk-25" in os.environ.get("JAVA_HOME", ""):
-        return
-    candidates = sorted(glob.glob(r"C:\Program Files\Eclipse Adoptium\jdk-25*"), reverse=True)
-    if not candidates:
-        raise SystemExit("JDK 25 not found (winget install --id EclipseAdoptium.Temurin.25.JDK)")
-    os.environ["JAVA_HOME"] = candidates[0]
-    os.environ["PATH"] = str(Path(candidates[0]) / "bin") + os.pathsep + os.environ["PATH"]
+    home = os.environ.get("JAVA_HOME", "")
+    if "jdk-25" not in home:
+        candidates = sorted(glob.glob(r"C:\Program Files\Eclipse Adoptium\jdk-25*"), reverse=True)
+        if not candidates:
+            raise SystemExit("JDK 25 not found (winget install --id EclipseAdoptium.Temurin.25.JDK)")
+        home = candidates[0]
+        os.environ["JAVA_HOME"] = home
+    os.environ["PATH"] = str(Path(home) / "bin") + os.pathsep + os.environ.get("PATH", "")
+
+
+def runner_jar(target: Path = ROOT / "target") -> Path:
+    """The runner jar of the contrib in target/; exactly one is expected, whatever its version."""
+    jars = sorted(target.glob(RUNNER_JAR_GLOB))
+    if not jars:
+        raise SystemExit(f"No {RUNNER_JAR_GLOB} in {target} -- first run: ./mvnw -o -B -Prunner -DskipTests package")
+    if len(jars) > 1:
+        raise SystemExit(f"Several runner jars in {target}, remove all but the one to use: "
+                         + ", ".join(j.name for j in jars))
+    return jars[0]
 
 
 def switch_off_iteration(iterations: int) -> int:
@@ -469,7 +482,7 @@ def runner_command(jvm_args: str, jar: str, config: str, params: str, run_dir: s
             f"--output {Path(run_dir).resolve()} --runId {number:03d} {run_args}")
 
 
-def calibration_arguments(a: argparse.Namespace, warm: Path | None) -> dict:
+def calibration_arguments(a: argparse.Namespace, warm: Path | None, jar: Path) -> dict:
     """Everything main() hands to matsim-tools' create_calibration besides the study name and the calibrator."""
     threads = f" --config:global.numberOfThreads={a.threads} --config:qsim.numberOfThreads={a.qsim_threads}"
 
@@ -479,15 +492,14 @@ def calibration_arguments(a: argparse.Namespace, warm: Path | None) -> dict:
             args += f" --plans {warm}"
         return args
 
-    return {"jar": str(JAR), "config": str(a.config), "args": run_args, "jvm_args": a.jvm_args,
+    return {"jar": str(jar), "config": str(a.config), "args": run_args, "jvm_args": a.jvm_args,
             "custom_cli": runner_command, "chain_runs": True, "clean_iters": True}
 
 
 def main() -> int:
     a = parse_args()
 
-    if not JAR.is_file():
-        raise SystemExit(f"{JAR} missing -- first run: ./mvnw -o -B -Prunner -DskipTests package")
+    jar = runner_jar()
     if not a.config.is_file():
         raise SystemExit(f"Config {a.config} not found")
     use_jdk25()
@@ -512,7 +524,7 @@ def main() -> int:
     study, objective = calibration.create_calibration(
         a.name,
         calibration.ASCCalibrator(MODES, initial, TARGET, fixed_mode=FIXED_MODE, lr=make_lr(a.lr, a.lr_base)),
-        **calibration_arguments(a, warm),
+        **calibration_arguments(a, warm, jar),
     )
     completed = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
     n_trials = remaining_trials(a.trials, len(completed))

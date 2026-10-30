@@ -6,20 +6,21 @@ sibling repository was not changed.
 
 ## Changes to the copy
 
-- `ROOT` is two levels up (`scripts/calibration/`). `CONFIG` is `scenarios/siouxfalls/config.xml`. `JAR` is
-  `target/cablecar-1.1.0-SNAPSHOT-runner.jar` (build: `./mvnw -o -B -Prunner -DskipTests package`).
+- `ROOT` is two levels up (`scripts/calibration/`). `CONFIG` is `scenarios/siouxfalls/config.xml`. The runner jar is the one
+  `target/cablecar-*-runner.jar` (`runner_jar`; none or several stop the script; build: `./mvnw -o -B -Prunner -DskipTests package`).
 - The runner is called through matsim-tools' `custom_cli` (`runner_command`):
   `java <jvm args> -jar <jar> run --no-cablecar --config ... --yaml ... --output ... --runId ... <args>`.
   `--yaml` and `--output` are made absolute, because the runner resolves `--config:` overrides relative to the
   config file.
-- Start constants are car -0.246 and pt +0.052 (the values of the config). `TARGET` is unchanged: car 0.6390,
+- Start constants are car -0.246 and pt +0.052; checked: they equal the `constant` values of the car and pt
+  `modeParams` in `scenarios/siouxfalls/config.xml` (walk 0.0). `TARGET` is unchanged: car 0.6390,
   pt 0.2642, walk 0.0968.
 - Every run gets `--config:swissRailRaptor.useCapacityConstraints=true` (design spec 8.4).
 - `--warm-start` is passed to the first run as `--plans`. Without it, the first run keeps the plans of the config
   (the ptopt default, the newest 3000-iteration equilibrium on the 2014 network, is gone with `find_equilibrium_plans`).
   Later runs chain the output plans of the previous run with `--config:plans.inputPlansFile=<absolute path>`,
   which wins over `--plans`.
-- `use_jdk25` keeps a JAVA_HOME that already names a JDK 25.
+- `use_jdk25` keeps a JAVA_HOME that already names a JDK 25 and always puts its `bin` first on the PATH.
 - The study metadata records `warm_start: null` for a start without `--warm-start`.
 - Tests: the two `bench_threads` tests are dropped (that module is not part of this copy); the command-line tests
   follow the new defaults, and new tests cover the runner command, `--plans`, and the capacity learning argument.

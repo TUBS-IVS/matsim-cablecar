@@ -1,6 +1,7 @@
 """Tests for the project's own logic in calibrate.py (not for matsim-tools itself)."""
 
 import json
+import os
 from pathlib import Path
 
 import optuna
@@ -20,8 +21,10 @@ from calibrate import (
     make_stop_callback,
     parse_args,
     remaining_trials,
+    runner_jar,
     selected_plan_drift,
     switch_off_iteration,
+    use_jdk25,
     warm_start_plans,
     within_tolerance,
     write_study_metadata,
@@ -345,6 +348,46 @@ def test_progress_callback_failure_is_reported_not_raised(tmp_path, capsys):
     assert "progress plot failed" in capsys.readouterr().out
 
 
+FAKE_JAR = Path("target/cablecar-9.9-runner.jar")
+
+
+# --- Java and the runner jar -------------------------------------------------------
+
+def test_a_jdk25_in_java_home_is_put_first_on_the_path(monkeypatch):
+    monkeypatch.setenv("JAVA_HOME", "C:/jdks/jdk-25.0.4")
+    monkeypatch.setenv("PATH", "C:/other")
+    use_jdk25()
+    assert os.environ["PATH"].split(os.pathsep)[0] == str(Path("C:/jdks/jdk-25.0.4") / "bin")
+    assert os.environ["JAVA_HOME"] == "C:/jdks/jdk-25.0.4"
+
+
+def test_another_java_home_is_replaced_by_the_installed_jdk25(monkeypatch):
+    monkeypatch.setenv("JAVA_HOME", "C:/jdks/jdk-21")
+    monkeypatch.setenv("PATH", "C:/other")
+    monkeypatch.setattr(calibrate.glob, "glob", lambda pattern: ["C:/a/jdk-25.0.1", "C:/a/jdk-25.0.4"])
+    use_jdk25()
+    assert os.environ["JAVA_HOME"] == "C:/a/jdk-25.0.4"
+    assert os.environ["PATH"].startswith(str(Path("C:/a/jdk-25.0.4") / "bin"))
+
+
+def test_the_runner_jar_is_found_whatever_its_version(tmp_path):
+    (tmp_path / "cablecar-2.0.0-runner.jar").write_text("")
+    (tmp_path / "cablecar-2.0.0.jar").write_text("")
+    assert runner_jar(tmp_path).name == "cablecar-2.0.0-runner.jar"
+
+
+def test_no_runner_jar_is_reported(tmp_path):
+    with pytest.raises(SystemExit, match="No cablecar-"):
+        runner_jar(tmp_path)
+
+
+def test_several_runner_jars_are_refused(tmp_path):
+    (tmp_path / "cablecar-1.0-runner.jar").write_text("")
+    (tmp_path / "cablecar-2.0-runner.jar").write_text("")
+    with pytest.raises(SystemExit, match="Several runner jars"):
+        runner_jar(tmp_path)
+
+
 # --- Command line and study metadata ------------------------------------------
 
 def test_the_config_defaults_to_the_sioux_falls_base():
@@ -381,14 +424,14 @@ def test_the_start_constants_are_those_of_the_config():
 
 def test_the_calibration_runs_the_parsed_config():
     a = parse_args(["--config", "scenarios/siouxfalls/config.xml", "--warm-start", "warm.xml.gz"])
-    args = calibration_arguments(a, warm_start_plans(a))
+    args = calibration_arguments(a, warm_start_plans(a), FAKE_JAR)
     assert args["config"] == str(Path("scenarios/siouxfalls/config.xml").resolve())
-    assert args["jar"].endswith("cablecar-1.1.0-SNAPSHOT-runner.jar")
+    assert args["jar"] == str(FAKE_JAR)
 
 
 def test_the_warm_start_is_passed_as_plans_to_the_first_run_only():
     a = parse_args(["--warm-start", "warm.xml.gz", "--iterations", "400", "--threads", "8"])
-    run_args = calibration_arguments(a, warm_start_plans(a))["args"]
+    run_args = calibration_arguments(a, warm_start_plans(a), FAKE_JAR)["args"]
     first = run_args([])
     assert f"--plans {Path('warm.xml.gz').resolve()}" in first
     assert "--iterations 400" in first and "--config:global.numberOfThreads=8" in first
@@ -398,7 +441,7 @@ def test_the_warm_start_is_passed_as_plans_to_the_first_run_only():
 
 def test_every_run_switches_capacity_learning_on():
     a = parse_args([])
-    run_args = calibration_arguments(a, warm_start_plans(a))["args"]
+    run_args = calibration_arguments(a, warm_start_plans(a), FAKE_JAR)["args"]
     for completed in ([], ["a completed trial"]):
         assert "--config:swissRailRaptor.useCapacityConstraints=true" in run_args(completed)
 
@@ -406,11 +449,11 @@ def test_every_run_switches_capacity_learning_on():
 def test_without_warm_start_the_first_run_keeps_the_plans_of_the_config():
     a = parse_args([])
     assert warm_start_plans(a) is None
-    assert "--plans" not in calibration_arguments(a, None)["args"]([])
+    assert "--plans" not in calibration_arguments(a, None, FAKE_JAR)["args"]([])
 
 
 def test_the_command_is_the_base_run_of_the_runner_with_absolute_paths():
-    cli = calibration_arguments(parse_args([]), None)["custom_cli"]
+    cli = calibration_arguments(parse_args([]), None, FAKE_JAR)["custom_cli"]
     cmd = cli("-Xmx8g", "target/r.jar", "c.xml", "params/run0.yaml", "runs/000", 0, "--iterations 2")
     assert cmd.startswith("java -Xmx8g -jar target/r.jar run --no-cablecar --config c.xml --yaml ")
     assert f"--yaml {Path('params/run0.yaml').resolve()}" in cmd
