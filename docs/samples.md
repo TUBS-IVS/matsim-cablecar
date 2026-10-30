@@ -40,4 +40,6 @@ Every real agent who joins a cable car queue brings 1/*f* − 1 companions, who 
 
 The tolerances are wide, because the draw of who stays is random. In the test run the two runs agree much more closely than that (1506 boardings in both, a mean wait of 386 s against 380 s, a largest queue of 510 against 486).
 
+### Short queues at moderate load
+
 A queue that is short at 100 % is not reproduced as well: the companions of an agent arrive in the same second, so a group of four is a batch arrival, and a batch makes waits and queues longer than the same demand arriving person by person. In a trial with a utilisation of about 0.9 the mean wait at 25 % was 24 s against 7 s at 100 %. The fidelity check of the 10 % run has to read the short queues with this in mind.

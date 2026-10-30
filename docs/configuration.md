@@ -17,7 +17,7 @@ The `cablecar` config group has eight parameters and the parameter set `fare`. T
 | `sampleSize` | double in [0.001, 1], 1 | The population sample *f*; at least 0.001, which brings 999 companions per agent. Below 1, every agent who joins a cable car queue brings 1/*f* − 1 companions, who queue, take seats, ride and alight like persons but are not MATSim agents. Set it to `qsim.flowCapacityFactor`; the validator warns if they differ. Not supported with capacity learning. See [Model](model.md#samples-below-100-). |
 | `costsFile` | string, none | Path to a cost parameter file, relative to the config file. It replaces the shipped defaults (`cablecar-costs.xml`) key by key; see [Costs](costs.md). A problem in it has the code `COSTS`. |
 
-In a config file the group looks like this:
+In a config file the group looks like this (`costsFile` is optional; `my-costs.xml` stands for your own file, not for the shipped defaults, which need no entry):
 
 ```xml
 <module name="cablecar">
@@ -28,7 +28,8 @@ In a config file the group looks like this:
 	<param name="raptorOccupancyFix" value="true" />
 	<param name="outsideWaitingUtilsPerHour" value="0.0" />
 	<param name="sampleSize" value="1.0" />
-	<param name="costsFile" value="cablecar-costs.xml" />
+	<!-- optional: your own cost file, which replaces the shipped defaults key by key -->
+	<param name="costsFile" value="my-costs.xml" />
 </module>
 ```
 
@@ -83,12 +84,12 @@ The existing groups stay in charge, and the cable car module never changes them 
 | `qsim.timeStepSize` = 1 | `TIME_STEP` |
 | `controller.mobsim` = `qsim` (no DSim, no Hermes) | `MOBSIM` |
 | `qsim.numberOfThreads` = 1 | `THREADS` |
-| `cablecar.sampleSize` in [0.001, 1], and 1 while `swissRailRaptor.useCapacityConstraints` is on; a `cablecar.sampleSize` other than `qsim.flowCapFactor` is only a warning | `SAMPLE_SIZE` |
+| `cablecar.sampleSize` in [0.001, 1], and 1 while `swissRailRaptor.useCapacityConstraints` is on; a `cablecar.sampleSize` other than `qsim.flowCapacityFactor` is only a warning | `SAMPLE_SIZE` |
 | `transit.useTransit` and `transit.usingTransitInMobsim` true | `TRANSIT_OFF` |
 | `swissRailRaptor.transferCalculation` = `Initial` (the default); only then Raptor honours the boarding and alighting flags of the route stops | `TRANSFER_CALCULATION` |
 | a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that `TransformationFactory` can transform to WGS84 (a fictional CRS such as `Atlantis` cannot), while `writeGeometry` is on or `writeAnalysisInterval > 0` | `GEO_TRANSFORM` |
 
-The table names the QSim flow capacity as the validator does. In a config file it is the parameter `flowCapacityFactor` of the module `qsim`. A run at any sample size is allowed; the cable car keeps its full scale through the companions of `cablecar.sampleSize`.
+The QSim flow capacity is the parameter `flowCapacityFactor` of the module `qsim`; the validator's message calls it `qsim.flowCapFactor` after the Java getter. A run at any sample size is allowed; the cable car keeps its full scale through the companions of `cablecar.sampleSize`.
 
 A message has one line per problem, for example:
 
