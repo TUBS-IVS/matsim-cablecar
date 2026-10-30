@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Default cost parameters of matsim-cablecar (spec 12). Every value has a unit, a status (sourced, derived, unsourced) and a source;
+     docs/costs.md carries the source register, the conversion factors and the doubts. A user file (cablecar.costsFile) replaces these by key. -->
+<costParameters currency="USD" priceYear="2025">
+	<finance interestRate="0.017" daysPerYear="365" status="derived" source="Real rate of the Standardisierte Bewertung 2016+ (A3 p101, sourced for Germany); kept for the US, no US table read"/>
+	<cablecar technology="MDG" priceLevel="EU">
+		<param name="capexPerKmAllIn" value="20000000.0" unit="USD/km" status="derived" source="Median of European project estimates (Ajaccio, Berlin IGA, Cablebus, Cable C1, Mi Teleferico, Bonn); range 10-45 M; research note 2026-10-29 section 1.2"/>
+		<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="Unsourced split of the all-in capex: stations, pylons, foundations, civil works"/>
+		<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="Wuppertal NKU 2017 takes 50 years for foundations (A8a); the German tables give 60 (stations) and 30 (supports), no foundation row"/>
+		<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-19 row 181 (drive and technical equipment)"/>
+		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="stationStaffOnDuty" value="1.0" unit="persons per station and operating hour" status="sourced" source="Verfahrensanleitung 2016+ p122: one person per station (register A3)"/>
+		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
+		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="Wuppertal NKU 2017 1.2 % for the ropeway technology (A8a); German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price"/>
+		<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="Burnaby study via Tahmasseby 2021: CAD 200,000 on C$114 M = 0.18 %; not in the German tables"/>
+		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="The German method has no overhead surcharge, the staff rate carries management cost (A3 p122; Leitfaden p112-113); spec Appendix A had 10 % unsourced"/>
+		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-18: 0.12 EUR/kWh net, price base 2016, times 1.4845 USD 2025 per EUR 2016"/>
+		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27), after Zegg 2010"/>
+		<param name="paxMassKg" value="80" unit="kg" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27); the standard method uses 16 kg per place at full load (A3 p144)"/>
+		<param name="cabinMassKg" value="500" unit="kg" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, Einseilumlaufbahn guide value"/>
+		<param name="ropeMassKgPerM" value="10.0" unit="kg/m" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, Foerderseil"/>
+		<param name="stationAuxKw" value="15" unit="kW per station" status="unsourced" source="Unsourced: the German tables have no auxiliary term; range 5-40"/>
+		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
+		<param name="kwhPerCabinHour" value="7.0" unit="kWh per cabin-hour" status="derived" source="Bonn 7.6, ski line 5.75 kWh per cabin-hour"/>
+		<param name="kwPerKmOfLine" value="150" unit="kW/km" status="derived" source="Doha 125-150 kW/km, Bonn 191"/>
+	</cablecar>
+	<cablecar technology="BDG" priceLevel="EU">
+		<param name="capexPerKmAllIn" value="30000000.0" unit="USD/km" status="unsourced" source="Unsourced: interpolated between MDG and TDG, no bicable cost data found; range 15-55 M"/>
+		<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="Unsourced split of the all-in capex: stations, pylons, foundations, civil works"/>
+		<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="Wuppertal NKU 2017 takes 50 years for foundations (A8a); the German tables give 60 (stations) and 30 (supports), no foundation row"/>
+		<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-19 row 181 (drive and technical equipment)"/>
+		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="stationStaffOnDuty" value="1.0" unit="persons per station and operating hour" status="sourced" source="Verfahrensanleitung 2016+ p122: one person per station (register A3)"/>
+		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
+		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="Wuppertal NKU 2017 1.2 % for the ropeway technology (A8a); German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price"/>
+		<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="Burnaby study via Tahmasseby 2021: CAD 200,000 on C$114 M = 0.18 %; not in the German tables"/>
+		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="The German method has no overhead surcharge, the staff rate carries management cost (A3 p122; Leitfaden p112-113); spec Appendix A had 10 % unsourced"/>
+		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-18: 0.12 EUR/kWh net, price base 2016, times 1.4845 USD 2025 per EUR 2016"/>
+		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27), after Zegg 2010"/>
+		<param name="paxMassKg" value="80" unit="kg" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27); the standard method uses 16 kg per place at full load (A3 p144)"/>
+		<param name="cabinMassKg" value="3500" unit="kg" status="unsourced" source="Unsourced: TDG value; Table B-14 has guide values for Einseil (500) and 3S (3,500) only, no 2S; no scaling by cabin size"/>
+		<param name="ropeMassKgPerM" value="8.0" unit="kg/m" status="unsourced" source="Unsourced: TDG value; Table B-14 has no 2S row"/>
+		<param name="stationAuxKw" value="20" unit="kW per station" status="unsourced" source="Unsourced: the German tables have no auxiliary term; range 5-40"/>
+		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
+		<param name="kwhPerCabinHour" value="8.0" unit="kWh per cabin-hour" status="unsourced" source="Unsourced: interpolation between MDG and TDG"/>
+		<param name="kwPerKmOfLine" value="140" unit="kW/km" status="unsourced" source="Unsourced: interpolation between MDG and TDG"/>
+	</cablecar>
+	<cablecar technology="TDG" priceLevel="EU">
+		<param name="capexPerKmAllIn" value="40000000.0" unit="USD/km" status="derived" source="Median of Toulouse, Wuppertal, Koblenz, Burnaby; range 25-70 M; research note 2026-10-29 section 1.2"/>
+		<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="Unsourced split of the all-in capex: stations, pylons, foundations, civil works"/>
+		<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="Wuppertal NKU 2017 takes 50 years for foundations (A8a); the German tables give 60 (stations) and 30 (supports), no foundation row"/>
+		<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-19 row 181 (drive and technical equipment)"/>
+		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="stationStaffOnDuty" value="1.0" unit="persons per station and operating hour" status="sourced" source="Verfahrensanleitung 2016+ p122: one person per station (register A3)"/>
+		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
+		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="Wuppertal NKU 2017 1.2 % for the ropeway technology (A8a); German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price"/>
+		<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="Burnaby study via Tahmasseby 2021: CAD 200,000 on C$114 M = 0.18 %; not in the German tables"/>
+		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="The German method has no overhead surcharge, the staff rate carries management cost (A3 p122; Leitfaden p112-113); spec Appendix A had 10 % unsourced"/>
+		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-18: 0.12 EUR/kWh net, price base 2016, times 1.4845 USD 2025 per EUR 2016"/>
+		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27), after Zegg 2010"/>
+		<param name="paxMassKg" value="80" unit="kg" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27); the standard method uses 16 kg per place at full load (A3 p144)"/>
+		<param name="cabinMassKg" value="3500" unit="kg" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, 3S-Bahn guide value"/>
+		<param name="ropeMassKgPerM" value="8.0" unit="kg/m" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, Zugseil"/>
+		<param name="stationAuxKw" value="20" unit="kW per station" status="unsourced" source="Unsourced: the German tables have no auxiliary term; range 5-40"/>
+		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
+		<param name="kwhPerCabinHour" value="8.5" unit="kWh per cabin-hour" status="derived" source="Wuppertal 8.6 kWh per cabin-hour (A8)"/>
+		<param name="kwPerKmOfLine" value="137" unit="kW/km" status="derived" source="Wuppertal 2.2 GWh a year on 16 h x 365, 2.75 km (A8)"/>
+	</cablecar>
+	<cablecar technology="TDG_TRI" priceLevel="EU">
+		<param name="capexPerKmAllIn" value="40000000.0" unit="USD/km" status="derived" source="Same as TDG (designer's call, spec appendix A); range 25-70 M"/>
+		<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="Unsourced split of the all-in capex: stations, pylons, foundations, civil works"/>
+		<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="Wuppertal NKU 2017 takes 50 years for foundations (A8a); the German tables give 60 (stations) and 30 (supports), no foundation row"/>
+		<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-19 row 181 (drive and technical equipment)"/>
+		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="stationStaffOnDuty" value="1.0" unit="persons per station and operating hour" status="sourced" source="Verfahrensanleitung 2016+ p122: one person per station (register A3)"/>
+		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
+		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="Wuppertal NKU 2017 1.2 % for the ropeway technology (A8a); German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price"/>
+		<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="Burnaby study via Tahmasseby 2021: CAD 200,000 on C$114 M = 0.18 %; not in the German tables"/>
+		<param name="overheadShareOfDirectCosts" value="0.0" unit="share of direct costs" status="derived" source="The German method has no overhead surcharge, the staff rate carries management cost (A3 p122; Leitfaden p112-113); spec Appendix A had 10 % unsourced"/>
+		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-18: 0.12 EUR/kWh net, price base 2016, times 1.4845 USD 2025 per EUR 2016"/>
+		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27), after Zegg 2010"/>
+		<param name="paxMassKg" value="80" unit="kg" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27); the standard method uses 16 kg per place at full load (A3 p144)"/>
+		<param name="cabinMassKg" value="3500" unit="kg" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, 3S-Bahn guide value"/>
+		<param name="ropeMassKgPerM" value="8.0" unit="kg/m" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, Zugseil"/>
+		<param name="stationAuxKw" value="20" unit="kW per station" status="unsourced" source="Unsourced: the German tables have no auxiliary term; range 5-40"/>
+		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
+		<param name="kwhPerCabinHour" value="8.5" unit="kWh per cabin-hour" status="derived" source="TDG value (Wuppertal 8.6 kWh per cabin-hour)"/>
+		<param name="kwPerKmOfLine" value="137" unit="kW/km" status="derived" source="TDG value (Wuppertal)"/>
+	</cablecar>
+	<cablecar technology="MDG" priceLevel="US">
+		<param name="capexPerKmAllIn" value="50000000.0" unit="USD/km" status="derived" source="Median of US urban proposals (Austin, Branson, Burnaby, Georgetown-Rosslyn) about 54, rounded to 50; range 25-110 M; research note 2026-10-30 US, section 3 (judgement)"/>
+		<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="Unsourced split of the all-in capex: stations, pylons, foundations, civil works"/>
+		<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="Wuppertal NKU 2017 takes 50 years for foundations (A8a); the German tables give 60 (stations) and 30 (supports), no foundation row"/>
+		<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-19 row 181 (drive and technical equipment)"/>
+		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="stationStaffOnDuty" value="4.0" unit="persons per station and operating hour" status="derived" source="Fitted to the Portland and Mountain Village NTD cost (range 1.3-9); weakest value, +/- 50 % on operating cost; research note 2026-10-30 US, section 3"/>
+		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566"/>
+		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="EU value kept; not confirmed for the US (Portland NTD 0.41 % is a contractor allocation)"/>
+		<param name="insuranceShareOfCapexPerYear" value="0.0012" unit="share per year" status="derived" source="Portland NTD casualty and liability 109,704 over capex 91.0 M USD 2025 = 0.12 %; range 0.08-0.18 %"/>
+		<param name="overheadShareOfDirectCosts" value="0.21" unit="share of direct costs" status="derived" source="Portland NTD general administration over direct cost, mean RY2022-RY2025 = 0.209"/>
+		<param name="electricityPricePerKWh" value="0.13" unit="USD/kWh" status="derived" source="US commercial average 13.19 cents/kWh, Nov 2025, EIA Table 5.6.A (secondary); Portland utilities per kWh 0.195 is an upper bound"/>
+		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27), after Zegg 2010"/>
+		<param name="paxMassKg" value="80" unit="kg" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27); the standard method uses 16 kg per place at full load (A3 p144)"/>
+		<param name="cabinMassKg" value="500" unit="kg" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, Einseilumlaufbahn guide value"/>
+		<param name="ropeMassKgPerM" value="10.0" unit="kg/m" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, Foerderseil"/>
+		<param name="stationAuxKw" value="15" unit="kW per station" status="unsourced" source="Unsourced: the German tables have no auxiliary term; range 5-40"/>
+		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
+		<param name="kwhPerCabinHour" value="7.0" unit="kWh per cabin-hour" status="derived" source="Bonn 7.6, ski line 5.75 kWh per cabin-hour"/>
+		<param name="kwPerKmOfLine" value="150" unit="kW/km" status="derived" source="Doha 125-150 kW/km, Bonn 191"/>
+	</cablecar>
+	<cablecar technology="BDG" priceLevel="US">
+		<param name="capexPerKmAllIn" value="60000000.0" unit="USD/km" status="unsourced" source="Unsourced: interpolation, no US bicable data; range 30-110 M; research note 2026-10-30 US, section 3"/>
+		<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="Unsourced split of the all-in capex: stations, pylons, foundations, civil works"/>
+		<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="Wuppertal NKU 2017 takes 50 years for foundations (A8a); the German tables give 60 (stations) and 30 (supports), no foundation row"/>
+		<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-19 row 181 (drive and technical equipment)"/>
+		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="stationStaffOnDuty" value="4.0" unit="persons per station and operating hour" status="derived" source="Fitted to the Portland and Mountain Village NTD cost (range 1.3-9); weakest value, +/- 50 % on operating cost; research note 2026-10-30 US, section 3"/>
+		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566"/>
+		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="EU value kept; not confirmed for the US (Portland NTD 0.41 % is a contractor allocation)"/>
+		<param name="insuranceShareOfCapexPerYear" value="0.0012" unit="share per year" status="derived" source="Portland NTD casualty and liability 109,704 over capex 91.0 M USD 2025 = 0.12 %; range 0.08-0.18 %"/>
+		<param name="overheadShareOfDirectCosts" value="0.21" unit="share of direct costs" status="derived" source="Portland NTD general administration over direct cost, mean RY2022-RY2025 = 0.209"/>
+		<param name="electricityPricePerKWh" value="0.13" unit="USD/kWh" status="derived" source="US commercial average 13.19 cents/kWh, Nov 2025, EIA Table 5.6.A (secondary); Portland utilities per kWh 0.195 is an upper bound"/>
+		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27), after Zegg 2010"/>
+		<param name="paxMassKg" value="80" unit="kg" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27); the standard method uses 16 kg per place at full load (A3 p144)"/>
+		<param name="cabinMassKg" value="3500" unit="kg" status="unsourced" source="Unsourced: TDG value; Table B-14 has guide values for Einseil (500) and 3S (3,500) only, no 2S; no scaling by cabin size"/>
+		<param name="ropeMassKgPerM" value="8.0" unit="kg/m" status="unsourced" source="Unsourced: TDG value; Table B-14 has no 2S row"/>
+		<param name="stationAuxKw" value="20" unit="kW per station" status="unsourced" source="Unsourced: the German tables have no auxiliary term; range 5-40"/>
+		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
+		<param name="kwhPerCabinHour" value="8.0" unit="kWh per cabin-hour" status="unsourced" source="Unsourced: interpolation between MDG and TDG"/>
+		<param name="kwPerKmOfLine" value="140" unit="kW/km" status="unsourced" source="Unsourced: interpolation between MDG and TDG"/>
+	</cablecar>
+	<cablecar technology="TDG" priceLevel="US">
+		<param name="capexPerKmAllIn" value="70000000.0" unit="USD/km" status="derived" source="Burnaby 58-72, Georgetown-Rosslyn 101-113, Portland 91 (upper check); range 45-120 M; research note 2026-10-30 US, section 3"/>
+		<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="Unsourced split of the all-in capex: stations, pylons, foundations, civil works"/>
+		<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="Wuppertal NKU 2017 takes 50 years for foundations (A8a); the German tables give 60 (stations) and 30 (supports), no foundation row"/>
+		<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-19 row 181 (drive and technical equipment)"/>
+		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="stationStaffOnDuty" value="4.0" unit="persons per station and operating hour" status="derived" source="Fitted to the Portland and Mountain Village NTD cost (range 1.3-9); weakest value, +/- 50 % on operating cost; research note 2026-10-30 US, section 3"/>
+		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566"/>
+		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="EU value kept; not confirmed for the US (Portland NTD 0.41 % is a contractor allocation)"/>
+		<param name="insuranceShareOfCapexPerYear" value="0.0012" unit="share per year" status="derived" source="Portland NTD casualty and liability 109,704 over capex 91.0 M USD 2025 = 0.12 %; range 0.08-0.18 %"/>
+		<param name="overheadShareOfDirectCosts" value="0.21" unit="share of direct costs" status="derived" source="Portland NTD general administration over direct cost, mean RY2022-RY2025 = 0.209"/>
+		<param name="electricityPricePerKWh" value="0.13" unit="USD/kWh" status="derived" source="US commercial average 13.19 cents/kWh, Nov 2025, EIA Table 5.6.A (secondary); Portland utilities per kWh 0.195 is an upper bound"/>
+		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27), after Zegg 2010"/>
+		<param name="paxMassKg" value="80" unit="kg" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27); the standard method uses 16 kg per place at full load (A3 p144)"/>
+		<param name="cabinMassKg" value="3500" unit="kg" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, 3S-Bahn guide value"/>
+		<param name="ropeMassKgPerM" value="8.0" unit="kg/m" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, Zugseil"/>
+		<param name="stationAuxKw" value="20" unit="kW per station" status="unsourced" source="Unsourced: the German tables have no auxiliary term; range 5-40"/>
+		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
+		<param name="kwhPerCabinHour" value="8.5" unit="kWh per cabin-hour" status="derived" source="Wuppertal 8.6 kWh per cabin-hour (A8)"/>
+		<param name="kwPerKmOfLine" value="137" unit="kW/km" status="derived" source="Wuppertal 2.2 GWh a year on 16 h x 365, 2.75 km (A8)"/>
+	</cablecar>
+	<cablecar technology="TDG_TRI" priceLevel="US">
+		<param name="capexPerKmAllIn" value="70000000.0" unit="USD/km" status="derived" source="Same as TDG; range 45-120 M; research note 2026-10-30 US, section 3"/>
+		<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="Unsourced split of the all-in capex: stations, pylons, foundations, civil works"/>
+		<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="Wuppertal NKU 2017 takes 50 years for foundations (A8a); the German tables give 60 (stations) and 30 (supports), no foundation row"/>
+		<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-19 row 181 (drive and technical equipment)"/>
+		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
+		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="stationStaffOnDuty" value="4.0" unit="persons per station and operating hour" status="derived" source="Fitted to the Portland and Mountain Village NTD cost (range 1.3-9); weakest value, +/- 50 % on operating cost; research note 2026-10-30 US, section 3"/>
+		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566"/>
+		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="EU value kept; not confirmed for the US (Portland NTD 0.41 % is a contractor allocation)"/>
+		<param name="insuranceShareOfCapexPerYear" value="0.0012" unit="share per year" status="derived" source="Portland NTD casualty and liability 109,704 over capex 91.0 M USD 2025 = 0.12 %; range 0.08-0.18 %"/>
+		<param name="overheadShareOfDirectCosts" value="0.21" unit="share of direct costs" status="derived" source="Portland NTD general administration over direct cost, mean RY2022-RY2025 = 0.209"/>
+		<param name="electricityPricePerKWh" value="0.13" unit="USD/kWh" status="derived" source="US commercial average 13.19 cents/kWh, Nov 2025, EIA Table 5.6.A (secondary); Portland utilities per kWh 0.195 is an upper bound"/>
+		<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27)"/>
+		<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27), after Zegg 2010"/>
+		<param name="paxMassKg" value="80" unit="kg" status="sourced" source="Szlosarek et al. 2019, Public Transport 11 (register B27); the standard method uses 16 kg per place at full load (A3 p144)"/>
+		<param name="cabinMassKg" value="3500" unit="kg" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, 3S-Bahn guide value"/>
+		<param name="ropeMassKgPerM" value="8.0" unit="kg/m" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-14, Zugseil"/>
+		<param name="stationAuxKw" value="20" unit="kW per station" status="unsourced" source="Unsourced: the German tables have no auxiliary term; range 5-40"/>
+		<param name="regenEfficiency" value="0.8" unit="1" status="unsourced" source="Unsourced: no ropeway measurement found; regeneration is off by default"/>
+		<param name="kwhPerCabinHour" value="8.5" unit="kWh per cabin-hour" status="derived" source="TDG value (Wuppertal 8.6 kWh per cabin-hour)"/>
+		<param name="kwPerKmOfLine" value="137" unit="kW/km" status="derived" source="TDG value (Wuppertal)"/>
+	</cablecar>
+	<busType id="diesel40ft_US">
+		<param name="purchasePrice" value="456000" unit="USD" status="derived" source="US joint contract base price 414,391 USD (Arkansas 2022) times CPI 1.1001 (C4); options extra, so a lower bound"/>
+		<param name="vehicleLifetimeYears" value="12" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-15 (bus)"/>
+		<param name="spareRatio" value="0.2" unit="share of the peak fleet" status="unsourced" source="Unsourced; Sioux Area Metro has 26 buses for 18 in peak, 0.44"/>
+		<param name="overheadShareOfDirectCosts" value="0.3" unit="share of direct costs" status="derived" source="NTD RY2025 administration 1,677,671 over direct 5,618,746 = 0.299"/>
+		<param name="vehicleOperationsPerRevenueHour" value="62.6" unit="USD/revenue hour" status="derived" source="NTD Sioux Area Metro RY2025 (register C1): vehicle operations 70.41 less fuel 7.80 per hour"/>
+		<param name="vehicleMaintenancePerRevenueMile" value="2.47" unit="USD/revenue mile" status="sourced" source="NTD Sioux Area Metro RY2025 (register C1), vehicle maintenance"/>
+		<param name="facilityMaintenancePerRevenueMile" value="1.61" unit="USD/revenue mile" status="sourced" source="NTD Sioux Area Metro RY2025 (register C1), facility maintenance"/>
+		<param name="fuelLitresPer100km" value="42.2" unit="l/100 km" status="derived" source="NTD Sioux Area Metro RY2025 (register C1): 5.57 mpg; range 42-50 over four years"/>
+		<param name="fuelPricePerLitre" value="0.957" unit="USD/l" status="derived" source="PADD II (Midwest) retail diesel 3.621 USD/gal in 2025, EIA via FRED GASDESMWA (C12, secondary)"/>
+	</busType>
+	<busType id="battery40ft_US">
+		<param name="purchasePrice" value="1089000" unit="USD" status="derived" source="990,359 USD (Rock Region 2022, C4) times CPI 1.1001"/>
+		<param name="chargingInfrastructurePerBus" value="154000" unit="USD" status="derived" source="700,000 USD per five buses (C4) times CPI 1.1001"/>
+		<param name="vehicleLifetimeYears" value="12" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-15 (bus)"/>
+		<param name="spareRatio" value="0.2" unit="share of the peak fleet" status="unsourced" source="Unsourced; Sioux Area Metro has 26 buses for 18 in peak, 0.44"/>
+		<param name="overheadShareOfDirectCosts" value="0.3" unit="share of direct costs" status="derived" source="NTD RY2025 administration 1,677,671 over direct 5,618,746 = 0.299"/>
+		<param name="vehicleOperationsPerRevenueHour" value="62.6" unit="USD/revenue hour" status="unsourced" source="Unsourced: assumed equal to diesel (NTD RY2025)"/>
+		<param name="vehicleMaintenancePerRevenueMile" value="2.47" unit="USD/revenue mile" status="unsourced" source="Unsourced: assumed equal to diesel; German battery rates are within 15 % of diesel (A2 Table B-12)"/>
+		<param name="facilityMaintenancePerRevenueMile" value="1.61" unit="USD/revenue mile" status="unsourced" source="Unsourced: assumed equal to diesel"/>
+		<param name="kwhPerKm" value="1.4" unit="kWh/km" status="unsourced" source="Unsourced mid value: ViriCiti 1.15, Table B-12 1.96, cold winter 2.3"/>
+		<param name="electricityPricePerKWh" value="0.13" unit="USD/kWh" status="derived" source="US commercial average 13.19 cents/kWh, Nov 2025, EIA Table 5.6.A (secondary)"/>
+	</busType>
+	<busType id="diesel12m_DE">
+		<param name="purchasePrice" value="350269.0" unit="USD" status="derived" source="310,000 EUR (PwC E-Bus-Radar 2025, C2) times 1.1299 USD per EUR 2025"/>
+		<param name="vehicleLifetimeYears" value="12" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-15 (bus)"/>
+		<param name="spareRatio" value="0.2" unit="share of the peak fleet" status="unsourced" source="Unsourced"/>
+		<param name="overheadShareOfDirectCosts" value="0.3" unit="share of direct costs" status="unsourced" source="Unsourced: US NTD value reused (0.299), no German value found"/>
+		<param name="vehicleOperationsPerRevenueHour" value="62.6" unit="USD/revenue hour" status="unsourced" source="Unsourced: US NTD rate reused because wages are not converted from Germany (spec 12.1); a German scenario should set its own"/>
+		<param name="maintenancePerVehicleYear" value="12469.9" unit="USD/vehicle and year" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-12 Standardbus diesel 8,400 EUR (price base 2016) times 1.4845 USD 2025 per EUR 2016; includes labour, see docs/costs.md"/>
+		<param name="maintenancePerVehicleKm" value="0.579" unit="USD/vehicle-km" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-12 Standardbus diesel 0.39 EUR/km (2016) times 1.4845; includes labour"/>
+		<param name="fuelLitresPer100km" value="32.0" unit="l/100 km" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-12, Standardbus diesel in the city 0.32 l/km"/>
+		<param name="fuelPricePerLitre" value="1.1134" unit="USD/l" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-18 diesel 0.75 EUR/l net (2016) times 1.4845"/>
+	</busType>
+	<busType id="battery12m_DE">
+		<param name="purchasePrice" value="655342.0" unit="USD" status="derived" source="580,000 EUR (PwC E-Bus-Radar 2025, C2) times 1.1299 USD per EUR 2025"/>
+		<param name="vehicleLifetimeYears" value="12" unit="years" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-15 (bus)"/>
+		<param name="spareRatio" value="0.2" unit="share of the peak fleet" status="unsourced" source="Unsourced"/>
+		<param name="overheadShareOfDirectCosts" value="0.3" unit="share of direct costs" status="unsourced" source="Unsourced: US NTD value reused (0.299), no German value found"/>
+		<param name="vehicleOperationsPerRevenueHour" value="62.6" unit="USD/revenue hour" status="unsourced" source="Unsourced: US NTD rate reused because wages are not converted from Germany (spec 12.1); a German scenario should set its own"/>
+		<param name="maintenancePerVehicleYear" value="16626.6" unit="USD/vehicle and year" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-12 Standardbus battery 11,200 EUR (2016) times 1.4845; includes labour, see docs/costs.md"/>
+		<param name="maintenancePerVehicleKm" value="0.5196" unit="USD/vehicle-km" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-12 Standardbus battery 0.35 EUR/km (2016) times 1.4845; includes labour"/>
+		<param name="kwhPerKm" value="1.96" unit="kWh/km" status="sourced" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2), Table B-12, Standardbus battery in the city (maximum 200 km a day)"/>
+		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="Standardisierte Bewertung 2016+ Anhang 1 (register A2) Table B-18 0.12 EUR/kWh net (2016) times 1.4845"/>
+	</busType>
+	<lineType vehicleType="Bus MAN NL323F" busType="diesel40ft_US"/>
+	<scenario cablecarPriceLevel="US"/>
+</costParameters>

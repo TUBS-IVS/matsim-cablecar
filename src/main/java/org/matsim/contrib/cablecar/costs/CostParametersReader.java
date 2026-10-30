@@ -1,0 +1,449 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.costs;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.cablecar.costs.CostParameters.BusCosts;
+import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
+import org.matsim.contrib.cablecar.costs.CostParameters.Finance;
+import org.matsim.contrib.cablecar.costs.CostParameters.Param;
+import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
+import org.matsim.contrib.cablecar.costs.CostParameters.Status;
+import org.matsim.contrib.cablecar.io.CablecarFormatException;
+import org.matsim.contrib.cablecar.supply.CablecarValidationException;
+import org.matsim.contrib.cablecar.supply.ValidationProblem;
+import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+import org.xml.sax.SAXException;
+
+/**
+ * Reads the cost parameter file of design section 12.1: the defaults shipped as the resource
+ * {@value #DEFAULTS_RESOURCE}, and optionally a user file ({@code cablecar.costsFile}) that replaces the defaults key by key.
+ * The keys are technology, price level and parameter name for the cable car; bus type and parameter name for a bus; the vehicle
+ * type for a {@code lineType}. A key of the user file replaces the whole parameter, value, unit, status and source together.
+ * <p>
+ * A file that is not well-formed XML or has the wrong root is a {@link CablecarFormatException}. Everything else that is wrong
+ * (a missing attribute, an unknown status, a value that is not a number, a missing required parameter, a line type that names
+ * an unknown bus type) is a {@link ValidationProblem} with the code {@link Code#COSTS}; the reader collects all of them and
+ * throws one {@link CablecarValidationException}.
+ */
+public final class CostParametersReader {
+
+	private static final Logger LOG = LogManager.getLogger(CostParametersReader.class);
+
+	/** The classpath location of the default parameters. */
+	public static final String DEFAULTS_RESOURCE = "/cablecar/cablecar-costs.xml";
+
+	private static final double SHARE_TOLERANCE = 1e-6;
+
+	private CostParametersReader() {
+	}
+
+	/** The shipped defaults. */
+	public static CostParameters readDefaults() {
+		return read(null);
+	}
+
+	/** The shipped defaults, with the keys of the user file replaced; {@code userFile} may be null for the defaults alone. */
+	public static CostParameters read(URL userFile) {
+		URL defaults = CostParametersReader.class.getResource(DEFAULTS_RESOURCE);
+		if (defaults == null) {
+			throw new CablecarFormatException("the default cost parameters " + DEFAULTS_RESOURCE + " are missing from the classpath");
+		}
+		return read(defaults, userFile);
+	}
+
+	/** The parameters of {@code base}, with the keys of {@code userFile} (which may be null) replacing them. */
+	public static CostParameters read(URL base, URL userFile) {
+		List<ValidationProblem> problems = new ArrayList<>();
+		Content merged = parse(base, problems);
+		if (userFile != null) {
+			Content user = parse(userFile, problems);
+			merged.overrideWith(user, label(userFile), problems);
+			LOG.info("cost parameters: defaults, replaced by {}", userFile);
+		}
+		CostParameters result = merged.build(label(userFile != null ? userFile : base), problems);
+		if (!problems.isEmpty()) {
+			throw new CablecarValidationException(problems);
+		}
+		return result;
+	}
+
+	private static String label(URL url) {
+		String path = url.getPath();
+		return path.substring(path.lastIndexOf('/') + 1);
+	}
+
+	/** The content of one file, before the merge. */
+	private static final class Content {
+		String currency;
+		Integer priceYear;
+		Double interestRate;
+		Integer daysPerYear;
+		Status financeStatus;
+		String financeSource;
+		final Map<String, Map<String, Param>> cablecar = new LinkedHashMap<>();
+		final Map<String, String[]> cablecarKeys = new LinkedHashMap<>();
+		final Map<String, Map<String, Param>> busTypes = new LinkedHashMap<>();
+		final Map<String, String> lineTypes = new LinkedHashMap<>();
+		PriceLevel level;
+
+		void overrideWith(Content user, String file, List<ValidationProblem> problems) {
+			if (user.currency != null && !user.currency.equals(currency)) {
+				problems.add(problem("costs file " + file, "currency " + user.currency + " differs from the defaults' " + currency
+						+ "; the reader does not convert, so give the amounts in " + currency));
+			}
+			if (user.priceYear != null && !user.priceYear.equals(priceYear)) {
+				problems.add(problem("costs file " + file, "priceYear " + user.priceYear + " differs from the defaults' " + priceYear
+						+ "; the reader does not convert, so give the amounts at price base " + priceYear));
+			}
+			if (user.interestRate != null) {
+				interestRate = user.interestRate;
+				financeStatus = user.financeStatus;
+				financeSource = user.financeSource;
+			}
+			if (user.daysPerYear != null) {
+				daysPerYear = user.daysPerYear;
+			}
+			user.cablecar.forEach((k, params) -> {
+				cablecar.computeIfAbsent(k, x -> new LinkedHashMap<>()).putAll(params);
+				cablecarKeys.putIfAbsent(k, user.cablecarKeys.get(k));
+			});
+			user.busTypes.forEach((k, params) -> busTypes.computeIfAbsent(k, x -> new LinkedHashMap<>()).putAll(params));
+			lineTypes.putAll(user.lineTypes);
+			if (user.level != null) {
+				level = user.level;
+			}
+		}
+
+		CostParameters build(String file, List<ValidationProblem> problems) {
+			if (interestRate == null || interestRate < 0 || interestRate >= 1) {
+				problems.add(problem("costs file " + file + ", finance", "interestRate must be in [0, 1), but is " + interestRate));
+			}
+			if (daysPerYear == null || daysPerYear < 1) {
+				problems.add(problem("costs file " + file + ", finance", "daysPerYear must be at least 1, but is " + daysPerYear));
+			}
+			if (level == null) {
+				problems.add(problem("costs file " + file, "no scenario element with cablecarPriceLevel"));
+			}
+			Map<String, CablecarCosts> cablecars = new LinkedHashMap<>();
+			cablecar.forEach((k, params) -> {
+				String[] tl = cablecarKeys.get(k);
+				String where = "cablecar " + k;
+				checkCablecar(where, params, problems);
+				cablecars.put(k, new CablecarCosts(tl[0], PriceLevel.valueOf(tl[1]), params));
+			});
+			Map<String, BusCosts> buses = new LinkedHashMap<>();
+			busTypes.forEach((id, params) -> {
+				checkBus("busType " + id, params, problems);
+				buses.put(id, new BusCosts(id, params));
+			});
+			if (!busTypes.containsKey(CostParameters.DEFAULT_BUS_TYPE)) {
+				problems.add(problem("costs file " + file, "the default bus type " + CostParameters.DEFAULT_BUS_TYPE + " is missing"));
+			}
+			lineTypes.forEach((vehicleType, busType) -> {
+				if (!busTypes.containsKey(busType)) {
+					problems.add(problem("lineType " + vehicleType, "maps to the unknown bus type '" + busType + "'"));
+				}
+			});
+			Finance finance = new Finance(interestRate == null ? 0 : interestRate, daysPerYear == null ? 365 : daysPerYear,
+					financeStatus == null ? Status.UNSOURCED : financeStatus, financeSource == null ? "" : financeSource);
+			return new CostParameters(currency, priceYear == null ? 0 : priceYear, finance, cablecars, buses, lineTypes, level);
+		}
+	}
+
+	private static void checkCablecar(String where, Map<String, Param> params, List<ValidationProblem> problems) {
+		for (String name : sorted(CostParameters.REQUIRED_CABLECAR)) {
+			if (!params.containsKey(name)) {
+				problems.add(problem(where, "missing parameter '" + name + "'"));
+			}
+		}
+		if (params.keySet().containsAll(List.of(CostParameters.STRUCTURES_SHARE, CostParameters.ELECTROMECHANICAL_SHARE,
+				CostParameters.VEHICLES_AND_ROPES_SHARE))) {
+			double sum = params.get(CostParameters.STRUCTURES_SHARE).value() + params.get(CostParameters.ELECTROMECHANICAL_SHARE).value()
+					+ params.get(CostParameters.VEHICLES_AND_ROPES_SHARE).value();
+			if (Math.abs(sum - 1) > SHARE_TOLERANCE) {
+				problems.add(problem(where, "structuresShare, electromechanicalShare and vehiclesAndRopesShare must add up to 1, but add up to " + sum));
+			}
+		}
+		checkLifetimes(where, params, problems);
+	}
+
+	private static void checkBus(String where, Map<String, Param> params, List<ValidationProblem> problems) {
+		for (String name : sorted(CostParameters.REQUIRED_BUS)) {
+			if (!params.containsKey(name)) {
+				problems.add(problem(where, "missing parameter '" + name + "'"));
+			}
+		}
+		requireOneSet(where, "maintenance", CostParameters.MAINTENANCE_SETS, params, problems);
+		requireOneSet(where, "energy", CostParameters.ENERGY_SETS, params, problems);
+		checkLifetimes(where, params, problems);
+	}
+
+	private static void requireOneSet(String where, String what, List<List<String>> sets, Map<String, Param> params,
+			List<ValidationProblem> problems) {
+		boolean complete = sets.stream().anyMatch(set -> params.keySet().containsAll(set));
+		if (!complete) {
+			problems.add(problem(where, "missing parameters: no complete " + what + " set, give one of " + sets));
+		}
+	}
+
+	private static void checkLifetimes(String where, Map<String, Param> params, List<ValidationProblem> problems) {
+		params.forEach((name, p) -> {
+			if (name.endsWith("LifetimeYears") && p.value() <= 0) {
+				problems.add(problem(where + ", param " + name, "a lifetime must be positive, but is " + p.value()));
+			}
+		});
+	}
+
+	private static List<String> sorted(Set<String> names) {
+		String[] a = names.toArray(new String[0]);
+		Arrays.sort(a);
+		return List.of(a);
+	}
+
+	private static ValidationProblem problem(String location, String message) {
+		return new ValidationProblem(Code.COSTS, location, message);
+	}
+
+	private static Content parse(URL url, List<ValidationProblem> problems) {
+		Element root = load(url);
+		String file = label(url);
+		if (!"costParameters".equals(root.getTagName())) {
+			throw new CablecarFormatException("the root element of " + url + " must be costParameters, but is " + root.getTagName());
+		}
+		Content c = new Content();
+		c.currency = attribute(root, "currency");
+		c.priceYear = integer(root, "priceYear", "costs file " + file, problems);
+		Set<String> seenLineTypes = new HashSet<>();
+		for (Element e : children(root)) {
+			switch (e.getTagName()) {
+				case "finance" -> parseFinance(e, file, c, problems);
+				case "cablecar" -> parseCablecar(e, file, c, problems);
+				case "busType" -> parseBusType(e, file, c, problems);
+				case "lineType" -> parseLineType(e, file, c, seenLineTypes, problems);
+				case "scenario" -> {
+					String level = attribute(e, "cablecarPriceLevel");
+					c.level = priceLevel(level, "costs file " + file + ", scenario", problems);
+				}
+				default -> problems.add(problem("costs file " + file, "unknown element <" + e.getTagName() + ">"));
+			}
+		}
+		return c;
+	}
+
+	private static void parseFinance(Element e, String file, Content c, List<ValidationProblem> problems) {
+		String where = "costs file " + file + ", finance";
+		String rate = attribute(e, "interestRate");
+		if (rate != null) {
+			c.interestRate = number(rate, "interestRate", where, problems);
+			c.financeStatus = status(attribute(e, "status"), "interestRate", where, problems);
+			c.financeSource = source(attribute(e, "source"), "interestRate", where, problems);
+		}
+		c.daysPerYear = integer(e, "daysPerYear", where, problems);
+	}
+
+	private static void parseCablecar(Element e, String file, Content c, List<ValidationProblem> problems) {
+		String technology = attribute(e, "technology");
+		PriceLevel level = priceLevel(attribute(e, "priceLevel"), "costs file " + file + ", cablecar " + technology, problems);
+		if (technology == null || technology.isBlank() || level == null) {
+			if (technology == null || technology.isBlank()) {
+				problems.add(problem("costs file " + file, "a cablecar element has no technology"));
+			}
+			return;
+		}
+		String key = CostParameters.key(technology, level);
+		Map<String, Param> params = c.cablecar.computeIfAbsent(key, k -> new LinkedHashMap<>());
+		c.cablecarKeys.put(key, new String[] { technology, level.name() });
+		parseParams(e, "cablecar " + key, file, params, problems);
+	}
+
+	private static void parseBusType(Element e, String file, Content c, List<ValidationProblem> problems) {
+		String id = attribute(e, "id");
+		if (id == null || id.isBlank()) {
+			problems.add(problem("costs file " + file, "a busType element has no id"));
+			return;
+		}
+		parseParams(e, "busType " + id, file, c.busTypes.computeIfAbsent(id, k -> new LinkedHashMap<>()), problems);
+	}
+
+	private static void parseLineType(Element e, String file, Content c, Set<String> seen, List<ValidationProblem> problems) {
+		String vehicleType = attribute(e, "vehicleType");
+		String busType = attribute(e, "busType");
+		if (vehicleType == null || busType == null) {
+			problems.add(problem("costs file " + file + ", lineType", "needs the attributes vehicleType and busType"));
+			return;
+		}
+		if (!seen.add(vehicleType)) {
+			problems.add(problem("costs file " + file + ", lineType " + vehicleType, "is given twice"));
+		}
+		c.lineTypes.put(vehicleType, busType);
+	}
+
+	private static void parseParams(Element block, String blockName, String file, Map<String, Param> params,
+			List<ValidationProblem> problems) {
+		Set<String> seen = new HashSet<>();
+		for (Element e : children(block)) {
+			if (!"param".equals(e.getTagName())) {
+				problems.add(problem("costs file " + file + ", " + blockName, "unknown element <" + e.getTagName() + ">"));
+				continue;
+			}
+			String name = attribute(e, "name");
+			String where = "costs file " + file + ", " + blockName + ", param " + name;
+			if (name == null || name.isBlank()) {
+				problems.add(problem("costs file " + file + ", " + blockName, "a param has no name"));
+				continue;
+			}
+			if (!seen.add(name)) {
+				problems.add(problem(where, "is given twice in one block"));
+				continue;
+			}
+			String valueText = attribute(e, "value");
+			String unit = attribute(e, "unit");
+			Double value = valueText == null ? null : number(valueText, "value", where, problems);
+			if (valueText == null) {
+				problems.add(problem(where, "has no value"));
+			}
+			if (unit == null || unit.isBlank()) {
+				problems.add(problem(where, "has no unit"));
+			}
+			Status status = status(attribute(e, "status"), name, where, problems);
+			String source = source(attribute(e, "source"), name, where, problems);
+			if (value != null && value < 0) {
+				problems.add(problem(where, "value must not be negative, but is " + value));
+				value = null;
+			}
+			if (value != null && unit != null && !unit.isBlank() && status != null && source != null) {
+				params.put(name, new Param(value, unit, status, source));
+			}
+		}
+	}
+
+	private static Double number(String text, String what, String where, List<ValidationProblem> problems) {
+		try {
+			double v = Double.parseDouble(text.trim());
+			if (Double.isNaN(v) || Double.isInfinite(v)) {
+				problems.add(problem(where, what + " '" + text + "' is not a finite number"));
+				return null;
+			}
+			return v;
+		} catch (NumberFormatException ex) {
+			problems.add(problem(where, what + " '" + text + "' is not a number"));
+			return null;
+		}
+	}
+
+	private static Integer integer(Element e, String name, String where, List<ValidationProblem> problems) {
+		String text = attribute(e, name);
+		if (text == null) {
+			return null;
+		}
+		try {
+			return Integer.parseInt(text.trim());
+		} catch (NumberFormatException ex) {
+			problems.add(problem(where, name + " '" + text + "' is not a whole number"));
+			return null;
+		}
+	}
+
+	private static Status status(String text, String name, String where, List<ValidationProblem> problems) {
+		if (text == null) {
+			problems.add(problem(where, name + " has no status; give sourced, derived or unsourced"));
+			return null;
+		}
+		Optional<Status> status = Status.parse(text);
+		if (status.isEmpty()) {
+			problems.add(problem(where, "status '" + text + "' of " + name + " is not sourced, derived or unsourced"));
+			return null;
+		}
+		return status.get();
+	}
+
+	private static String source(String text, String name, String where, List<ValidationProblem> problems) {
+		if (text == null || text.isBlank()) {
+			problems.add(problem(where, name + " has no source; an unsourced value says so in its source"));
+			return null;
+		}
+		return text;
+	}
+
+	private static PriceLevel priceLevel(String text, String where, List<ValidationProblem> problems) {
+		if (text == null) {
+			problems.add(problem(where, "has no price level; give EU or US"));
+			return null;
+		}
+		try {
+			return PriceLevel.valueOf(text);
+		} catch (IllegalArgumentException ex) {
+			problems.add(problem(where, "price level '" + text + "' is not EU or US"));
+			return null;
+		}
+	}
+
+	/** The attribute, or null if it is absent. */
+	private static String attribute(Element e, String name) {
+		return e.hasAttribute(name) ? e.getAttribute(name) : null;
+	}
+
+	private static List<Element> children(Element e) {
+		List<Element> result = new ArrayList<>();
+		NodeList nodes = e.getChildNodes();
+		for (int i = 0; i < nodes.getLength(); i++) {
+			if (nodes.item(i).getNodeType() == Node.ELEMENT_NODE) {
+				result.add((Element) nodes.item(i));
+			}
+		}
+		return result;
+	}
+
+	private static Element load(URL url) {
+		try (InputStream in = url.openStream()) {
+			DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+			factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+			factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+			DocumentBuilder builder = factory.newDocumentBuilder();
+			Document document = builder.parse(in, url.toString());
+			return document.getDocumentElement();
+		} catch (IOException | SAXException | ParserConfigurationException e) {
+			throw new CablecarFormatException("cannot read the cost parameters " + url + ": " + e.getMessage(), e);
+		}
+	}
+}
