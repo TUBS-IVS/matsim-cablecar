@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Set;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.apache.logging.log4j.LogManager;
@@ -178,6 +179,8 @@ public final class RunCablecarSiouxFalls {
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(options.cablecarFile());
 		}
 		config.transit().setRoutingAlgorithmType(TransitRoutingAlgorithmType.SwissRailRaptor);
+		// registered, so that a --config:swissRailRaptor.* override finds its module (the config file need not list it)
+		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class);
 		if (options.yaml() != null) {
 			applyYaml(config, options.yaml());
 		}

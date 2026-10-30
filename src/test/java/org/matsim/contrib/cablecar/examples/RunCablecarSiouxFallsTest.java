@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.matsim.api.core.v01.Scenario;
@@ -119,6 +120,16 @@ class RunCablecarSiouxFallsTest {
 		assertThat(config.controller().getRunId()).isEqualTo("007");
 		assertThat(config.plans().getInputFile()).isEqualTo("plans.xml.gz");
 		assertThat(config.controller().getLastIteration()).isEqualTo(3);
+	}
+
+	@Test
+	void theCapacityLearningOverrideReachesTheRaptorModule() {
+		RunCablecarSiouxFalls.Options options = RunCablecarSiouxFalls.parse(new String[] {"run", "--config", "scenarios/siouxfalls/config.xml",
+			"--output", "o", "--iterations", "1", "--config:swissRailRaptor.useCapacityConstraints=true"});
+
+		Config config = RunCablecarSiouxFalls.createConfig(options);
+
+		assertThat(ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).isUseCapacityConstraints()).isTrue();
 	}
 
 	@Test
