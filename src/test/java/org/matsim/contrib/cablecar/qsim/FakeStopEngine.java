@@ -135,8 +135,8 @@ final class FakeStopEngine {
 		public void serviceStarted(ServiceRecord record) {
 			records.add(record);
 			if (record.process() == ServiceProcess.BOARDING) {
-				Id<Person> person = record.passenger().id();
-				firstSeenAtBoardingStart.put(person.toString(), station.firstSeen(person));
+				PassengerRef person = record.passenger();
+				firstSeenAtBoardingStart.put(person.id().toString(), station.firstSeen(person));
 			}
 		}
 
@@ -246,6 +246,12 @@ final class FakeStopEngine {
 		for (int i = 0; i < count; i++) {
 			joiners.add(new Joiner(passenger("p" + nextWaiting++), joinTime));
 		}
+		return this;
+	}
+
+	/** The agent joins the queue again on its leg {@code legIndex}, visible from {@code joinTime} on (§11.2). */
+	FakeStopEngine rejoins(String personId, int legIndex, double joinTime) {
+		joiners.add(new Joiner(PassengerRef.agent(Id.create(personId, Person.class), legIndex), joinTime));
 		return this;
 	}
 
@@ -407,7 +413,7 @@ final class FakeStopEngine {
 
 	/** The first-seen time the station state holds for the person; throws if never seen. */
 	double firstSeen(String personId) {
-		return station.firstSeen(Id.create(personId, Person.class));
+		return station.firstSeen(passenger(personId));
 	}
 
 	int stillWaiting() {

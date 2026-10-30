@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +32,6 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
@@ -54,7 +52,9 @@ import org.matsim.vehicles.Vehicle;
  * and the virtual boarding start of every place; companions take places like persons. Member <i>j</i> is inside from
  * {@code inside(j) = max(firstSeen(j), boardingStart(j - C))} and can start boarding from {@link #eligibleFrom}.
  *
- * <p>Members are keyed by {@link PassengerRef#id()}: the agent's person id, or {@code <agentId>#c<k>} for a companion.
+ * <p>Members are keyed by {@link PassengerRef}: person, leg and companion index. An agent may come back to the station
+ * on a later leg while companions of its earlier leg still wait there; each leg has its own group, so two companions
+ * with the same id {@code <agentId>#c<k>} may wait at once, the earlier one ahead.
  */
 public final class CablecarStationState {
 
@@ -72,24 +72,24 @@ public final class CablecarStationState {
 		}
 	}
 
-	private final Map<Id<Person>, Double> firstSeen = new HashMap<>();
+	private final Map<PassengerRef, Double> firstSeen = new HashMap<>();
 	/** Persons the waiting area holds; empty for no limit, as in v1. */
 	private OptionalInt waitingAreaCapacity = OptionalInt.empty();
 	private double walkInSeconds = RouteStop.DEFAULT_WALK_IN_SECONDS;
 	private boolean waitingAreaConfigured;
 	/** The place in the day's queue order of every waiting member, while there is a limit (§10.1). */
-	private final Map<Id<Person>, Integer> places = new HashMap<>();
+	private final Map<PassengerRef, Integer> places = new HashMap<>();
 	/**
 	 * The virtual boarding start of each place, or the time its member left the station without boarding; NaN while
 	 * the member of the place waits.
 	 */
 	private final List<Double> boardingStartByPlace = new ArrayList<>();
-	private final Map<Id<Person>, Id<Vehicle>> inService = new HashMap<>();
+	private final Map<PassengerRef, Id<Vehicle>> inService = new HashMap<>();
 	private final Set<BoardingCabin> boardingCabins = new LinkedHashSet<>();
-	/** Everyone who waits and has not completed boarding, in the day's queue order, by member id. */
-	private final Map<Id<Person>, PassengerRef> queue = new LinkedHashMap<>();
-	/** The groups with companions, by the agent's person id, while one of their members waits. */
-	private final Map<Id<Person>, Group> groups = new HashMap<>();
+	/** Everyone who waits and has not completed boarding, in the day's queue order. */
+	private final Set<PassengerRef> queue = new LinkedHashSet<>();
+	/** The groups with companions, by the agent of the leg ({@link #groupKey}), while one of their members waits. */
+	private final Map<PassengerRef, Group> groups = new HashMap<>();
 	private double sampleSize = 1.0;
 	private long seed;
 	private String stationId;
@@ -99,8 +99,13 @@ public final class CablecarStationState {
 	/** Records {@code now} for every candidate not seen before; keeps earlier times. */
 	public void observe(List<PassengerRef> candidates, double now) {
 		for (PassengerRef c : candidates) {
-			firstSeen.putIfAbsent(c.id(), now);
+			firstSeen.putIfAbsent(c, now);
 		}
+	}
+
+	/** The key of the member's group: the agent of the member's leg (§11.2). */
+	private static PassengerRef groupKey(PassengerRef member) {
+		return member.isCompanion() ? PassengerRef.agent(member.personId(), member.legIndex()) : member;
 	}
 
 	/**
@@ -163,19 +168,20 @@ public final class CablecarStationState {
 	 */
 	public List<CompanionGroup> observeWaitingList(List<PassengerRef> waiting, double now) {
 		List<CompanionGroup> joined = new ArrayList<>();
-		Set<Id<Person>> present = new HashSet<>();
+		Set<PassengerRef> present = new HashSet<>();
 		for (PassengerRef p : waiting) {
 			if (p.isCompanion()) {
 				throw new IllegalArgumentException("the waiting list holds agents only, but holds " + p.id());
 			}
-			present.add(p.id());
-			firstSeen.putIfAbsent(p.id(), now);
-			if (queue.containsKey(p.id())) {
+			present.add(p);
+			firstSeen.putIfAbsent(p, now);
+			if (queue.contains(p)) {
 				continue;
 			}
-			if (groups.containsKey(p.personId())) {
+			// a group of an earlier leg may still wait here; only the same leg cannot join twice
+			if (groups.containsKey(p)) {
 				throw new IllegalStateException("person " + p.personId() + " joins the queue of " + stationId
-						+ " while companions of the person's earlier group still wait");
+						+ " on leg " + p.legIndex() + " while companions of the leg's group still wait");
 			}
 			int count = companionsConfigured ? Companions.count(sampleSize, seed, p.personId(), p.legIndex(), stationId) : 0;
 			if (count == 0) {
@@ -188,30 +194,30 @@ public final class CablecarStationState {
 				members.add(new PassengerRef(p.personId(), p.legIndex(), k));
 			}
 			members.add(position, p);
-			double seen = firstSeen.get(p.id());
+			double seen = firstSeen.get(p);
 			for (PassengerRef m : members) {
-				firstSeen.putIfAbsent(m.id(), seen);
+				firstSeen.putIfAbsent(m, seen);
 				enqueue(m);
 			}
-			groups.put(p.personId(), new Group(count + 1));
+			groups.put(p, new Group(count + 1));
 			joined.add(new CompanionGroup(p, count, position));
 		}
-		List<PassengerRef> gone = queue.values().stream()
-				.filter(m -> !m.isCompanion() && !present.contains(m.id()) && !inService.containsKey(m.id())).toList();
+		List<PassengerRef> gone = queue.stream()
+				.filter(m -> !m.isCompanion() && !present.contains(m) && !inService.containsKey(m)).toList();
 		for (PassengerRef agent : gone) {
 			leave(agent, now);
-			Group group = groups.get(agent.personId());
+			Group group = groups.get(agent);
 			if (group == null) {
 				continue;
 			}
 			group.waiting--;
-			List<PassengerRef> waitingCompanions = queue.values().stream().filter(m -> m.isCompanion()
-					&& m.personId().equals(agent.personId()) && !inService.containsKey(m.id())).toList();
+			List<PassengerRef> waitingCompanions = queue.stream()
+					.filter(m -> m.isCompanion() && groupKey(m).equals(agent) && !inService.containsKey(m)).toList();
 			waitingCompanions.forEach(m -> leave(m, now));
 			group.waiting -= waitingCompanions.size();
 			// companions in service keep the group, and so their exit, until release
 			if (group.waiting == 0) {
-				groups.remove(agent.personId());
+				groups.remove(agent);
 			}
 		}
 		return joined;
@@ -223,26 +229,26 @@ public final class CablecarStationState {
 	 * the member <i>C</i> places behind is inside from {@code max(firstSeen, now)} (§10.1).
 	 */
 	private void leave(PassengerRef member, double now) {
-		queue.remove(member.id());
-		firstSeen.remove(member.id());
-		Integer place = places.remove(member.id());
+		queue.remove(member);
+		firstSeen.remove(member);
+		Integer place = places.remove(member);
 		if (place != null) {
 			boardingStartByPlace.set(place, now);
 		}
 	}
 
 	private void enqueue(PassengerRef member) {
-		queue.put(member.id(), member);
-		if (waitingAreaCapacity.isPresent() && !places.containsKey(member.id())) {
-			places.put(member.id(), boardingStartByPlace.size());
+		queue.add(member);
+		if (waitingAreaCapacity.isPresent() && !places.containsKey(member)) {
+			places.put(member, boardingStartByPlace.size());
 			boardingStartByPlace.add(Double.NaN);
 		}
 	}
 
 	/** The first member of the queue who is not in service, or null if nobody waits (§5.5, §11.2). */
 	PassengerRef queueHead() {
-		for (PassengerRef m : queue.values()) {
-			if (!inService.containsKey(m.id())) {
+		for (PassengerRef m : queue) {
+			if (!inService.containsKey(m)) {
 				return m;
 			}
 		}
@@ -251,13 +257,13 @@ public final class CablecarStationState {
 
 	/** Whether the member is in the queue: it waits or is in service, and has not completed boarding. */
 	boolean isQueued(PassengerRef p) {
-		return queue.containsKey(p.id());
+		return queue.contains(p);
 	}
 
 	/** Companions in the queue, those in service included: the companions still at the station (§11.2). */
 	public int waitingCompanions() {
 		int n = 0;
-		for (PassengerRef m : queue.values()) {
+		for (PassengerRef m : queue) {
 			if (m.isCompanion()) {
 				n++;
 			}
@@ -268,7 +274,7 @@ public final class CablecarStationState {
 	/** Members of the queue who are not in service and were first seen at or before {@code virtualTime}. */
 	public int waitingSeenBy(double virtualTime) {
 		int n = 0;
-		for (Id<Person> m : queue.keySet()) {
+		for (PassengerRef m : queue) {
 			if (!inService.containsKey(m) && firstSeen.get(m) <= virtualTime) {
 				n++;
 			}
@@ -282,7 +288,7 @@ public final class CablecarStationState {
 	 */
 	List<Double> firstSeenTimesAbove(double virtualTime) {
 		TreeSet<Double> times = new TreeSet<>();
-		for (Id<Person> m : queue.keySet()) {
+		for (PassengerRef m : queue) {
 			double t = firstSeen.get(m);
 			if (!inService.containsKey(m) && t > virtualTime) {
 				times.add(t);
@@ -291,11 +297,11 @@ public final class CablecarStationState {
 		return List.copyOf(times);
 	}
 
-	/** The first-seen time of a member, by {@link PassengerRef#id()}. */
-	public double firstSeen(Id<Person> member) {
+	/** The first-seen time of a member. */
+	public double firstSeen(PassengerRef member) {
 		Double t = firstSeen.get(member);
 		if (t == null) {
-			throw new IllegalStateException("person " + member + " has not been seen at this stop");
+			throw new IllegalStateException("person " + member.id() + " has not been seen at this stop");
 		}
 		return t;
 	}
@@ -305,16 +311,17 @@ public final class CablecarStationState {
 	 * companions alight.
 	 */
 	void recordExit(PassengerRef agent, Id<TransitStopFacility> exit) {
-		Group group = groups.get(agent.personId());
+		Group group = groups.get(agent);
 		if (group == null) {
-			throw new IllegalStateException("person " + agent.personId() + " has no companions at this stop");
+			throw new IllegalStateException("person " + agent.personId() + " has no companions at this stop on leg "
+					+ agent.legIndex());
 		}
 		group.exit = exit;
 	}
 
 	/** The exit stop of the companion's group, recorded at queue entry. */
 	Id<TransitStopFacility> exitOf(PassengerRef companion) {
-		Group group = groups.get(companion.personId());
+		Group group = groups.get(groupKey(companion));
 		if (group == null || group.exit == null) {
 			throw new IllegalStateException("companion " + companion.id() + " has no recorded exit at this stop");
 		}
@@ -329,7 +336,7 @@ public final class CablecarStationState {
 	 *         is in that state, because boardings start in queue order
 	 */
 	double insideFrom(PassengerRef p) {
-		double seen = firstSeen(p.id());
+		double seen = firstSeen(p);
 		if (waitingAreaCapacity.isEmpty()) {
 			return seen;
 		}
@@ -350,28 +357,28 @@ public final class CablecarStationState {
 	 * member took a freed place after being first seen, else the first-seen time. Without a limit, the first-seen time.
 	 */
 	public double eligibleFrom(PassengerRef p) {
-		double seen = firstSeen(p.id());
+		double seen = firstSeen(p);
 		double inside = insideFrom(p);
 		return inside > seen ? inside + walkInSeconds : seen;
 	}
 
 	private int place(PassengerRef p) {
-		Integer place = places.get(p.id());
+		Integer place = places.get(p);
 		if (place == null) {
 			throw new IllegalStateException("person " + p.id() + " has no place in the queue of this stop");
 		}
 		return place;
 	}
 
-	/** Whether the member, by {@link PassengerRef#id()}, is being served by some cabin. */
-	public boolean isInService(Id<Person> member) {
+	/** Whether the member is being served by some cabin. */
+	public boolean isInService(PassengerRef member) {
 		return inService.containsKey(member);
 	}
 
-	void markInService(Id<Person> member, Id<Vehicle> vehicle) {
+	void markInService(PassengerRef member, Id<Vehicle> vehicle) {
 		Id<Vehicle> previous = inService.putIfAbsent(member, vehicle);
 		if (previous != null) {
-			throw new IllegalStateException("person " + member + " is already in service on " + previous);
+			throw new IllegalStateException("person " + member.id() + " is already in service on " + previous);
 		}
 	}
 
@@ -381,14 +388,14 @@ public final class CablecarStationState {
 	 * forgotten with its last member.
 	 */
 	void release(PassengerRef p) {
-		Id<Person> id = p.id();
-		inService.remove(id);
-		firstSeen.remove(id);
-		queue.remove(id);
-		places.remove(id);
-		Group group = groups.get(p.personId());
+		inService.remove(p);
+		firstSeen.remove(p);
+		queue.remove(p);
+		places.remove(p);
+		PassengerRef key = groupKey(p);
+		Group group = groups.get(key);
 		if (group != null && --group.waiting == 0) {
-			groups.remove(p.personId());
+			groups.remove(key);
 		}
 	}
 

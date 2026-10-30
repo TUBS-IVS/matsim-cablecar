@@ -32,6 +32,8 @@ import java.util.OptionalInt;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
@@ -44,6 +46,7 @@ import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
 import org.matsim.contrib.cablecar.events.CloseReason;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceKey;
@@ -79,13 +82,18 @@ class CompanionsTest {
 
 	/** The members of the agent's group at station A in queue order: companions 1 … position, the agent, the rest. */
 	private static List<String> group(String agent, double sampleSize) {
+		return group(agent, 0, sampleSize);
+	}
+
+	/** As {@link #group(String, double)}, for the agent's leg {@code legIndex}. */
+	private static List<String> group(String agent, int legIndex, double sampleSize) {
 		Id<Person> person = Id.createPersonId(agent);
-		int companions = Companions.count(sampleSize, SEED, person, 0, "A");
+		int companions = Companions.count(sampleSize, SEED, person, legIndex, "A");
 		List<String> order = new ArrayList<>();
 		for (int k = 1; k <= companions; k++) {
 			order.add(agent + "#c" + k);
 		}
-		order.add(Companions.agentPosition(companions + 1, SEED, person, 0, "A"), agent);
+		order.add(Companions.agentPosition(companions + 1, SEED, person, legIndex, "A"), agent);
 		return order;
 	}
 
@@ -265,7 +273,7 @@ class CompanionsTest {
 		station.recordExit(agent, exit);
 		PassengerRef c1 = new PassengerRef(agent.personId(), 0, 1);
 		PassengerRef c2 = new PassengerRef(agent.personId(), 0, 2);
-		station.markInService(c1.id(), Id.createVehicleId("x"));
+		station.markInService(c1, Id.createVehicleId("x"));
 
 		station.observeWaitingList(List.of(), 1);
 		assertThat(station.isQueued(agent)).isFalse();
@@ -302,6 +310,64 @@ class CompanionsTest {
 			assertThat(station.insideFrom(head)).as("C = %d", c).isEqualTo(3.0);
 			assertThat(station.eligibleFrom(head)).as("C = %d", c).isEqualTo(13.0);
 		}
+	}
+
+	/**
+	 * An agent may come back to a station while companions of its earlier leg still wait there (PR #9 review): at
+	 * f = 0.1 the agent boards c1, of 7 seats, with six of its group, rides on and returns on its next leg at 8. The new
+	 * leg starts a new group behind the three companions left of the first, and the cabins board both groups in queue
+	 * order.
+	 */
+	@ParameterizedTest
+	@EnumSource(CallOrder.class)
+	void anAgentMayRejoinWhileCompanionsOfItsEarlierLegStillWait(CallOrder order) {
+		List<String> first = group("p1", 0, 0.1);
+		List<String> second = group("p1", 1, 0.1);
+		assertThat(first.indexOf("p1")).as("the agent boards c1").isLessThan(7);
+		List<String> merged = new ArrayList<>(first.subList(7, 10));
+		merged.addAll(second);
+		FakeStopEngine e = FakeStopEngine.at("A", 7, constant(1.0)).withSampleSize(0.1, SEED)
+				.cabin("c1", firstStation(0, 12), 0, 0).cabin("c2", firstStation(13, 30), 0, 0)
+				.cabin("c3", firstStation(31, 50), 0, 0).waiting(1, 0.0).rejoins("p1", 1, 8.0);
+		e.run(0, 55, order);
+
+		assertThat(e.companionsJoined()).containsExactly("p1: 9 at " + first.indexOf("p1"),
+				"p1: 9 at " + second.indexOf("p1"));
+		assertThat(e.boardedBy("c1")).isEqualTo(first.subList(0, 7));
+		assertThat(e.boardedBy("c2")).isEqualTo(merged.subList(0, 7));
+		assertThat(e.boardedBy("c3")).isEqualTo(merged.subList(7, 13));
+		assertThat(e.summary("c3").reason()).isEqualTo(CloseReason.QUEUE_EMPTY);
+	}
+
+	/** The groups of two legs of one agent coexist at a station, each with its own exit (§11.2). */
+	@Test
+	void theGroupsOfTwoLegsKeepTheirOwnExits() {
+		CablecarStationState station = new CablecarStationState();
+		station.configureCompanions(0.1, SEED, "A");
+		PassengerRef leg0 = PassengerRef.agent(Id.createPersonId("p1"), 0);
+		PassengerRef leg2 = PassengerRef.agent(Id.createPersonId("p1"), 2);
+		station.observeWaitingList(List.of(leg0), 0);
+		Id<TransitStopFacility> exitB = Id.create("cc_AC_B", TransitStopFacility.class);
+		Id<TransitStopFacility> exitC = Id.create("cc_AC_C", TransitStopFacility.class);
+		station.recordExit(leg0, exitB);
+		station.markInService(leg0, Id.createVehicleId("x"));
+		station.release(leg0);
+		PassengerRef waiting0 = new PassengerRef(leg0.personId(), 0, 1);
+		assertThat(station.isQueued(waiting0)).isTrue();
+
+		assertThat(station.observeWaitingList(List.of(leg2), 100)).singleElement()
+				.satisfies(g -> assertThat(g.agent()).isEqualTo(leg2));
+		station.recordExit(leg2, exitC);
+		PassengerRef waiting2 = new PassengerRef(leg0.personId(), 2, 1);
+		assertThat(waiting2.id()).isEqualTo(waiting0.id());
+		assertThat(station.isQueued(waiting0)).isTrue();
+		assertThat(station.isQueued(waiting2)).isTrue();
+		assertThat(station.exitOf(waiting0)).isEqualTo(exitB);
+		assertThat(station.exitOf(waiting2)).isEqualTo(exitC);
+		assertThat(station.firstSeen(waiting0)).isZero();
+		assertThat(station.firstSeen(waiting2)).isEqualTo(100.0);
+		assertThat(station.queueHead().legIndex()).isZero();
+		assertThat(station.waitingCompanions()).isEqualTo(18);
 	}
 
 	/** At f = 1 the events keep the attributes of v1: no companion attributes and no companion events. */

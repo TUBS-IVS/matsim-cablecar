@@ -169,13 +169,13 @@ public final class CablecarStopService implements BoardingCabin {
 			deferred = null;
 			held = null;
 			double inside = station.insideFrom(head);
-			double seen = station.firstSeen(head.id());
+			double seen = station.firstSeen(head);
 			if (inside > seen) {
 				port.walkedIn(head, seen, inside);
 			}
 			start(head, ServiceProcess.BOARDING, s, d);
 			boardedThisVisit++;
-			station.markInService(head.id(), vehicleId);
+			station.markInService(head, vehicleId);
 			station.recordBoardingStart(head, s);
 		}
 
@@ -186,7 +186,7 @@ public final class CablecarStopService implements BoardingCabin {
 			// A held head may stem from an earlier call and may since have boarded another cabin; there the guard
 			// matters.
 			if (waitsWithDraw != null && station.isQueued(waitsWithDraw.head())
-					&& !station.isInService(waitsWithDraw.head().id())) {
+					&& !station.isInService(waitsWithDraw.head())) {
 				port.durationAssigned(waitsWithDraw.head(), ServiceProcess.BOARDING, waitsWithDraw.duration());
 			}
 			if (windows.boards()) {
@@ -289,7 +289,7 @@ public final class CablecarStopService implements BoardingCabin {
 	/** Whether the head walks in (§10.1) and the end of its walk-in alone leaves too little time for its service. */
 	private boolean stillWalkingIn(PassengerRef head, double d) {
 		double eligible = station.eligibleFrom(head);
-		return eligible > station.firstSeen(head.id())
+		return eligible > station.firstSeen(head)
 				&& eligible + d > windows.boardingClose() + END_TOLERANCE;
 	}
 

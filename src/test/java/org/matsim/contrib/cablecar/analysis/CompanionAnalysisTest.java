@@ -143,6 +143,52 @@ class CompanionAnalysisTest {
 	}
 
 	/**
+	 * fixture-6seat: an agent comes back to a station while a companion of its earlier leg still waits there (PR #9
+	 * review). p1 boards with p1#c1 at 100, p1#c2 stays; p1's trip ends at 400, and p1 waits at A again from 500 with
+	 * two new companions. The ids p1#c1 and p1#c2 then wait twice; the station boards in queue order, so the earlier
+	 * p1#c2 is served first, at 600.
+	 */
+	@Test
+	void companionsOfTwoLegsWithTheSameIdsAreMatchedInQueueOrder() {
+		Id<TransitStopFacility> a = facility("cc_AB_A");
+		Id<TransitStopFacility> b = facility("cc_AB_B");
+		Id<Person> p1 = person("p1");
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat.xml")));
+		List<PassengerRow> rows = new ArrayList<>();
+		analysis.startIteration(0, rows::add);
+		process(analysis,
+			new ActivityEndEvent(0, p1, null, null, "h"),
+			new AgentWaitingForPtEvent(10, p1, a, b),
+			CablecarPassengerServiceEvent.companionsJoined(100, p1, vehicle("cc_AB_0"), a, 2, 0),
+			service(100, p1, "cc_AB_0", a, ServiceProcess.BOARDING, 100, 101),
+			new PersonEntersVehicleEvent(101, p1, vehicle("cc_AB_0")),
+			service(101, companion("p1", 1), "cc_AB_0", a, ServiceProcess.BOARDING, 101, 102).withCompanionOf(p1),
+			new CablecarStopVisitClosedEvent(102, vehicle("cc_AB_0"), a, 2, 0, 2, 1, CloseReason.SHARING_LIMIT, 1),
+			new VehicleDepartsAtFacilityEvent(102, vehicle("cc_AB_0"), a, 0.0),
+			new ActivityStartEvent(400, p1, null, null, "w"),
+			new ActivityEndEvent(410, p1, null, null, "w"),
+			new AgentWaitingForPtEvent(500, p1, a, b),
+			CablecarPassengerServiceEvent.companionsJoined(600, p1, vehicle("cc_AB_1"), a, 2, 1),
+			service(600, companion("p1", 2), "cc_AB_1", a, ServiceProcess.BOARDING, 600, 601).withCompanionOf(p1),
+			service(601, companion("p1", 1), "cc_AB_1", a, ServiceProcess.BOARDING, 601, 602).withCompanionOf(p1),
+			service(602, p1, "cc_AB_1", a, ServiceProcess.BOARDING, 602, 603),
+			new PersonEntersVehicleEvent(603, p1, vehicle("cc_AB_1")),
+			service(603, companion("p1", 2), "cc_AB_1", a, ServiceProcess.BOARDING, 603, 604).withCompanionOf(p1),
+			new CablecarStopVisitClosedEvent(604, vehicle("cc_AB_1"), a, 4, 0, 4, 0, CloseReason.QUEUE_EMPTY, 3),
+			new VehicleDepartsAtFacilityEvent(604, vehicle("cc_AB_1"), a, 0.0));
+		List<StationMeasures> measures = analysis.finish(1000).measures();
+
+		assertThat(analysis.unmatchedEvents()).isZero();
+		assertThat(measures.get(0).boardings()).isEqualTo(6);
+		assertThat(measures.get(0).waits()).containsExactlyInAnyOrder(90.0, 91.0, 590.0, 101.0, 102.0, 103.0);
+		// the companion of the first leg ends its trip with its agent's at 400
+		assertThat(rows).extracting(PassengerRow::person, PassengerRow::waitTime, PassengerRow::tripDuration)
+			.containsExactlyInAnyOrder(tuple("p1", 90.0, 400.0), tuple("p1#c1", 91.0, 400.0),
+				tuple("p1#c2", 590.0, 400.0), tuple("p1#c1", 101.0, Double.NaN), tuple("p1", 102.0, Double.NaN),
+				tuple("p1#c2", 103.0, Double.NaN));
+	}
+
+	/**
 	 * grid-cablecar: x1 comes by the feeder bus to A and rides to B with one companion, then walks. The companion's ride
 	 * is a ride with x1's access (feeder), egress (walk) and mode before. x1's trip counts as 1 + 1 cable car trips;
 	 * the pt trips stay x1's alone.

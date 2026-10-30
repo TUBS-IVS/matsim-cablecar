@@ -301,11 +301,12 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		public List<PassengerRef> waitingList() {
 			List<PassengerRef> refs = new ArrayList<>();
 			for (PTPassengerAgent agent : tracker.getAgentsAtFacility(facilityId)) {
-				if (station.isInService(agent.getId()) || vehicle.getPassengers().contains(agent)) {
+				PassengerRef ref = remember(agent);
+				if (station.isInService(ref) || vehicle.getPassengers().contains(agent)) {
 					continue;
 				}
 				checkWaitsForThisRoute(agent);
-				refs.add(remember(agent));
+				refs.add(ref);
 			}
 			return refs;
 		}

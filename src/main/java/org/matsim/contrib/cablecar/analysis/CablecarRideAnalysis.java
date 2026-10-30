@@ -19,6 +19,7 @@
 
 package org.matsim.contrib.cablecar.analysis;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -187,12 +188,19 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	private final Set<Id<Person>> drivers = new HashSet<>();
 	private final Map<Id<Vehicle>, Id<TransitLine>> driverLines = new HashMap<>();
 	private final Map<Id<Vehicle>, Id<TransitStopFacility>> lastCabinArrival = new HashMap<>();
-	/** Companions who joined and have not started boarding, by id and facility (§11.2). */
-	private final Map<CompanionAtStop, CompanionBoarding> companionsWaiting = new HashMap<>();
+	/**
+	 * Companions who joined and have not started boarding, by id and facility, in queue order (§11.2). An agent may come
+	 * back to a station on a later leg while a companion of its earlier leg still waits there, so one id may wait
+	 * twice; the station boards in queue order, so the earlier one boards first.
+	 */
+	private final Map<CompanionAtStop, ArrayDeque<CompanionBoarding>> companionsWaiting = new HashMap<>();
 	/** Companions in boarding service, by cabin visit, in the order in which they started. */
 	private final Map<CabinVisit, List<CompanionBoarding>> companionsInService = new HashMap<>();
-	/** Companion rides on board, by companion id and cabin. */
-	private final Map<CompanionInCabin, Ride> companionsOnBoard = new HashMap<>();
+	/**
+	 * Companion rides on board, by companion id and cabin, in boarding order. Two rides of one id in one cabin, from two
+	 * legs of the agent, are matched to the alightings in boarding order; the events carry no leg.
+	 */
+	private final Map<CompanionInCabin, ArrayDeque<Ride>> companionsOnBoard = new HashMap<>();
 	private final Map<Id<Person>, Integer> tripCounts = new HashMap<>();
 	/** In the order in which they opened, so that the sums do not depend on hashing. */
 	private final Map<Id<Person>, Trip> openTrips = new LinkedHashMap<>();
@@ -408,10 +416,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 			trip.companionsByLeg.merge(trip.legs.size() - 1, event.getCount(), Integer::sum);
 			for (int k = 1; k <= event.getCount(); k++) {
 				Id<Person> companion = Companions.companionId(event.getPersonId(), k);
-				if (companionsWaiting.putIfAbsent(new CompanionAtStop(companion, event.getStopId()),
-						new CompanionBoarding(companion, trip, stop, trip.legs.size() - 1)) != null) {
-					unmatchedCompanionEvents++;
-				}
+				companionsWaiting.computeIfAbsent(new CompanionAtStop(companion, event.getStopId()), c -> new ArrayDeque<>())
+						.add(new CompanionBoarding(companion, trip, stop, trip.legs.size() - 1));
 			}
 			return;
 		}
@@ -419,8 +425,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 			return;
 		}
 		if (event.getProcess() == ServiceProcess.BOARDING) {
-			CompanionBoarding boarding = companionsWaiting.remove(new CompanionAtStop(event.getPersonId(),
-					event.getStopId()));
+			CompanionBoarding boarding = pollFirst(companionsWaiting,
+					new CompanionAtStop(event.getPersonId(), event.getStopId()));
 			if (boarding == null) {
 				unmatchedCompanionEvents++;
 				return;
@@ -431,7 +437,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 					v -> new ArrayList<>()).add(boarding);
 			return;
 		}
-		Ride ride = companionsOnBoard.remove(new CompanionInCabin(event.getPersonId(), event.getVehicleId()));
+		Ride ride = pollFirst(companionsOnBoard, new CompanionInCabin(event.getPersonId(), event.getVehicleId()));
 		StopTemplate stop = index.stopFor(event.getStopId()).orElse(null);
 		if (ride == null || stop == null || !stop.routeId().equals(ride.route.routeId())) {
 			unmatchedCompanionEvents++;
@@ -462,11 +468,25 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 				closedCablecarTrips.add(b.trip);
 				b.trip.booked = true;
 			}
-			companionsOnBoard.put(new CompanionInCabin(b.companion, b.vehicle), ride);
+			companionsOnBoard.computeIfAbsent(new CompanionInCabin(b.companion, b.vehicle), c -> new ArrayDeque<>())
+					.add(ride);
 		}
 	}
 
 	// --- internals ---------------------------------------------------------------------------------------------
+
+	/** Removes and returns the first value of the key, {@code null} if there is none; drops an emptied key. */
+	private static <K, V> V pollFirst(Map<K, ArrayDeque<V>> map, K key) {
+		ArrayDeque<V> values = map.get(key);
+		if (values == null) {
+			return null;
+		}
+		V first = values.pollFirst();
+		if (values.isEmpty()) {
+			map.remove(key);
+		}
+		return first;
+	}
 
 	/** The open trip of a person who is not a driver, otherwise {@code null}. */
 	private Trip tripOf(Id<Person> person) {
