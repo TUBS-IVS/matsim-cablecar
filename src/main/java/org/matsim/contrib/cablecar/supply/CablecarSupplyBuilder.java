@@ -96,7 +96,7 @@ public final class CablecarSupplyBuilder {
 	}
 
 	/**
-	 * Adds the supply and stores the specification as scenario element {@link CablecarSpecification#ELEMENT_NAME}.
+	 * Adds the supply and the transfer times of {@link StationTransferTimes}, and stores the specification as scenario element {@link CablecarSpecification#ELEMENT_NAME}.
 	 *
 	 * @throws IllegalStateException listing the colliding ids, before anything is changed, if a generated id exists
 	 */
@@ -128,6 +128,7 @@ public final class CablecarSupplyBuilder {
 			}
 			schedule.addTransitLine(transitLine);
 		}
+		StationTransferTimes.add(scenario, spec);
 		scenario.addScenarioElement(CablecarSpecification.ELEMENT_NAME, spec);
 	}
 

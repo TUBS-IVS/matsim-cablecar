@@ -23,41 +23,57 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.readMinutes;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
+import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.events.ActivityStartEvent;
+import org.matsim.api.core.v01.events.PersonArrivalEvent;
+import org.matsim.api.core.v01.events.PersonDepartureEvent;
 import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
 import org.matsim.contrib.cablecar.events.CloseReason;
+import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles.MinuteRow;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.pt.routes.TransitPassengerRoute;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.testcases.MatsimTestUtils;
 import org.matsim.vehicles.Vehicle;
 
-/** T11, T12, T14, T15: SwissRailRaptor routes travelers through the cable car on the grid. */
+/** T11, T12, T14, T15 and A1: SwissRailRaptor routes travelers through the cable car on the grid. */
 class GridRoutingTest {
 
 	private static final Coord A = new Coord(1050, 2000);
 	private static final Coord C = new Coord(3900, 3000);
+	private static final Coord HOME_NEAR_A = new Coord(1050, 2010);
+	private static final Coord WORK_NEAR_C = new Coord(3900, 3010);
+	private static final Coord HOME_ON_THE_FEEDER = new Coord(1010, 1010);
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -141,11 +157,88 @@ class GridRoutingTest {
 		}
 	}
 
+	// --- A1: station access and egress times (spec section 6.2) ----------------------------------------------------
+
+	/** 60 s access and egress at every station: the cabin 5 headways later, and the walk to work 60 s longer. */
+	@Test
+	void doorToDoorThroughTheCablecarIsLongerByAccessPlusEgress() {
+		Consumer<Scenario> traveler = s -> CreateCablecarGridExample.addRoutedTravelers(s, "routed_", 1, HOME_NEAR_A,
+			WORK_NEAR_C, t("07:30:00"), 0);
+		run("a1_d2d_base", Map.of(), traveler);
+		double base = routedArrival("routed_0");
+		assertThat(ptRoutes(selectedPlan("routed_0"))).singleElement().satisfies(r -> assertThat(r.getLineId()).hasToString("cc_L1"));
+
+		run("a1_d2d_timed", Map.of("A", 60.0, "B", 60.0, "C", 60.0), traveler);
+		assertThat(ptRoutes(selectedPlan("routed_0"))).singleElement().satisfies(r -> assertThat(r.getLineId()).hasToString("cc_L1"));
+		assertThat(routedArrival("routed_0") - base).isEqualTo(120.0);
+	}
+
+	/** Only station A has times (60 s): the transfer from feeder bus F at FA into the cable car takes 60 s longer. */
+	@Test
+	void aBusTransferIsLongerByTheAccessTime() {
+		Consumer<Scenario> traveler = s -> CreateCablecarGridExample.addRoutedTravelers(s, "xfer_", 1, HOME_ON_THE_FEEDER,
+			WORK_NEAR_C, t("07:28:00"), 0);
+		run("a1_xfer_base", Map.of(), traveler);
+		double base = routedArrival("xfer_0");
+		assertThat(ptRoutes(selectedPlan("xfer_0"))).extracting(r -> r.getLineId().toString()).containsExactly("feeder", "cc_L1");
+
+		run("a1_xfer_timed", Map.of("A", 60.0), traveler);
+		assertThat(ptRoutes(selectedPlan("xfer_0"))).extracting(r -> r.getLineId().toString()).containsExactly("feeder", "cc_L1");
+		assertThat(routedArrival("xfer_0") - base).isEqualTo(60.0);
+	}
+
+	/**
+	 * With 60 s at every station the mobsim spends the station times as routed. Every walk, access, transfer and
+	 * egress, lasts in the mobsim exactly its routed time, and the routed transfer walk is the transfer pair less
+	 * Raptor's 5 s transfer walk margin. The door-to-door person starts work at the routed arrival plus the alighting
+	 * service at C (profile at most 1.2 s, rounded up to the 1 s step). The feeder person's arrival is not compared:
+	 * bus F drives its route faster than scheduled and catches an earlier cabin.
+	 */
+	@Test
+	void theMobsimArrivalMatchesTheRoutedArrival() {
+		run("a1_mobsim", Map.of("A", 60.0, "B", 60.0, "C", 60.0), s -> {
+			CreateCablecarGridExample.addRoutedTravelers(s, "routed_", 1, HOME_NEAR_A, WORK_NEAR_C, t("07:30:00"), 0);
+			CreateCablecarGridExample.addRoutedTravelers(s, "xfer_", 1, HOME_ON_THE_FEEDER, WORK_NEAR_C, t("07:28:00"), 0);
+		});
+
+		for (String person : List.of("routed_0", "xfer_0")) {
+			List<Leg> walks = legs(person).stream().filter(l -> l.getMode().equals(TransportMode.walk)).toList();
+			assertThat(walkDurationsInTheMobsim(person)).as(person)
+				.containsExactlyElementsOf(walks.stream().map(l -> l.getTravelTime().seconds()).toList());
+		}
+		assertThat(legs("routed_0")).extracting(Leg::getMode).containsExactly("walk", "pt", "walk");
+		assertThat(legs("routed_0").getFirst().getTravelTime().seconds()).isGreaterThanOrEqualTo(60);
+		assertThat(legs("routed_0").getLast().getTravelTime().seconds()).isGreaterThanOrEqualTo(60);
+		assertThat(activityStarts("routed_0", "w").getFirst().getTime() - routedArrival("routed_0")).isBetween(0.0, 2.0);
+
+		assertThat(legs("xfer_0")).extracting(Leg::getMode).containsExactly("walk", "pt", "walk", "pt", "walk");
+		Leg transfer = legs("xfer_0").get(2);
+		double pair = scenario.getTransitSchedule().getMinimalTransferTimes()
+			.get(Id.create("FA", TransitStopFacility.class), Id.create("cc_AC_A", TransitStopFacility.class));
+		assertThat(transfer.getTravelTime().seconds()).isEqualTo(Math.ceil(pair) - 5);
+	}
+
 	// --- setup -------------------------------------------------------------------------------------------------
 
 	private void run(String name, Consumer<Scenario> population) {
+		run(name, Map.of(), population);
+	}
+
+	/** A grid run whose stations get the given access and egress time, by station id; the others keep 0. */
+	private void run(String name, Map<String, Double> stationSeconds, Consumer<Scenario> population) {
 		outputDirectory = utils.getOutputDirectory() + name + "/";
 		Config config = CreateCablecarGridExample.createConfig(outputDirectory, "grid-cablecar.xml");
+		if (!stationSeconds.isEmpty()) {
+			CablecarSpecification spec = CablecarReader.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
+			List<Station> stations = spec.stations().stream().map(st -> {
+				double sec = stationSeconds.getOrDefault(st.id(), 0.0);
+				return new Station(st.id(), st.name(), st.x(), st.y(), st.z(), sec, sec);
+			}).toList();
+			String file = outputDirectory + "timed-cablecar.xml";
+			CablecarWriter.write(new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(),
+				spec.sharingRules(), stations, spec.lines()), file);
+			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(Path.of(file).toAbsolutePath().toString());
+		}
 		scenario = CreateCablecarGridExample.createScenario(config);
 		population.accept(scenario);
 		events = SimulationRun.run(scenario, new CablecarModule());
@@ -163,6 +256,28 @@ class GridRoutingTest {
 
 	private Plan selectedPlan(String person) {
 		return scenario.getPopulation().getPersons().get(Id.createPersonId(person)).getSelectedPlan();
+	}
+
+	private List<Leg> legs(String person) {
+		return selectedPlan(person).getPlanElements().stream().filter(Leg.class::isInstance).map(Leg.class::cast).toList();
+	}
+
+	/** The durations of the person's walk legs in the mobsim, from departure to arrival event, in order. */
+	private List<Double> walkDurationsInTheMobsim(String person) {
+		List<Double> departures = events.ofType(PersonDepartureEvent.class).stream()
+			.filter(e -> e.getPersonId().toString().equals(person) && e.getLegMode().equals(TransportMode.walk))
+			.map(PersonDepartureEvent::getTime).toList();
+		List<Double> arrivals = events.ofType(PersonArrivalEvent.class).stream()
+			.filter(e -> e.getPersonId().toString().equals(person) && e.getLegMode().equals(TransportMode.walk))
+			.map(PersonArrivalEvent::getTime).toList();
+		assertThat(arrivals).hasSameSizeAs(departures);
+		return IntStream.range(0, departures.size()).mapToObj(i -> arrivals.get(i) - departures.get(i)).toList();
+	}
+
+	/** The arrival at the end of the person's last leg, as routed: its departure plus its travel time. */
+	private double routedArrival(String person) {
+		Leg last = legs(person).getLast();
+		return last.getDepartureTime().seconds() + last.getTravelTime().seconds();
 	}
 
 	private static List<TransitPassengerRoute> ptRoutes(Plan plan) {
