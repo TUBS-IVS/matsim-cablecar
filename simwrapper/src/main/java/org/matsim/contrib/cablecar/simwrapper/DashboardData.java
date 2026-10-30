@@ -60,7 +60,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *
  * <p>
  * The files are written with {@code ;} between the cells, except {@link #WAITING_POINTS}, which the X/Y/time view reads
- * with commas.
+ * with commas. The network and the schedule of the run are also copied as gzip files if the run has only zstd ones.
  */
 public final class DashboardData {
 
@@ -72,7 +72,7 @@ public final class DashboardData {
 	public static final String MAP_SECTIONS = "cablecar_map_sections.csv";
 	public static final String SANKEY = "cablecar_sankey.csv";
 	public static final String OD_STATIONS = "cablecar_od_stations.csv";
-	public static final String WAITING_POINTS = "cablecar_waiting_points.csv";
+	public static final String WAITING_POINTS = "cablecar_waiting_points.xyt.csv";
 	public static final String QUEUE_TOTAL = "cablecar_queue_total.csv";
 	public static final String WAITS_TOTAL = "cablecar_waits_total.csv";
 	public static final String STATION_SUMMARY = "cablecar_station_summary.csv";
@@ -111,6 +111,7 @@ public final class DashboardData {
 			data.sectionHeatmap();
 			data.energyHourly();
 			data.setup();
+			data.gzipCopies();
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot write the dashboard files to " + files.data(), e);
 		}
@@ -156,13 +157,17 @@ public final class DashboardData {
 		tiles.add(List.of("95th-percentile wait (s)", one(a.max("waitP95"))));
 		tiles.add(List.of("LOS A share (%)", pct1(a.weighted("losA"))));
 		tiles.add(List.of("Peak section load (%)", pct1(a.max("peakSectionLoad"))));
+		// cost per ride and kWh per passenger-km come from the cost file of the iteration, so that they cannot drift from
+		// it; without that file the stats file, which has the daily cost and kWh, stands in
+		double[] perRide = costTiles();
 		double cost = a.sum("costPerDay");
-		tiles.add(List.of("Cost per ride (" + currency() + ")",
-			a.rides > 0 && !Double.isNaN(cost) ? two(cost / a.rides) : "n/a"));
 		double kWh = a.sum("kWh");
 		double km = a.sum("passengerKm");
+		double costPerRide = perRide != null ? perRide[0] : a.rides > 0 ? cost / a.rides : Double.NaN;
+		double kWhPerKm = perRide != null ? perRide[1] : km > 0 ? kWh / km : Double.NaN;
+		tiles.add(List.of("Cost per ride (" + currency() + ")", Double.isNaN(costPerRide) ? "n/a" : two(costPerRide)));
 		tiles.add(List.of("kWh per passenger-km",
-			km > 0 && !Double.isNaN(kWh) ? String.format(Locale.ROOT, "%.3f", kWh / km) : "n/a"));
+			Double.isNaN(kWhPerKm) ? "n/a" : String.format(Locale.ROOT, "%.3f", kWhPerKm)));
 		write(KPI_TILES, List.of("title", "value"), tiles);
 
 		List<List<String>> lines = new ArrayList<>();
@@ -173,6 +178,36 @@ public final class DashboardData {
 		}
 		write(LINE_KPIS, List.of("line", "rides", "loadFactor (%)", "cabinRuns", "cabinKm", "cabinHours",
 			"peakSectionLoad (%)", "peakHour", "maxQueue"), lines);
+	}
+
+	/**
+	 * Cost per passenger and kWh per passenger-km of the cable car lines from {@code cablecar_costs.csv}: the file's own
+	 * values for one line, the totals over the lines divided by the passengers or passenger-km for several. Null if the
+	 * file or its cable car rows are missing.
+	 */
+	private double[] costTiles() {
+		Optional<Path> costs = files.iterationFile("cablecar_costs.csv");
+		if (costs.isEmpty()) {
+			return null;
+		}
+		List<Map<String, String>> rows = read(costs.get()).stream().filter(r -> "cablecar".equals(r.get("mode"))).toList();
+		if (rows.isEmpty()) {
+			return null;
+		}
+		if (rows.size() == 1) {
+			return new double[] { d(rows.getFirst().get("costPerPassenger")), d(rows.getFirst().get("kWhPerPassengerKm")) };
+		}
+		double total = 0;
+		double passengers = 0;
+		double kWh = 0;
+		double km = 0;
+		for (Map<String, String> r : rows) {
+			total += nz(d(r.get("total")));
+			passengers += nz(d(r.get("passengers")));
+			kWh += nz(d(r.get("kWh")));
+			km += nz(d(r.get("passengerKm")));
+		}
+		return new double[] { passengers > 0 ? total / passengers : Double.NaN, km > 0 ? kWh / km : Double.NaN };
 	}
 
 	/** The KPIs of the lines of one iteration, summed or averaged over the lines. */
@@ -533,6 +568,27 @@ public final class DashboardData {
 		List<List<String>> rows = new ArrayList<>();
 		byHour.forEach((hour, v) -> rows.add(List.of(String.format(Locale.ROOT, "%02d:00", hour), one(v[0]), one(v[1]), one(v[2]))));
 		write(ENERGY_HOURLY, List.of("hour", "power drawn (kW)", "power recuperated (kW)", "energy (kWh)"), rows);
+	}
+
+	// ---- the transit viewer
+
+	/** The transit viewer reads gzip, not zstd: a run that has only {@code .zst} network and schedule gets gzip copies. */
+	private void gzipCopies() throws IOException {
+		for (String base : List.of("output_network.xml", "output_transitSchedule.xml")) {
+			Optional<Path> source = files.runFile(base);
+			if (source.isEmpty() || !source.get().getFileName().toString().endsWith(".zst")) {
+				continue;
+			}
+			Path target = out.resolve(base + ".gz");
+			if (Files.isRegularFile(target)
+				&& Files.getLastModifiedTime(target).compareTo(Files.getLastModifiedTime(source.get())) >= 0) {
+				continue;
+			}
+			try (var in = IOUtils.getInputStream(source.get().toUri().toURL());
+				var gz = IOUtils.getOutputStream(target.toUri().toURL(), false)) {
+				in.transferTo(gz);
+			}
+		}
 	}
 
 	// ---- the setup

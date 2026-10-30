@@ -184,8 +184,8 @@ public final class CablecarDashboard implements Dashboard {
 		Optional<String> waiting = extra(DashboardData.WAITING_POINTS);
 		if (waiting.isPresent()) {
 			layout.row("live-waiting", tab).el(XYTime.class, (v, d) -> {
-				v.title = "People waiting at the stations";
-				v.description = "One point per station, growing with the people waiting inside and outside; time in seconds of the day.";
+				v.title = "People waiting at the stations, colored by their number";
+				v.description = "One point per station, colored by the number of people waiting inside and outside (cyan below 5, violet up to 20, magenta above); the time is in seconds of the day.";
 				v.height = 8.0;
 				v.file = waiting.get();
 				v.radius = 30.0;
@@ -195,8 +195,8 @@ public final class CablecarDashboard implements Dashboard {
 			missing(layout, tab, "live-waiting", "People waiting", DashboardData.WAITING_POINTS);
 		}
 
-		Optional<String> network = run("output_network.xml");
-		Optional<String> schedule = run("output_transitSchedule.xml");
+		Optional<String> network = viewerFile("output_network.xml");
+		Optional<String> schedule = viewerFile("output_transitSchedule.xml");
 		if (network.isPresent() && schedule.isPresent()) {
 			layout.row("live-pt", tab).el(TransitViewer.class, (v, d) -> {
 				v.title = "The pt network with the cable car highlighted";
@@ -250,8 +250,8 @@ public final class CablecarDashboard implements Dashboard {
 		Optional<String> summary = extra(DashboardData.STATION_SUMMARY);
 		if (summary.isPresent()) {
 			layout.row("stations-los", tab)
-				.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, whole day (% of boardings)", summary.get(), "station", "los"))
-				.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, peak hour (% of boardings)", summary.get(), "station", "peakLos"));
+				.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, whole day (% of boardings)", summary.get(), "station", "los", rows(DashboardData.STATION_SUMMARY)))
+				.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, peak hour (% of boardings)", summary.get(), "station", "peakLos", rows(DashboardData.STATION_SUMMARY)));
 			layout.row("stations-area-mu", tab).el(Table.class, (v, d) -> {
 				v.title = "Waiting area: grade and area per person at the peak";
 				v.dataset = summary.get();
@@ -421,7 +421,7 @@ public final class CablecarDashboard implements Dashboard {
 				v.xAxisName = "Iteration";
 			});
 			layout.row("convergence-los", tab).el(Plotly.class,
-				(v, d) -> losBars(v, "Share of boardings by level of service, over the iterations (%)", history.get(), "iteration", "los"));
+				(v, d) -> losBars(v, "Share of boardings by level of service, over the iterations (%)", history.get(), "iteration", "los", rows(DashboardData.HISTORY)));
 		} else {
 			missing(layout, tab, "convergence-rides-waits", "The KPI history", DashboardData.HISTORY);
 		}
@@ -460,17 +460,28 @@ public final class CablecarDashboard implements Dashboard {
 		});
 	}
 
-	/** Stacked bars of the six LOS shares in the columns {@code prefix}A to {@code prefix}F, in the colors of the KPI charts. */
-	private static void losBars(Plotly plot, String title, String file, String x, String prefix) {
+	/**
+	 * Stacked bars of the six LOS shares in the columns {@code prefix}A to {@code prefix}F, in the colors of the KPI charts.
+	 * Plotly applies a color array point by point, so the color is repeated once per row of the file.
+	 */
+	private static void losBars(Plotly plot, String title, String file, String x, String prefix, int rows) {
 		plot.title = title;
 		plot.layout = tech.tablesaw.plotly.components.Layout.builder().barMode(BarMode.STACK).build();
+		int n = Math.max(1, rows);
 		for (int g = 0; g < DashboardData.LOS.length; g++) {
-			String grade = DashboardData.LOS[g];
-			String column = prefix + grade;
-			plot.addTrace(BarTrace.builder(Plotly.OBJ_INPUT, Plotly.INPUT).name("LOS " + grade)
-					.marker(Marker.builder().color(ChartStyle.losHex(g)).build()).build(),
-				plot.addDataset(file).mapping().x(x).y(column));
+			String[] colors = new String[n];
+			java.util.Arrays.fill(colors, ChartStyle.losHex(g));
+			double[] sizes = new double[n];
+			java.util.Arrays.fill(sizes, 6.0);
+			plot.addTrace(BarTrace.builder(Plotly.OBJ_INPUT, Plotly.INPUT).name("LOS " + DashboardData.LOS[g])
+					.marker(Marker.builder().color(colors).size(sizes).build()).build(),
+				plot.addDataset(file).mapping().x(x).y(prefix + DashboardData.LOS[g]));
 		}
+	}
+
+	/** The number of data rows of an extra file. */
+	private int rows(String extra) {
+		return DashboardData.read(files.data().resolve(extra)).size();
 	}
 
 	/** One line trace of a column, solid or dotted. */
@@ -502,6 +513,11 @@ public final class CablecarDashboard implements Dashboard {
 	/** The reference to a file of the last iteration, if the run has it. */
 	private Optional<String> iteration(String name) {
 		return files.iterationFile(name).map(files::ref);
+	}
+
+	/** The network or schedule for the transit viewer: a gzip copy that {@link DashboardData} made, or the run's own file if it is not zstd. */
+	private Optional<String> viewerFile(String base) {
+		return extra(base + ".gz").or(() -> run(base).filter(ref -> !ref.endsWith(".zst")));
 	}
 
 	/** The reference to a file of the run's own outputs, such as the network, if the run has it. */
