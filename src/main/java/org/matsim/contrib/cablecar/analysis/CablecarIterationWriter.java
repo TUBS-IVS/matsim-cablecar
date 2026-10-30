@@ -19,13 +19,18 @@
 
 package org.matsim.contrib.cablecar.analysis;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRowSink;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Result;
+import org.matsim.contrib.cablecar.costs.CostAnalysis;
+import org.matsim.contrib.cablecar.costs.CostModel;
+import org.matsim.contrib.cablecar.costs.CostWriter;
 import org.matsim.contrib.cablecar.evaluation.CablecarCharts;
 import org.matsim.contrib.cablecar.evaluation.CablecarDayWriter;
 import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator;
@@ -51,6 +56,11 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification;
  * </ul>
  * The caller sends the events of the iteration to the analyses and the trajectory exporter between
  * {@link #startIteration} and {@link #finishIteration}.
+ *
+ * <p>With a {@link CostAnalysis} the writer also computes the costs of every transit line (design section 12): their total and
+ * kWh join the KPIs of the cable car lines ({@code costPerDay}, {@code kWh} of {@code cablecar_stats.csv}), and in a {@code writing}
+ * iteration {@code cablecar_costs.csv} and {@code cablecar_energy.csv} are written. Without one (the argument is {@code null})
+ * the two columns are empty and no file is written.
  */
 public final class CablecarIterationWriter {
 
@@ -74,6 +84,8 @@ public final class CablecarIterationWriter {
 	private final String delimiter;
 	private final Files files;
 	private final CablecarStatsWriter stats;
+	private final CostAnalysis costs;
+	private final CostWriter costWriter;
 
 	private boolean writing;
 	private PassengerFile passengers;
@@ -81,7 +93,7 @@ public final class CablecarIterationWriter {
 
 	public CablecarIterationWriter(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
 			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
-			String delimiter, Files files) {
+			CostAnalysis costs, String delimiter, Files files) {
 		this.analysis = analysis;
 		this.rides = rides;
 		this.operation = operation;
@@ -90,6 +102,8 @@ public final class CablecarIterationWriter {
 		this.delimiter = delimiter;
 		this.files = files;
 		this.stats = new CablecarStatsWriter(delimiter);
+		this.costs = costs;
+		this.costWriter = new CostWriter(delimiter);
 	}
 
 	/** Clears the analyses and, if {@code writing}, opens the passenger file. The events of the iteration follow. */
@@ -98,6 +112,9 @@ public final class CablecarIterationWriter {
 		// in every iteration: the ride analysis takes its mode baseline from its first call
 		rides.startIteration(iteration);
 		operation.startIteration(iteration);
+		if (costs != null) {
+			costs.startIteration(iteration);
+		}
 		PassengerRowSink sink = PassengerRowSink.NONE;
 		waits = null;
 		if (writing) {
@@ -139,7 +156,13 @@ public final class CablecarIterationWriter {
 		}
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(result.measures(), spec);
 
-		stats.add(CablecarKpis.compute(iteration, spec, evaluations, rideResult, operationResult));
+		CostModel.Result costResult = costs == null ? null : costs.finish(rideResult, operationResult);
+		Map<String, CostModel.LineCosts> costsByLine = new HashMap<>();
+		if (costResult != null) {
+			costResult.lines().stream().filter(e -> CostModel.CABLECAR_MODE.equals(e.costs().mode()))
+					.forEach(e -> costsByLine.put(e.costs().lineId(), e.costs()));
+		}
+		stats.add(CablecarKpis.compute(iteration, spec, evaluations, rideResult, operationResult, costsByLine));
 		stats.write(files.output(CablecarStatsWriter.STATS_FILE), files.output(CablecarStatsWriter.STATION_STATS_FILE),
 				files.output(CablecarStatsWriter.MODE_SHIFT_FILE));
 		List<IterationKpis> history = stats.history();
@@ -165,6 +188,10 @@ public final class CablecarIterationWriter {
 		CablecarDayWriter.writeOd(rideResult, files.iteration(iteration, CablecarDayWriter.OD_FILE), delimiter);
 		CablecarDayWriter.writeOperation(operationResult, files.iteration(iteration, CablecarDayWriter.OPERATION_FILE),
 				delimiter);
+		if (costResult != null) {
+			costWriter.writeCosts(costResult.lines(), files.iteration(iteration, CostWriter.COSTS_FILE));
+			costWriter.writeEnergy(costResult.energy(), files.iteration(iteration, CostWriter.ENERGY_FILE));
+		}
 		if (charts) {
 			CablecarCharts.writeDayCharts(iteration, spec, evaluations, rideResult, waits.bins(), operationResult,
 					name -> files.iteration(iteration, name));

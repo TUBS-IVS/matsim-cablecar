@@ -8,7 +8,7 @@ An events analysis measures the queue of every station and direction during the 
 
 `CablecarModule` also installs an events analysis. It reads the live event stream of every iteration and only observes, so it never changes boarding. It writes three groups of output:
 
-- **Per-iteration files** (the three v1 files, the cabin trajectories and the six day files of [One day in detail](#one-day-in-detail)) go into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. They are written in the first iteration, in the last iteration and in every `writeAnalysisInterval`-th iteration. The last iteration is the one the controller reports as last, so an early end by a termination criterion counts. `writeAnalysisInterval` 0 switches them off.
+- **Per-iteration files** (the three v1 files, the cabin trajectories, the six day files and the two cost files of [One day in detail](#one-day-in-detail)) go into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. They are written in the first iteration, in the last iteration and in every `writeAnalysisInterval`-th iteration. The last iteration is the one the controller reports as last, so an early end by a termination criterion counts. `writeAnalysisInterval` 0 switches them off.
 - **Over-iteration files** (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`, see [Over the iterations](#over-the-iterations)) go into the output directory. They are written in every iteration, whatever `writeAnalysisInterval` is, and rewritten from the history of the run.
 - **Charts** follow `controller.createGraphsInterval`: they are drawn in the last iteration and in every n-th iteration, and 0 switches them off. The per-iteration charts are also drawn only in iterations that write per-iteration files.
 
@@ -162,6 +162,8 @@ One row per iteration and line:
 | `cabinsLeftWithFreeSeatsWhileWaiting` | Sum over the line's facilities, as in `cablecar_stations.csv`. |
 | `censored` | People still waiting or in service at the end. |
 | `maxOutside` | Highest `maxOutside` of the line's facilities; 0 without a waiting area limit. |
+| `costPerDay` | Total cost of the line and simulated day in USD (capital, staff, maintenance, insurance, energy and overhead, see [Costs](costs.md#the-cost-model)). |
+| `kWh` | Electric energy of the line and day, signed (a net feed-in is negative), from the energy model. |
 
 ### `cablecar_station_stats.csv`
 
@@ -283,6 +285,10 @@ One row per facility. It has no chart.
 | `meanOccupancyAtDeparture` | Mean occupancy of the visit-closed events. |
 | `walkIn` | Visits closed with the close reason `WALK_IN`: the queue head was still walking in from the outside queue of a full waiting area, see [Model](model.md#waiting-area-limit). Always 0 without a `waitingAreaCapacity`. |
 
+### `cablecar_costs.csv` and `cablecar_energy.csv`
+
+The daily costs and the hourly energy of the lines (design section 12). `cablecar_costs.csv` has one row per cable car line and per other transit line that ran, with the cost components, vehicle-km, vehicle-hours, passengers, cost per passenger and per passenger-km, kWh, fare revenue and the share of the total that rests on unsourced parameters; `cablecar_energy.csv` has one row per cable car line and clock hour. Every column, formula and default is on the [Costs](costs.md#output-files) page. Both files are written in the same iterations as the other day files, and not at all with `cablecar.analysis` off. A run without a cable car writes `cablecar_costs.csv` for its buses.
+
 ### The `unknown` categories
 
 `unknown` is a value, never a dropped row:
@@ -317,6 +323,7 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 - **Writes** into `--out`, by default `<run>/cablecar-reanalysis`. The per-iteration files of iteration N go into `it.N/`, with the same names as in `ITERS/it.N`. The over-iteration files (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`) go into the root and hold only the iterations given.
 - **Every iteration gets full files.** The reanalysis writes all per-iteration files for every iteration given, whatever `writeAnalysisInterval` of the run was. The iterations must be strictly ascending, without duplicates. All events files are looked up before anything is written, so a missing file stops the tool at once.
 - **End of the iteration.** There is no mobsim, so the end is `qsim.endTime` of the run's `output_config.xml` if it is defined and not before the last event, else the time of the last event (logged as a warning). A live run uses the end of the mobsim, so the two can differ when `qsim.endTime` is undefined.
+- **Costs.** The two cost files are written too, from the same events, with the run's `cablecar.costsFile` (resolved against `output_config.xml`) or the defaults. The fare revenue comes from a fare handler that sees the events again; it has no population, so a fare with age classes gives the general fare there (logged).
 - **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run.
 - **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run.
 - **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.

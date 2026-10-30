@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-This page describes the cost parameters of matsim-cablecar: the parameter file, every default with its value, status and source, the conversion to one currency, and the doubts. The cost model that uses the parameters (daily costs per line, the energy model and the output files) is described with those parts when they are built; this page is the data side.
+This page describes the cost parameters of matsim-cablecar: the parameter file, every default with its value, status and source, the conversion to one currency, and the doubts. The last part before the doubts, [the cost model](#the-cost-model), turns them into the daily costs and energy of every transit line and says what the output files hold.
 
 A cost model observes only. Nothing in it enters the agents' scores.
 
@@ -178,12 +178,98 @@ Sources and derivations:
 - **German presets.** A2 pdf p12-13 / printed p9-10, Table B-12, Standardbus: 0.32 l per km in the city (diesel); 1.96 kWh per km in the city (battery, maximum 200 km a day). The table's maintenance rates (diesel 8,400 EUR per vehicle-year and 0.39 EUR per vehicle-km; battery 11,200 EUR and 0.35 EUR, price base 2016) are labour and are not in the file. Diesel 0.75 EUR per litre and electricity 0.12 EUR per kWh (A2 pdf p16 / printed p13, Table B-18, net, 2016), times 1.4845. The articulated bus (Gelenkbus, 18 m) has other rows (0.44 l per km; battery 2.70 kWh per km) and is not a preset.
 - **The German presets have no labour.** Wages and maintenance labour are never converted from Germany (design section 12.1), so `diesel12m_DE` and `battery12m_DE` give no `vehicleOperationsPerRevenueHour` and no maintenance rates. A German scenario supplies them in its own cost file. The overhead share 0.30 of the German presets is the US NTD value reused (`unsourced`).
 
+## The cost model
+
+`CostModel` turns the parameters and the operation of an iteration into the daily costs of every cable car line and of every other transit line that ran (design section 12). `TransitOperationAnalysis` reads the operation from the events. It only observes.
+
+### Operation from the events
+
+Every transit line gets `vehicleKm`, `vehicleHours`, `peakVehicles`, `passengers` and `passengerKm` from the events: `TransitDriverStartsEvent`, the arrivals and departures at facilities, and the persons entering and leaving the vehicle. The distance of a run is the length of the route's network links from the first stop to the last stop reached (no link events are needed). The hours of a run are its last arrival after its first departure minus that departure; the vehicle is in service in the same interval, and the peak is the most intervals that overlap. The cabin-km and cabin-hours of a cable car line therefore equal those of `cablecar_stats.csv` (a grid test checks it). A driver is not a passenger.
+
+Buses see the persons of the simulation only. In a sample below 100 % the cost model multiplies the passengers, the passenger-km and the fare revenue of a bus line by 1 / `cablecar.sampleSize`, so that the cost per passenger is not inflated. The cable car passengers come from the ride analysis, which already has the scale of the full population (companions included); the fare revenue of a cable car line is scaled like the buses'.
+
+### Cable car line (per simulated day)
+
+| Component | Formula |
+|---|---|
+| `capital` | sum over the three components of share x capex x AF(i, n) / days; capex = `capexPerKmAllIn` x line length in km; AF(i, n) = i / (1 - (1 + i)^-n) |
+| `staff` | operating hours x stations x `stationStaffOnDuty` x `staffCostPerHour` |
+| `maintenance`, `insurance` | share x capex / days |
+| `energy` | kWh of the day x `electricityPricePerKWh`; the kWh are the signed sum over the clock hours (a negative hour is net feed-in and a credit) |
+| `overhead` | `overheadShareOfDirectCosts` x (staff + maintenance + insurance + energy) |
+
+With the default split at 1.7 % the blended factor is 0.0417 per year. The inputs that the specification and the run give:
+
+- **Line length** is the sum of the section lengths, taken from the network links that the supply builder set to the section distances. Stations are the distinct stations of the line's routes.
+- **Operating hours** are those of the specification: the first departure of the first route to the last departure plus the travel time, over all routes of the line. The clock hours of the energy model are the hours of that span; a partly used hour counts whole.
+- **Cabins in service** are the peak number of cabins in service at once, from the events (at least 1).
+- **Rope speed** comes from the technology (a technology of the file, its `basedOn` chain, then the built-in ones). Without one the rope speed is the line length over the sum of the section travel times, and the run logs it.
+- **Heights.** A section's height difference is the difference of the stations' `z` in the specification. A section whose stations lack `z` is flat (difference 0). The run logs how many sections have heights and how many are flat. The two directions of a section are merged into one load per section and hour, "up" being towards the higher station (towards the section's `to` station if flat).
+- **A line without a technology is costed as `MDG`** (design section 7.1). The run logs this once per line, with the number of lines costed by their own technology and by the default. A technology that the cost file does not know (a user technology) is costed with the first technology of its `basedOn` chain that the file knows, else with `MDG`, also logged.
+
+### Bus line (per simulated day)
+
+| Component | Formula |
+|---|---|
+| `capital` | peak vehicles x (1 + `spareRatio`) x (`purchasePrice` + `chargingInfrastructurePerBus`) x AF(i, `vehicleLifetimeYears`) / days |
+| `staff` | the vehicle operations: vehicle-hours x `vehicleOperationsPerRevenueHour` |
+| `maintenance` | vehicle-miles x (`vehicleMaintenancePerRevenueMile` + `facilityMaintenancePerRevenueMile`), or, with the other set, fleet x `maintenancePerVehicleYear` / days + vehicle-km x `maintenancePerVehicleKm` |
+| `insurance` | 0 |
+| `energy` | diesel: vehicle-km x `fuelLitresPer100km` / 100 x `fuelPricePerLitre`; battery: vehicle-km x `kwhPerKm` x `electricityPricePerKWh` (then `kWh` is the electricity; for diesel it is empty) |
+| `overhead` | `overheadShareOfDirectCosts` x (operations + maintenance + energy) |
+
+Vehicle-miles are the vehicle-km divided by 1.609344. The bus type comes from the vehicle type of the line's first departure, through the `lineType` mapping; an unmapped type falls back to `diesel40ft_US` (logged, with the rate, see above). A line whose bus type lacks the operations rate or a maintenance set (the German presets) is a `COSTS` problem, reported when the run starts: the labour is never costed at 0.
+
+### Unsourced share
+
+Every cost component rests on a set of parameters:
+
+| Component | Parameters |
+|---|---|
+| cable car capital | `capexPerKmAllIn`, the three shares and lifetimes, the interest rate |
+| cable car staff | `stationStaffOnDuty`, `staffCostPerHour` |
+| cable car maintenance, insurance | `capexPerKmAllIn` and the share |
+| cable car energy | the price, and the physics inputs: the resistance terms, efficiency, air share, the three masses, `stationAuxKw` and `calibrationFactor` (regeneration is off, so `regenEfficiency` is not used) |
+| bus capital | price, charging infrastructure (if any), lifetime, `spareRatio`, the interest rate |
+| bus operations, maintenance, energy | the rates of the set the bus type uses (and `spareRatio` for the per-vehicle-year maintenance set) |
+| overhead | its own share and the parameters of the components it is charged on |
+
+A component is unsourced if any parameter of its set has the status `unsourced`. `unsourcedShare` is the sum of the unsourced components over the total of the line; it is empty for a total of 0 or less. The default diesel bus is unsourced only through the `spareRatio`, so its share is the capital's share of its total.
+
+### Checks
+
+- **NTD, Sioux Area Metro 2025.** 48,266 revenue hours, 543,914 revenue miles, 18 buses at peak, the shipped US diesel rates: the operating cost (everything but the capital) is 7,272,372 USD a year, 0.33 % under the NTD operating expense of 7,296,417 USD. The difference is the fuel, here litres x price (42.2 l per 100 km x 0.957) against the NTD 7.80 USD per hour, and rounding of the rates. `CostModelTest.ntdCheckReproducesSiouxAreaMetro` pins 7,272,372 +- 1 and the 0.5 % band.
+- **Bonn, EU level.** Inputs: 3.8 km, 5 stations, 17 hours a day, 95 cabins, 864 persons an hour on the line (the anchor of the energy calibration, which gives 725 kW and so 12,325 kWh a day), the EU defaults of `MDG`. The operating cost (without capital) is 2,898,338 USD a year (staff 1,033,133, maintenance 912,000, insurance 152,000, energy about 801,000; overhead 0 at the EU level), 34 % below Bonn's planning figure of 3.9 M EUR = 4.41 M USD. The capital adds about 3.17 M USD a year (76 M USD at 0.0417), so the whole is about 6.07 M USD. The design stated 4.72 M USD (+7 %) for the Appendix A defaults, and the Task 31 estimate was about 4.22 M USD (-4 %) for the shipped ones; the shipped values give neither number under this definition (operating cost without capital). The check is therefore restated and pinned at 2,898,338 +- 1 (`CostModelTest.bonnCheck`). Bonn's planning figure may include more than the model counts (its composition is not known here), so the gap is not necessarily an error of the model.
+- **Simulated against real service.** The simulated Sioux Falls bus network runs much more service than the real one, so its simulated cost is higher than the NTD value.
+
+### Output files
+
+Both files are written in the iterations that write per-iteration files (see [Analysis](analysis.md#files)), into `ITERS/it.N`, with `global.defaultDelimiter`. All amounts are USD at the price base of the cost file, per simulated day; `capital` and `insurance` are the annual amount over 365. With `cablecar.analysis` off nothing is written. A run without a cable car (`--no-cablecar`) writes `cablecar_costs.csv` for its buses; there is no `cablecar_energy.csv`. The reanalysis of a run writes both files, with the run's cost file (`cablecar.costsFile` is resolved against the output config) and the fare revenue of a fare handler that sees the events again; without a population it cannot read ages, so a fare with age classes gives the general fare there, which the reanalysis logs.
+
+**`cablecar_costs.csv`**, one row per cable car line and per transit line that ran:
+
+| Column | Meaning |
+|---|---|
+| `mode` | `cablecar`, or the transport mode of the transit line |
+| `line` | the specification line id for a cable car, else the transit line id |
+| `capital`, `staff`, `maintenance`, `insurance`, `energy`, `overhead`, `total` | The components above. `staff` is the vehicle operations of a bus. `energy` can be negative (net feed-in). |
+| `vehicleKm`, `vehicleHours` | From the events. |
+| `passengers`, `passengerKm` | Boardings and passenger-km (see above for the scale). |
+| `costPerPassenger`, `costPerPassengerKm` | `total` over the passengers or passenger-km; empty at 0. |
+| `kWh`, `kWhPerPassengerKm` | Electric energy of the day, signed; empty for a diesel bus. |
+| `fareRevenue` | The line's share of the fares from `PtFareHandler.revenueByLine()` (design section 9), 0 without a fare. |
+| `unsourcedShare` | See above. |
+
+**`cablecar_energy.csv`**, one row per cable car line and clock hour: `line`, `hour`, `P_roll`, `P_grav`, `P_aux`, `P_el`, `regenerated` (kW) and `kWh`, as the energy model gives them.
+
+The KPI file `cablecar_stats.csv` has `costPerDay` (the `total`) and `kWh` of every cable car line at the end of its columns, in every iteration.
+
 ## Doubts
 
 1. **The mixed price level.** Appendix A of the design priced the cable car at European levels and the bus at US levels. The US level exists to make the comparison in Sioux Falls consistent, but the two price levels differ by a factor of 2 to 2.5 in capex. Which one a scenario uses is its decision (`scenario`).
 2. **Capex spans an order of magnitude.** The EU level spans 10 to 45 M USD per km for MDG, the US level 25 to 110. The defaults are medians of heterogeneous projects, not estimates for a specific line. Every US figure is a pre-construction estimate; Portland ran 3.7 times over its first budget. Price years and lengths are assumed for Georgetown-Rosslyn (2016), Austin (2017), Burnaby (the C$210 M listing shows no year) and Branson (8 miles); the Branson length changes the per-km value by a factor of 1.5 either way.
 3. **Staff per station is the weakest and most influential value.** The US value of 4.0 (range 1.3 to 9) is fitted to two plants (Portland: 94 % of its NTD cost is a contractor; Mountain Village: no cost split), so it is a calibration, not a test. A new automated urban line may be nearer 1.3 to 2. The US operating cost carries a band of about plus or minus 50 %. The EU value of 1.0 follows the German method; for automated systems without local staff the method asks for a separately agreed rate.
-4. **The EU defaults changed against the design's Appendix A.** The Standardisierte Bewertung tables were read after Appendix A was written, and the tables win: one person per station (was 1.3), no overhead surcharge (was 10 %), the electricity price of Table B-18 (was 0.12 USD, unsourced), cabin and rope masses of Table B-14 (were unsourced), and the lifetimes. The Bonn check of the design (operating cost 4.72 M USD a year against Bonn's planning figure of 3.9 M EUR = 4.41 M USD, +7 %) used the old values. With the new EU values the same arithmetic gives about 4.22 M USD (-4 %); the cost model has to restate the check and pin the number.
+4. **The EU defaults changed against the design's Appendix A.** The Standardisierte Bewertung tables were read after Appendix A was written, and the tables win: one person per station (was 1.3), no overhead surcharge (was 10 %), the electricity price of Table B-18 (was 0.12 USD, unsourced), cabin and rope masses of Table B-14 (were unsourced), and the lifetimes. The Bonn check of the design (operating cost 4.72 M USD a year against Bonn's planning figure of 3.9 M EUR = 4.41 M USD, +7 %) used the old values. The cost model restates the check with the shipped EU values: 2.90 M USD operating cost without capital, 34 % below Bonn (see [Checks](#checks)).
 5. **Lifetimes.** The design's structures at 50 years rest on one NKU (Wuppertal) and sit between the German 30 (supports) and 60 (stations). The 15 years for cabins and ropes is a blend of unsourced weight: German rows are 25, 30 and 10. The German table has no row for foundations. The NTD useful-life flag for Telluride shows that US operators run cabins beyond 25 years (52 of 71 cabins after 29 years).
 6. **Maintenance.** One flat 1.2 % comes from a 2006 price-base NKU that is not comparable with the 2016+ tables. The German 2016+ rates are 0.9 to 1.5 % per part, and cabins 3.5 % of the cabin price. The Bonn NKU poster implies 0.71 % of 66 M EUR for the fixed infrastructure, on a different definition.
 7. **The German presets are incomplete on purpose.** Labour (operations and maintenance) is never converted from Germany, so the German bus types lack it; a scenario that maps a line to such a type must supply the rates, and the cost model reports a `COSTS` problem otherwise. The Standardisierte Bewertung maintenance rates (Table B-12) are recorded in the research note `2026-10-30-v2-german-cost-tables.md` for a scenario author who wants to use them.

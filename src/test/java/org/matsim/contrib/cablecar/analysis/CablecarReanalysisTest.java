@@ -50,8 +50,8 @@ class CablecarReanalysisTest {
 	private static final List<String> OVER_ITERATION = List.of("cablecar_stats.csv", "cablecar_station_stats.csv",
 			"cablecar_mode_shift.csv");
 
-	/** Per iteration: three v1 files, passengers, trajectories and the six day CSVs. */
-	private static final int FILES_PER_ITERATION = 10;
+	/** Per iteration: three v1 files, passengers, trajectories, the six day CSVs and the two cost files. */
+	private static final int FILES_PER_ITERATION = 12;
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();

@@ -23,7 +23,7 @@ package org.matsim.contrib.cablecar.analysis;
  * The gates that decide in which iterations the per-iteration analysis files and the charts are written (design §7).
  * All gates are pure functions.
  */
-final class OutputGates {
+public final class OutputGates {
 
 	private OutputGates() {
 	}
@@ -32,7 +32,7 @@ final class OutputGates {
 	 * Whether the per-iteration analysis files are written: the first iteration, the last one (also when a termination
 	 * criterion ends the run early) and every {@code writeAnalysisInterval}-th iteration. 0 switches them off.
 	 */
-	static boolean isAnalysisIteration(int iteration, int firstIteration, boolean lastIteration, int writeAnalysisInterval) {
+	public static boolean isAnalysisIteration(int iteration, int firstIteration, boolean lastIteration, int writeAnalysisInterval) {
 		return writeAnalysisInterval > 0
 				&& (iteration == firstIteration || lastIteration || iteration % writeAnalysisInterval == 0);
 	}
@@ -41,7 +41,7 @@ final class OutputGates {
 	 * Whether the charts are drawn: the last iteration and every {@code createGraphsInterval}-th one, the same formula as
 	 * {@code ControllerUtils.isIterationActive}. 0 switches them off.
 	 */
-	static boolean chartsActive(int iteration, boolean lastIteration, int createGraphsInterval) {
+	public static boolean chartsActive(int iteration, boolean lastIteration, int createGraphsInterval) {
 		return createGraphsInterval > 0 && (lastIteration || iteration % createGraphsInterval == 0);
 	}
 }
