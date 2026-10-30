@@ -284,7 +284,7 @@ public final class TransitOperationAnalysis implements TransitDriverStartsEventH
 		final String lineId;
 		final Id<Person> driver;
 		final RouteGeometry geometry;
-		final Map<Id<Person>, Integer> aboard = new HashMap<>();
+		final Map<Id<Person>, Integer> aboard = new TreeMap<>(); // ordered: the float sum in summary() is the same live and re-analysed
 		int stop = -1;
 		double firstDeparture = Double.NaN;
 		double lastArrival = Double.NaN;

@@ -588,11 +588,14 @@ public final class DashboardData {
 
 	// ---- the transit viewer
 
-	/** The transit viewer reads gzip, not zstd: a run that has only {@code .zst} network and schedule gets gzip copies. */
+	/**
+	 * The transit viewer reads gzip: the network and the schedule of the run are copied as they are if they are gzip files,
+	 * and written as gzip if they are zstd or uncompressed. A copy that is not older than its source is kept.
+	 */
 	private void gzipCopies() throws IOException {
 		for (String base : List.of("output_network.xml", "output_transitSchedule.xml")) {
 			Optional<Path> source = files.runFile(base);
-			if (source.isEmpty() || !source.get().getFileName().toString().endsWith(".zst")) {
+			if (source.isEmpty()) {
 				continue;
 			}
 			Path target = out.resolve(base + ".gz");
@@ -600,6 +603,11 @@ public final class DashboardData {
 				&& Files.getLastModifiedTime(target).compareTo(Files.getLastModifiedTime(source.get())) >= 0) {
 				continue;
 			}
+			if (source.get().getFileName().toString().endsWith(".gz")) {
+				Files.copy(source.get(), target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				continue;
+			}
+			// IOUtils decompresses by the file name (.zst or none) and compresses by the target name (.gz)
 			try (var in = IOUtils.getInputStream(source.get().toUri().toURL());
 				var gz = IOUtils.getOutputStream(target.toUri().toURL(), false)) {
 				in.transferTo(gz);

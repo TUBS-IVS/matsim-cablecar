@@ -186,6 +186,33 @@ class CablecarDashboardTest {
 		assertThat(run.resolve("analysis/cablecar/cablecar_kpi_tiles.csv")).exists();
 	}
 
+	/** The transit viewer needs gzip files whatever the compression of the run is (controller.compressionType). */
+	@Test
+	void theViewerFilesAreGzipForAGzipAndForAnUncompressedRun() throws IOException {
+		for (String type : List.of("gzip", "none")) {
+			Path run = Files.createDirectories(Path.of(utils.getOutputDirectory(), "compression-" + type));
+			String xml = "<network name=\"" + type + "\"/>";
+			for (String base : List.of("output_network.xml", "output_transitSchedule.xml")) {
+				if (type.equals("gzip")) {
+					try (java.io.OutputStream out = new java.util.zip.GZIPOutputStream(Files.newOutputStream(run.resolve(base + ".gz")))) {
+						out.write(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+					}
+				} else {
+					Files.writeString(run.resolve(base), xml);
+				}
+			}
+
+			DashboardData.write(new RunFiles(run, run, run), run.resolve("analysis/cablecar"));
+
+			for (String base : List.of("output_network.xml", "output_transitSchedule.xml")) {
+				try (java.io.InputStream in = new java.util.zip.GZIPInputStream(
+					Files.newInputStream(run.resolve("analysis/cablecar").resolve(base + ".gz")))) {
+					assertThat(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).as(type + " " + base).isEqualTo(xml);
+				}
+			}
+		}
+	}
+
 	private static Path singleYaml(Path directory) throws IOException {
 		try (Stream<Path> files = Files.list(directory)) {
 			List<Path> yamls = files.filter(p -> p.getFileName().toString().matches("dashboard-.*\\.yaml")).toList();

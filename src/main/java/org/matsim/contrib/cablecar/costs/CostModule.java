@@ -77,28 +77,37 @@ public final class CostModule extends AbstractModule {
 		}
 	}
 
-	/** The revenue of the fare handler that {@code FareModule} binds. */
+	/**
+	 * The revenue of the fare handler that {@code FareModule} binds. The handler is not injected: Guice would then make an
+	 * instance of its own that sees no events, and the binding could no longer tell whether {@code FareModule} bound it. The
+	 * revenue is the handler's if a module binds it, and empty, with a warning, if none does.
+	 */
 	static final class PtFareRevenue implements FareRevenue {
 
 		private final PtFareHandler handler;
 
 		@Inject
-		PtFareRevenue(PtFareHandler handler, Injector injector) {
-			this.handler = handler;
-			if (!handlerBound(injector)) {
+		PtFareRevenue(Injector injector) {
+			if (handlerBound(injector)) {
+				this.handler = injector.getInstance(PtFareHandler.class);
+			} else {
+				this.handler = null;
 				LOG.warn("the fare is on, but no FareModule binds the PtFareHandler as an event handler (install Cablecar.install or"
 						+ " FareModule): no fare is charged and the fare revenue of the cost files is 0");
 			}
 		}
 
-		/** Whether a module binds the fare handler explicitly; without it Guice would make an instance that sees no events. */
+		/**
+		 * Whether a module binds the fare handler. The check runs before anything asks for the handler, so that only a module
+		 * binding makes it true, not the binding Guice would create on demand.
+		 */
 		static boolean handlerBound(Injector injector) {
 			return injector.getExistingBinding(Key.get(PtFareHandler.class)) != null;
 		}
 
 		@Override
 		public Map<String, Double> byLine() {
-			return handler.revenueByLine();
+			return handler == null ? Map.of() : handler.revenueByLine();
 		}
 	}
 
