@@ -14,7 +14,7 @@ The limit of the workaround: it works only if nothing asks the router between th
 
 Two tests guard it. `CapacityLearningTest` (T13) runs a grid scenario with capacity learning and the hook, and runs in the default build. `RaptorOccupancyCanaryTest` runs the same scenario with `cablecar.raptorOccupancyFix=false` and asserts that the query at 07:29:55 still finds no cable car departure. It fails as soon as MATSim contains the fix; its message then says to delete the hook.
 
-The weekly CI job `matsim-weekly` (Mondays 04:00 UTC and on every push) is switched off until the repository variable `MATSIM_WEEKLY_VERSION` is set: `gh variable set MATSIM_WEEKLY_VERSION --body 2027.0-2026wNN`. It runs `./mvnw -B verify -Dmatsim.version=...`, so a weekly build with the fix turns the canary red. To try it by hand: `.\mvnw verify -Dmatsim.version=2027.0-2026wNN`.
+The weekly CI job `matsim-weekly` (Mondays 04:00 UTC and on every push) is switched off until the repository variable `MATSIM_WEEKLY_VERSION` is set: `gh variable set MATSIM_WEEKLY_VERSION --body 2027.0-2026wNN`. It runs `./mvnw -B verify -Dmatsim.version=...`, so a weekly build with the fix turns the canary red. A weekly build that refactors `OccupancyData` makes the job fail at compile time, which is a signal as well. To try it by hand: `.\mvnw verify -Dmatsim.version=2027.0-2026wNN`.
 
 To remove the workaround once MATSim contains the fix:
 

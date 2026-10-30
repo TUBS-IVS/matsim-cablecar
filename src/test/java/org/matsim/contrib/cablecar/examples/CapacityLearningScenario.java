@@ -21,8 +21,10 @@ package org.matsim.contrib.cablecar.examples;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
@@ -60,6 +62,8 @@ final class CapacityLearningScenario {
 	final RecordedEvents events = new RecordedEvents();
 	/** Query time to the boarding time of the cable car leg found; NaN for "no route". */
 	final Map<Double, Double> boardingTimes = new TreeMap<>();
+	/** Query times whose result was a route without a cable car leg (walk only, say); they have no boarding time. */
+	final Set<Double> withoutCabinLeg = new HashSet<>();
 
 	private CapacityLearningScenario(Scenario scenario) {
 		this.scenario = scenario;
@@ -80,7 +84,7 @@ final class CapacityLearningScenario {
 			@Override
 			public void install() {
 				addEventHandlerBinding().toInstance(run.events);
-				Query query = new Query(run.boardingTimes);
+				Query query = new Query(run.boardingTimes, run.withoutCabinLeg);
 				binder().requestInjection(query);
 				addControllerListenerBinding().toInstance(query);
 			}
@@ -99,8 +103,11 @@ final class CapacityLearningScenario {
 		@Inject private Provider<TransitRouter> router;
 		@Inject private Scenario scenario;
 
-		Query(Map<Double, Double> results) {
+		private final Set<Double> withoutCabinLeg;
+
+		Query(Map<Double, Double> results, Set<Double> withoutCabinLeg) {
 			this.results = results;
+			this.withoutCabinLeg = withoutCabinLeg;
 		}
 
 		@Override
@@ -115,8 +122,18 @@ final class CapacityLearningScenario {
 				double departure = Time.parseTime(time);
 				List<? extends PlanElement> legs = router.get().calcRoute(DefaultRoutingRequest.withoutAttributes(from, to, departure, person));
 				// NaN stands for "no route", which is what a router without the #5236 fix returns for late queries
+				if (legs != null && !hasCabinLeg(legs)) {
+					withoutCabinLeg.add(departure);
+					continue;
+				}
 				results.put(departure, legs == null ? Double.NaN : boardingTime(legs));
 			}
+		}
+
+		private static boolean hasCabinLeg(List<? extends PlanElement> legs) {
+			return legs.stream().filter(Leg.class::isInstance).map(Leg.class::cast).map(Leg::getRoute)
+				.filter(TransitPassengerRoute.class::isInstance).map(TransitPassengerRoute.class::cast)
+				.anyMatch(r -> r.getLineId().toString().equals("cc_L1"));
 		}
 
 		private static double boardingTime(List<? extends PlanElement> legs) {

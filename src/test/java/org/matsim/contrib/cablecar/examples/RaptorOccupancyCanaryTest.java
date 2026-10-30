@@ -38,8 +38,12 @@ class RaptorOccupancyCanaryTest {
 	void theDefectIsStillThereWithoutTheHook() {
 		CapacityLearningScenario run = CapacityLearningScenario.run(utils.getOutputDirectory(), false);
 
-		// NaN: the query after the last observed boarder finds no cable car departure
-		assertThat(run.boardingTimes.get(CapacityLearningScenario.t("07:29:55")))
+		double query = CapacityLearningScenario.t("07:29:55");
+		assertThat(run.withoutCabinLeg).as("the canary's query found a route without a cable car leg: the scenario is broken, not fixed")
+			.doesNotContain(query);
+		assertThat(run.boardingTimes).as("the canary's query did not run").containsKey(query);
+		// NaN: the query after the last observed boarder finds no cable car departure; a number means MATSim has the fix
+		assertThat(run.boardingTimes.get(query))
 			.as("MATSim contains the fix for matsim-libs#5236: delete CablecarOccupancyNormalizer and RaptorOccupancyFixModule (docs/limitations.md)")
 			.isNaN();
 	}

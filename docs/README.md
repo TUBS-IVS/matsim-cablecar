@@ -31,7 +31,7 @@ Test ids such as T13 or T19 in these pages refer to the acceptance tests in sect
 
 v1 is complete.
 
-- Target: MATSim 2026.0, Java 25; 288 tests
+- Target: MATSim 2026.0, Java 25
 - Examples: a small grid scenario and one run on the calibrated Sioux Falls scenario
 - Capacity learning is off by default; with it on, a local workaround covers matsim-org/matsim-libs#5236, see [Known limitations](limitations.md)
 
