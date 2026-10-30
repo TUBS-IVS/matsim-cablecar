@@ -838,7 +838,7 @@ The plan takes its values from there.
 | Rope mass | 9.5 kg/m | 9 kg/m | unsourced |
 | Station auxiliaries | 15 kW per station | 20 kW per station | unsourced |
 
-BDG and TDG_TRI use the TDG masses scaled by cabin size, and their capex is TDG's 40 M USD per km (TDG_TRI) or the interpolated 30 M (BDG) **(designer's call)**.
+BDG and TDG_TRI use the TDG masses (shipped unscaled, see the note below), and their capex is TDG's 40 M USD per km (TDG_TRI) or the interpolated 30 M (BDG) **(designer's call)**.
 
 **Shipped masses (note).** The defaults use the Table B-14 guide values, not the assumptions in the table above: MDG cabin 500 kg and rope 10 kg/m, TDG cabin 3,500 kg and rope 8 kg/m; BDG ships the TDG masses unscaled; see `docs/costs.md`.
 
