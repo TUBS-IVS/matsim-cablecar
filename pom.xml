@@ -31,7 +31,6 @@
 		<matsim.version>2026.0</matsim.version>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<surefire.excludedGroups>capacity-learning</surefire.excludedGroups>
 		<surefire.groups></surefire.groups>
 	</properties>
 
@@ -130,7 +129,6 @@
 				<version>3.5.5</version>
 				<configuration>
 					<argLine>--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED -Xmx2g -Djava.awt.headless=true</argLine>
-					<excludedGroups>${surefire.excludedGroups}</excludedGroups>
 					<groups>${surefire.groups}</groups>
 				</configuration>
 			</plugin>
@@ -222,13 +220,6 @@
 					</plugin>
 				</plugins>
 			</build>
-		</profile>
-		<profile>
-			<id>capacity-learning</id>
-			<properties>
-				<surefire.groups>capacity-learning</surefire.groups>
-				<surefire.excludedGroups></surefire.excludedGroups>
-			</properties>
 		</profile>
 	</profiles>
 </project>

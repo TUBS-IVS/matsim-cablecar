@@ -61,6 +61,11 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
+	void raptorOccupancyFixDefaultsToTrue() {
+		assertThat(new CablecarConfigGroup().isRaptorOccupancyFix()).isTrue();
+	}
+
+	@Test
 	void analysisDefaultsToTrue() {
 		assertThat(new CablecarConfigGroup().isAnalysis()).isTrue();
 	}

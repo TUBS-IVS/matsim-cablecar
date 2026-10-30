@@ -22,6 +22,7 @@ package org.matsim.contrib.cablecar;
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
 import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
 import org.matsim.contrib.cablecar.qsim.CablecarQSimModule;
+import org.matsim.contrib.cablecar.routing.RaptorOccupancyFixModule;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.controler.Controler;
 
@@ -33,7 +34,8 @@ public final class Cablecar {
 
 	/**
 	 * Installs SBB's transit module, switches the QSim from MATSim's {@code TransitQSimEngine} to SBB's deterministic
-	 * transit engine, and installs {@link CablecarModule}. SwissRailRaptor is MATSim's default pt router and needs no
+	 * transit engine, installs {@link CablecarModule} and {@link RaptorOccupancyFixModule} (the workaround for
+	 * matsim-org/matsim-libs#5236, active with capacity constraints only). SwissRailRaptor is MATSim's default pt router and needs no
 	 * step of its own. Call it after {@link CablecarSupplyBuilder#addCablecars} and before {@code controler.run()}; the
 	 * config needs the {@code SBBPt} and {@code cablecar} groups.
 	 */
@@ -44,5 +46,6 @@ public final class Cablecar {
 			components.addNamedComponent(CablecarQSimModule.STOP_HANDLER_LOG);
 		});
 		controler.addOverridingModule(new CablecarModule());
+		controler.addOverridingModule(new RaptorOccupancyFixModule());
 	}
 }

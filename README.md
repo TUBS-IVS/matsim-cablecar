@@ -121,9 +121,9 @@ The [design spec](docs/superpowers/specs/2026-10-28-cablecar-v1-design.md) and t
 
 ## Status
 
-v1 is complete: MATSim 2026.0, Java 25, 187 tests. Capacity learning in SwissRailRaptor stays off until MATSim
-contains the fix for [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236); see
-[known limitations](docs/limitations.md).
+v1 is complete: MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default. With it on, a local
+workaround covers [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim
+contains the fix; see [known limitations](docs/limitations.md).
 
 ## Reference
 

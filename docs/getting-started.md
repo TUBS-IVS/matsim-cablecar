@@ -16,7 +16,7 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 .\mvnw verify
 ```
 
-`verify` builds the project and runs the tests of the default build. The default build skips `CapacityLearningTest`, see [Known limitations](limitations.md#capacity-learning).
+`verify` builds the project and runs the tests of the default build. The default build includes `CapacityLearningTest`, which needs the workaround for matsim-org/matsim-libs#5236, see [Known limitations](limitations.md#capacity-learning).
 
 ## Use as a dependency
 
@@ -138,7 +138,7 @@ In a POSIX shell, use `./mvnw` instead of `.\mvnw`.
 | `routed` | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | 1 | SwissRailRaptor. |
 | `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | 11 (iterations 0 to 10), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
 
-The `learning` profile switches capacity learning on. See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
+The `learning` profile switches capacity learning on; `Cablecar.install` then also installs the workaround for matsim-org/matsim-libs#5236 (`cablecar.raptorOccupancyFix`, default true). See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
 
 ### Sioux Falls example
 

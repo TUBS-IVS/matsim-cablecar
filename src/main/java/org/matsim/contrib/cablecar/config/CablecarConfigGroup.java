@@ -34,11 +34,13 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private static final String WRITE_ANALYSIS_INTERVAL = "writeAnalysisInterval";
 	private static final String WRITE_GEOMETRY = "writeGeometry";
 	private static final String ANALYSIS = "analysis";
+	private static final String RAPTOR_OCCUPANCY_FIX = "raptorOccupancyFix";
 
 	private String cablecarFile;
 	private int writeAnalysisInterval = 1;
 	private boolean writeGeometry = true;
 	private boolean analysis = true;
+	private boolean raptorOccupancyFix = true;
 
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
@@ -55,6 +57,9 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		comments.put(ANALYSIS, "Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, "
 				+ "including the KPI files; the geometry is still written if writeGeometry is true. Operation and events "
 				+ "are not affected. Calibration runs switch it off. Default: true.");
+		comments.put(RAPTOR_OCCUPANCY_FIX, "Normalize SwissRailRaptor's occupancy data at the end of each iteration, the local "
+				+ "workaround for matsim-org/matsim-libs#5236 on MATSim 2026.0. Only acts with swissRailRaptor.useCapacityConstraints. "
+				+ "Default: true.");
 		return comments;
 	}
 
@@ -96,6 +101,16 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	@StringSetter(ANALYSIS)
 	public void setAnalysis(boolean analysis) {
 		this.analysis = analysis;
+	}
+
+	@StringGetter(RAPTOR_OCCUPANCY_FIX)
+	public boolean isRaptorOccupancyFix() {
+		return raptorOccupancyFix;
+	}
+
+	@StringSetter(RAPTOR_OCCUPANCY_FIX)
+	public void setRaptorOccupancyFix(boolean raptorOccupancyFix) {
+		this.raptorOccupancyFix = raptorOccupancyFix;
 	}
 
 	@Override
