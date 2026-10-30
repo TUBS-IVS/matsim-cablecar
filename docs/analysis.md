@@ -165,7 +165,7 @@ One row per iteration, line and mode before. A mode that the line did not have i
 | Column | Meaning |
 |---|---|
 | `iteration`, `line` | Iteration and cable car line. |
-| `modeBefore` | Mode of the same trip in the first iteration, or `unknown`. |
+| `modeBefore` | Mode of the same trip in the first iteration. `unknown` if the person has no trip with that number in the first iteration, for example because the person got stuck there before it. |
 | `cablecarTrips` | Cable car trips of the line in this iteration with that mode before. |
 
 The mode before compares an iteration with the first iteration of the run. The mode before therefore also counts the relaxation of the run itself: people who change their plans between the first and the later iteration show up as a mode shift, whether or not the cable car caused it. The shift reads as the effect of the cable car only if the run starts from the output plans of a run without the cable car.
@@ -181,7 +181,6 @@ The charts are in the output directory, 800 × 600 px, one per line. `<line>` is
 | `cablecar_stats_los_<line>.png` | Stacked bars of `losA` … `losF` per iteration, in %. |
 | `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at 0.30 m² per person, the LOS D/E limit; the axis includes it. There is no marker if no stop of the line has a waiting area. |
 | `cablecar_stats_transfers_<line>.png` | `transferShare` and `ptTripShare` in %. |
-| `cablecar_stats_mode_shift_<line>.png` | Stacked bars per iteration: the cable car trips of the line by mode before. The subtitle says to read it as the effect of the cable car only if the run starts from the output plans of a run without it. |
 | `cablecar_stats_load_<line>.png` | `loadFactor` and `peakSectionLoad` in %, on one axis. |
 
 ## One day in detail

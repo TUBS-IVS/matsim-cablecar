@@ -138,7 +138,7 @@ The charts are XY line charts unless noted. They are 800 × 600 px, like `modest
 | 5 | `cablecar_stats_los_<line>.png` | Stacked bars of `losA` … `losF` per iteration, in % (core's `StackedBarChart`, as `modestats_stackedbar.png`). |
 | 6 | `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at 0.30 m² per person, the LOS D/E limit. There is no marker if no facility has an area. |
 | 7 | `cablecar_stats_transfers_<line>.png` | `transferShare` and `ptTripShare` in %. |
-| 8 | `cablecar_stats_mode_shift_<line>.png` | Stacked bars per iteration: the line's cable car trips by mode before. A subtitle says: "Mode of the same trip in iteration *first*. Read it as the effect of the cable car only if the run starts from the output plans of a run without it." |
+| 8 | `cablecar_stats_mode_shift_<line>.png` | **Dropped on 2026-10-30 at the owner's request; `cablecar_mode_shift.csv` stays.** Stacked bars per iteration: the line's cable car trips by mode before. A subtitle says: "Mode of the same trip in iteration *first*. Read it as the effect of the cable car only if the run starts from the output plans of a run without it." |
 | 9 | `cablecar_stats_load_<line>.png` | `loadFactor` and `peakSectionLoad` in % **(designer's call: both on one axis, since both are shares)**. |
 
 ### 6.2 One day in detail (`ITERS/it.N/N.<file>`)

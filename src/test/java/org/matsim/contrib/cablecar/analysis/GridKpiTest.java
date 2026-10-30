@@ -68,7 +68,7 @@ class GridKpiTest {
 		assertThat(stats.getFirst().get("transferShare")).isEqualTo("0");
 		assertThat(parse(outputFile("kpi", "cablecar_mode_shift.csv"), ";"))
 			.extracting(r -> r.get("modeBefore"), r -> r.get("cablecarTrips")).containsOnly(tuple("cablecar", "13"));
-		for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "mode_shift", "load")) {
+		for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "load")) {
 			assertThat(new File(outputFile("kpi", "cablecar_stats_" + kpi + "_L1.png"))).exists();
 		}
 		for (int it = 0; it <= 1; it++) {
