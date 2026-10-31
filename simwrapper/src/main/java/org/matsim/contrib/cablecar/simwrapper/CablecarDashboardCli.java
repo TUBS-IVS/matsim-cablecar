@@ -90,12 +90,17 @@ public final class CablecarDashboardCli {
 		}
 		Path data = dataDirectory(run);
 		LOG.info("the dashboard reads the cable car files of {}", data);
+		RunFiles runFiles = new RunFiles(run, data, out);
 		try {
+			// the dashboard names its extra files as SimWrapper does, analysis/cablecar/<file> next to the dashboard file;
+			// a finished run has everything, so they are written now and not by SimWrapper's run command
+			DashboardData.write(runFiles, out.resolve("analysis").resolve("cablecar"));
 			Files.createDirectories(out);
 			Path scratch = Files.createTempDirectory("cablecar-dashboard");
 			try {
 				SimWrapper simWrapper = SimWrapper.create();
-				simWrapper.addDashboard(new CablecarDashboard(new RunFiles(run, data, out)));
+				simWrapper.addDashboard(new CablecarDashboard(DashboardPlan.finished(runFiles,
+					data.equals(run) ? "" : run.toAbsolutePath().normalize().relativize(data.toAbsolutePath().normalize()).toString())));
 				simWrapper.generate(scratch);
 				Path yaml = out.resolve(DASHBOARD_FILE);
 				Files.move(generated(scratch), yaml, StandardCopyOption.REPLACE_EXISTING);

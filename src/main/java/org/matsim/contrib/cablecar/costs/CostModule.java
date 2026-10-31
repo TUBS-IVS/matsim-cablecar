@@ -23,8 +23,12 @@ import java.net.URL;
 import java.util.Map;
 
 import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.google.inject.Key;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.fare.PtFareHandler;
@@ -44,6 +48,8 @@ import org.matsim.core.controler.AbstractModule;
  * {@code COSTS} if a transit line is mapped to a bus type that lacks labour parameters.
  */
 public final class CostModule extends AbstractModule {
+
+	private static final Logger LOG = LogManager.getLogger(CostModule.class);
 
 	private final boolean standalone;
 
@@ -71,19 +77,37 @@ public final class CostModule extends AbstractModule {
 		}
 	}
 
-	/** The revenue of the fare handler that {@code FareModule} binds. */
+	/**
+	 * The revenue of the fare handler that {@code FareModule} binds. The handler is not injected: Guice would then make an
+	 * instance of its own that sees no events, and the binding could no longer tell whether {@code FareModule} bound it. The
+	 * revenue is the handler's if a module binds it, and empty, with a warning, if none does.
+	 */
 	static final class PtFareRevenue implements FareRevenue {
 
 		private final PtFareHandler handler;
 
 		@Inject
-		PtFareRevenue(PtFareHandler handler) {
-			this.handler = handler;
+		PtFareRevenue(Injector injector) {
+			if (handlerBound(injector)) {
+				this.handler = injector.getInstance(PtFareHandler.class);
+			} else {
+				this.handler = null;
+				LOG.warn("the fare is on, but no FareModule binds the PtFareHandler as an event handler (install Cablecar.install or"
+						+ " FareModule): no fare is charged and the fare revenue of the cost files is 0");
+			}
+		}
+
+		/**
+		 * Whether a module binds the fare handler. The check runs before anything asks for the handler, so that only a module
+		 * binding makes it true, not the binding Guice would create on demand.
+		 */
+		static boolean handlerBound(Injector injector) {
+			return injector.getExistingBinding(Key.get(PtFareHandler.class)) != null;
 		}
 
 		@Override
 		public Map<String, Double> byLine() {
-			return handler.revenueByLine();
+			return handler == null ? Map.of() : handler.revenueByLine();
 		}
 	}
 

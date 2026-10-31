@@ -27,14 +27,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -80,6 +77,8 @@ public final class DashboardData {
 	public static final String LINE_KPIS = "cablecar_line_kpis.csv";
 	public static final String ENERGY_HOURLY = "cablecar_energy_hourly.csv";
 	public static final String SETUP = "cablecar_setup.csv";
+	public static final String NETWORK_GZ = "output_network.xml.gz";
+	public static final String SCHEDULE_GZ = "output_transitSchedule.xml.gz";
 
 	/** The grades of the levels of service, A to F. */
 	static final String[] LOS = { "A", "B", "C", "D", "E", "F" };
@@ -90,16 +89,32 @@ public final class DashboardData {
 	private final RunFiles files;
 	private final Path out;
 
-	private DashboardData(RunFiles files) {
+	private DashboardData(RunFiles files, Path out) {
 		this.files = files;
-		this.out = files.data();
+		this.out = out;
 	}
 
-	/** Writes every extra file whose sources exist. */
-	public static void write(RunFiles files) {
-		DashboardData data = new DashboardData(files);
+	/** The names of all the files {@link #write} can write, which the dashboard command declares as its outputs. */
+	public static final String[] ALL = { KPI_TILES, HISTORY, MODE_BEFORE, MAP_GEOJSON, MAP_STATIONS, MAP_SECTIONS, SANKEY,
+		OD_STATIONS, WAITING_POINTS, QUEUE_TOTAL, WAITS_TOTAL, STATION_SUMMARY, SECTION_HEATMAP, LINE_KPIS, ENERGY_HOURLY,
+		SETUP, NETWORK_GZ, SCHEDULE_GZ };
+
+	/** The columns of {@link #MODE_BEFORE} after the iteration: the modes the dashboard shows, every other mode is {@code other}. */
+	public static final List<String> MODES = List.of("cablecar", "pt", "car", "walk", "bike", "ride", "other");
+
+	/** The columns of {@link #SECTION_HEATMAP} after the section: every hour of the day. */
+	public static final List<String> HOURS = java.util.stream.IntStream.range(0, 24)
+		.mapToObj(h -> String.format(Locale.ROOT, "%02d:00", h)).toList();
+
+	/**
+	 * Writes every extra file whose sources exist into {@code out}. {@code files} says where the run and its analysis
+	 * files are. The dashboard names the files before the run exists (see {@link CablecarDashboard}), so every file that
+	 * cannot be made stays missing.
+	 */
+	public static void write(RunFiles files, Path out) {
+		DashboardData data = new DashboardData(files, out);
 		try {
-			Files.createDirectories(files.data());
+			Files.createDirectories(out);
 			data.statsFiles();
 			data.modeBefore();
 			data.map();
@@ -113,7 +128,7 @@ public final class DashboardData {
 			data.setup();
 			data.gzipCopies();
 		} catch (IOException e) {
-			throw new UncheckedIOException("cannot write the dashboard files to " + files.data(), e);
+			throw new UncheckedIOException("cannot write the dashboard files to " + out, e);
 		}
 	}
 
@@ -274,26 +289,24 @@ public final class DashboardData {
 		return "USD";
 	}
 
-	/** Mode before the cable car trip, per iteration, summed over the lines. */
+	/** Mode before the cable car trip, per iteration, summed over the lines; modes other than {@link #MODES} count as {@code other}. */
 	private void modeBefore() throws IOException {
 		Optional<Path> source = files.overFile("cablecar_mode_shift.csv");
 		if (source.isEmpty()) {
 			return;
 		}
 		Map<Integer, Map<String, Double>> trips = new TreeMap<>();
-		Set<String> modes = new LinkedHashSet<>();
 		for (Map<String, String> row : read(source.get())) {
-			String mode = row.get("modeBefore");
-			modes.add(mode);
+			String mode = MODES.contains(row.get("modeBefore")) ? row.get("modeBefore") : "other";
 			trips.computeIfAbsent(Integer.parseInt(row.get("iteration")), k -> new LinkedHashMap<>()).merge(mode,
 				nz(d(row.get("cablecarTrips"))), Double::sum);
 		}
 		List<String> header = new ArrayList<>(List.of("iteration"));
-		header.addAll(modes);
+		header.addAll(MODES);
 		List<List<String>> rows = new ArrayList<>();
 		trips.forEach((iteration, byMode) -> {
 			List<String> cells = new ArrayList<>(List.of(Integer.toString(iteration)));
-			modes.forEach(m -> cells.add(num(byMode.getOrDefault(m, 0.0))));
+			MODES.forEach(m -> cells.add(num(byMode.getOrDefault(m, 0.0))));
 			rows.add(cells);
 		});
 		write(MODE_BEFORE, header, rows);
@@ -534,25 +547,27 @@ public final class DashboardData {
 			return;
 		}
 		Map<String, Map<String, Double>> bySection = new TreeMap<>();
-		Set<String> hours = new TreeSet<>();
 		for (Map<String, String> row : read(loads.get())) {
 			String hour = row.get("time").substring(0, 2) + ":00";
-			hours.add(hour);
 			String section = row.get("line") + " " + row.get("route") + " " + row.get("fromStation") + ">" + row.get("toStation");
 			bySection.computeIfAbsent(section, k -> new LinkedHashMap<>()).merge(hour, 100 * nz(d(row.get("loadRatio"))), Math::max);
 		}
 		List<String> header = new ArrayList<>(List.of("section"));
-		header.addAll(hours);
+		header.addAll(HOURS);
 		List<List<String>> rows = new ArrayList<>();
 		bySection.forEach((section, byHour) -> {
 			List<String> cells = new ArrayList<>(List.of(section));
-			hours.forEach(h -> cells.add(one(byHour.getOrDefault(h, 0.0))));
+			HOURS.forEach(h -> cells.add(one(byHour.getOrDefault(h, 0.0))));
 			rows.add(cells);
 		});
 		write(SECTION_HEATMAP, header, rows);
 	}
 
-	/** Power drawn and recuperated and the energy, per clock hour, summed over the cable car lines. */
+	/**
+	 * Power per clock hour, summed over the cable car lines: the power drawn (gross, {@code P_el + regenerated}, because
+	 * {@code P_el} of the energy file is net of the recuperation), the power recuperated, the net power {@code P_el}
+	 * (negative in an hour of net feed-in) and the energy.
+	 */
 	private void energyHourly() throws IOException {
 		Optional<Path> energy = files.iterationFile("cablecar_energy.csv");
 		if (energy.isEmpty()) {
@@ -560,23 +575,27 @@ public final class DashboardData {
 		}
 		Map<Integer, double[]> byHour = new TreeMap<>();
 		for (Map<String, String> row : read(energy.get())) {
-			double[] v = byHour.computeIfAbsent(Integer.parseInt(row.get("hour")), k -> new double[3]);
-			v[0] += nz(d(row.get("P_el")));
+			double[] v = byHour.computeIfAbsent(Integer.parseInt(row.get("hour")), k -> new double[4]);
+			v[0] += nz(d(row.get("P_el"))) + nz(d(row.get("regenerated")));
 			v[1] += nz(d(row.get("regenerated")));
 			v[2] += nz(d(row.get("kWh")));
+			v[3] += nz(d(row.get("P_el")));
 		}
 		List<List<String>> rows = new ArrayList<>();
-		byHour.forEach((hour, v) -> rows.add(List.of(String.format(Locale.ROOT, "%02d:00", hour), one(v[0]), one(v[1]), one(v[2]))));
-		write(ENERGY_HOURLY, List.of("hour", "power drawn (kW)", "power recuperated (kW)", "energy (kWh)"), rows);
+		byHour.forEach((hour, v) -> rows.add(List.of(String.format(Locale.ROOT, "%02d:00", hour), one(v[0]), one(v[1]), one(v[3]), one(v[2]))));
+		write(ENERGY_HOURLY, List.of("hour", "power drawn (kW)", "power recuperated (kW)", "net power (kW)", "energy (kWh)"), rows);
 	}
 
 	// ---- the transit viewer
 
-	/** The transit viewer reads gzip, not zstd: a run that has only {@code .zst} network and schedule gets gzip copies. */
+	/**
+	 * The transit viewer reads gzip: the network and the schedule of the run are copied as they are if they are gzip files,
+	 * and written as gzip if they are zstd or uncompressed. A copy that is not older than its source is kept.
+	 */
 	private void gzipCopies() throws IOException {
 		for (String base : List.of("output_network.xml", "output_transitSchedule.xml")) {
 			Optional<Path> source = files.runFile(base);
-			if (source.isEmpty() || !source.get().getFileName().toString().endsWith(".zst")) {
+			if (source.isEmpty()) {
 				continue;
 			}
 			Path target = out.resolve(base + ".gz");
@@ -584,6 +603,11 @@ public final class DashboardData {
 				&& Files.getLastModifiedTime(target).compareTo(Files.getLastModifiedTime(source.get())) >= 0) {
 				continue;
 			}
+			if (source.get().getFileName().toString().endsWith(".gz")) {
+				Files.copy(source.get(), target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				continue;
+			}
+			// IOUtils decompresses by the file name (.zst or none) and compresses by the target name (.gz)
 			try (var in = IOUtils.getInputStream(source.get().toUri().toURL());
 				var gz = IOUtils.getOutputStream(target.toUri().toURL(), false)) {
 				in.transferTo(gz);
