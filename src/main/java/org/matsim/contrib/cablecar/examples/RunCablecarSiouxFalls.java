@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
@@ -71,8 +72,8 @@ import picocli.CommandLine;
  * overrides, then {@code --iterations}, {@code --output} and {@code --runId}; {@link #prepareScenario} draws the sample and adds the
  * cable car supply, {@link #prepareControler} installs the extension. The config file wins over the runner: {@link #prepareConfig}
  * reads the file again into a config that holds the runner's output settings ({@link #RUNNER_DEFAULTS}), so a value the file gives
- * replaces them, and then sets what its options ask for and what the cable car needs (SwissRailRaptor routing, {@code cablecar} in
- * {@code SBBPt.deterministicServiceModes}).
+ * replaces them, and then sets what its options ask for and what the cable car needs: the routing algorithm of the file (SwissRailRaptor,
+ * the default, unless the file names another, which is logged), and {@code cablecar} added to the {@code SBBPt.deterministicServiceModes} of the file.
  */
 @CommandLine.Command(name = "RunCablecarSiouxFalls", header = ":: Sioux Falls with a cable car ::", showDefaultValues = true,
 	footer = "--output and --iterations are required. The config file wins over the runner's own settings, which apply only where the file has none: "
@@ -321,7 +322,8 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 
 	/**
 	 * The runner's output settings ({@link #RUNNER_DEFAULTS}), then the config file, which replaces any of them it sets, then
-	 * {@code cablecarFile}, SwissRailRaptor routing, {@code cablecar} as deterministic service mode, {@code plans} and the sample.
+	 * {@code cablecarFile}, the routing algorithm of the file (SwissRailRaptor by default), {@code cablecar} added to the deterministic service
+	 * modes of the file, {@code plans} and the sample.
 	 */
 	private static Config createConfig(URL file, String cablecarFile, boolean noCablecar, String plans, Double sample) {
 		Config config = ConfigUtils.createConfig(new CablecarConfigGroup(), new SBBTransitConfigGroup());
@@ -333,11 +335,23 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteAnalysisInterval(10);
 		new ConfigReader(config).parse(file);
 		config.setContext(file);
-		ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class).setDeterministicServiceModes(Set.of("cablecar"));
+		SBBTransitConfigGroup sbb = ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class);
+		Set<String> serviceModes = new TreeSet<>(sbb.getDeterministicServiceModes());
+		if (serviceModes.add("cablecar")) {
+			if (serviceModes.size() > 1) {
+				LOG.info("The config file lists the deterministic service modes {}; the runner adds cablecar: {}",
+					sbb.getDeterministicServiceModes(), serviceModes);
+			}
+			sbb.setDeterministicServiceModes(serviceModes);
+		}
 		if (cablecarFile != null) {
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(cablecarFile);
 		}
-		config.transit().setRoutingAlgorithmType(TransitRoutingAlgorithmType.SwissRailRaptor);
+		// the default of MATSim 2026 is SwissRailRaptor, which the cable car needs; an algorithm the file names is kept, not replaced
+		TransitRoutingAlgorithmType algorithm = config.transit().getRoutingAlgorithmType();
+		if (algorithm != TransitRoutingAlgorithmType.SwissRailRaptor) {
+			LOG.warn("The config file sets transit.routingAlgorithmType to {}; the runner keeps it, but the cable car is routed by SwissRailRaptor", algorithm);
+		}
 		// registered, so that a --config:swissRailRaptor.* override finds its module (the config file need not list it)
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class);
 		if (plans != null) {

@@ -35,6 +35,8 @@ import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import ch.sbb.matsim.config.SBBTransitConfigGroup;
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
@@ -166,9 +168,12 @@ public final class CablecarReanalysis {
 						+ iterations);
 			}
 		}
-		Config config = ConfigUtils.loadConfig(findConfig(runDirectory).toString(), new CablecarConfigGroup());
+		Config config = ConfigUtils.loadConfig(findConfig(runDirectory).toString(), new CablecarConfigGroup(),
+				new SBBTransitConfigGroup(), new SwissRailRaptorConfigGroup());
 		if (!overrides.isEmpty()) {
 			ConfigUtils.applyCommandline(config, overrides.toArray(String[]::new));
+			// an override such as cablecar.sampleSize=0.5 on a run at 100 % would silently scale the bus figures: refuse invalid values
+			config.checkConsistency();
 			LOG.info("the output config of the run with the overrides {}", overrides);
 		}
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);

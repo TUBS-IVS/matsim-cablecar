@@ -35,6 +35,12 @@ import java.util.stream.Collectors;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.matsim.api.core.v01.Id;
@@ -164,6 +170,75 @@ class RunCablecarSiouxFallsTest {
 
 		assertThat(config.global().getNumberOfThreads()).isEqualTo(8);
 		assertThat(config.qsim().getNumberOfThreads()).isEqualTo(1);
+	}
+
+	/** The runner adds {@code cablecar} to the service modes of the file and keeps a routing algorithm the file names; the log says so. */
+	@Test
+	void theRunnerExtendsTheServiceModesOfTheFileAndKeepsItsRoutingAlgorithm() throws IOException {
+		Path file = tmp.resolve("sbb-config.xml");
+		Files.writeString(file, String.join("\n", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+			"<!DOCTYPE config SYSTEM \"http://www.matsim.org/files/dtd/config_v2.dtd\">", "<config>",
+			"\t<module name=\"SBBPt\">", "\t\t<param name=\"deterministicServiceModes\" value=\"rail\" />", "\t</module>",
+			"\t<module name=\"transit\">", "\t\t<param name=\"routingAlgorithmType\" value=\"SwissRailRaptor\" />", "\t</module>",
+			"</config>", ""));
+		List<String> messages = new ArrayList<>();
+		Config own;
+		try (InfoCapture capture = new InfoCapture(messages)) {
+			own = RunCablecarSiouxFallsProbe.config("run", "--config", file.toString(), "--output", tmp.resolve("out").toString(),
+				"--iterations", "0");
+		}
+
+		assertThat(ConfigUtils.addOrGetModule(own, SBBTransitConfigGroup.class).getDeterministicServiceModes())
+			.containsExactlyInAnyOrder("rail", "cablecar");
+		assertThat(own.transit().getRoutingAlgorithmType()).isEqualTo(TransitRoutingAlgorithmType.SwissRailRaptor);
+		assertThat(messages).anySatisfy(m -> assertThat(m).contains("deterministic service modes").contains("rail"));
+		assertThat(messages).noneMatch(m -> m.contains("routingAlgorithmType"));
+
+		// a file that names another routing algorithm keeps it, with a warning
+		Path dijkstra = tmp.resolve("dijkstra-config.xml");
+		Files.writeString(dijkstra, Files.readString(file).replace("SwissRailRaptor", "DijkstraBased"));
+		messages.clear();
+		try (InfoCapture capture = new InfoCapture(messages)) {
+			own = RunCablecarSiouxFallsProbe.config("run", "--config", dijkstra.toString(), "--output", tmp.resolve("out").toString(),
+				"--iterations", "0");
+		}
+		assertThat(own.transit().getRoutingAlgorithmType()).isEqualTo(TransitRoutingAlgorithmType.DijkstraBased);
+		assertThat(messages).anySatisfy(m -> assertThat(m).contains("routingAlgorithmType").contains("DijkstraBased"));
+
+		// a file that lists no service mode: only cablecar, and nothing to log about the list
+		messages.clear();
+		try (InfoCapture capture = new InfoCapture(messages)) {
+			config();
+		}
+		assertThat(messages).noneMatch(m -> m.contains("deterministic service modes"));
+	}
+
+	/** Collects the INFO messages that {@link RunCablecarSiouxFalls} logs. */
+	private static final class InfoCapture extends AbstractAppender implements AutoCloseable {
+
+		private final List<String> messages;
+		private final LoggerContext context = (LoggerContext) LogManager.getContext(false);
+
+		InfoCapture(List<String> messages) {
+			super("runnerInfoCapture", null, null, true, Property.EMPTY_ARRAY);
+			this.messages = messages;
+			start();
+			context.getConfiguration().addAppender(this);
+			context.getConfiguration().getLoggerConfig(RunCablecarSiouxFalls.class.getName()).addAppender(this, Level.INFO, null);
+			context.updateLoggers();
+		}
+
+		@Override
+		public void append(LogEvent event) {
+			messages.add(event.getMessage().getFormattedMessage());
+		}
+
+		@Override
+		public void close() {
+			context.getConfiguration().getLoggerConfig(RunCablecarSiouxFalls.class.getName()).removeAppender(getName());
+			context.updateLoggers();
+			stop();
+		}
 	}
 
 	/** Item 8: the runner's output settings are defaults below the config file; a value the file sets wins. */

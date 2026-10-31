@@ -39,6 +39,12 @@ import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
@@ -485,6 +491,58 @@ class CablecarDashboardTest {
 		assertThat(flowMap.get("zoom").asInt()).isEqualTo(11);
 		colorsOfTheLosCharts(new YAMLMapper().readTree(yaml.toFile())).forEach((title, counts) -> assertThat(counts).as(title)
 			.containsExactly(title.contains("per station") ? 32 : 1)); // the default stops, and iteration 0
+	}
+
+	/**
+	 * A finished run without a geometry file, or with one that has no station, gives no center for the flow map; the log names
+	 * the file (docs/dashboard.md).
+	 */
+	@Test
+	void aRunWithoutStationsInItsGeometryLogsWhyTheFlowMapHasNoCenter() throws IOException {
+		Path none = Path.of(utils.getOutputDirectory(), "no-geometry");
+		Files.createDirectories(none);
+		List<String> messages = new ArrayList<>();
+		try (WarningCapture capture = new WarningCapture(messages)) {
+			assertThat(DashboardData.stationCenter(new RunFiles(none, none))).isEmpty();
+		}
+		assertThat(messages).hasSize(1).allSatisfy(m -> assertThat(m).contains("cablecar_geometry.geojson").contains("no center"));
+
+		Path empty = Path.of(utils.getOutputDirectory(), "no-stations");
+		Files.createDirectories(empty);
+		Files.writeString(empty.resolve("cablecar_geometry.geojson"), "{\"type\":\"FeatureCollection\",\"features\":[]}");
+		messages.clear();
+		try (WarningCapture capture = new WarningCapture(messages)) {
+			assertThat(DashboardData.stationCenter(new RunFiles(empty, empty))).isEmpty();
+		}
+		assertThat(messages).hasSize(1).allSatisfy(m -> assertThat(m).contains("cablecar_geometry.geojson").contains("no station"));
+	}
+
+	/** Collects the warnings that {@link DashboardData} logs. */
+	private static final class WarningCapture extends AbstractAppender implements AutoCloseable {
+
+		private final List<String> messages;
+		private final LoggerContext context = (LoggerContext) LogManager.getContext(false);
+
+		WarningCapture(List<String> messages) {
+			super("dashboardDataCapture", null, null, true, Property.EMPTY_ARRAY);
+			this.messages = messages;
+			start();
+			context.getConfiguration().addAppender(this);
+			context.getConfiguration().getLoggerConfig(DashboardData.class.getName()).addAppender(this, Level.WARN, null);
+			context.updateLoggers();
+		}
+
+		@Override
+		public void append(LogEvent event) {
+			messages.add(event.getMessage().getFormattedMessage());
+		}
+
+		@Override
+		public void close() {
+			context.getConfiguration().getLoggerConfig(DashboardData.class.getName()).removeAppender(getName());
+			context.updateLoggers();
+			stop();
+		}
 	}
 
 	/** The sizes of the color arrays of the traces of every plotly chart that has some, by the title of the chart. */

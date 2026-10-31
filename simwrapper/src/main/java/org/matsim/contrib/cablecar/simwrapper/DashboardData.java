@@ -373,6 +373,7 @@ public final class DashboardData {
 	static Optional<double[]> stationCenter(RunFiles files) {
 		Optional<Path> geometry = geometry(files);
 		if (geometry.isEmpty()) {
+			LOG.warn("no cablecar_geometry.geojson in the run: the flow map has no center and the plugin goes to the first station");
 			return Optional.empty();
 		}
 		double lon = 0;
@@ -390,7 +391,11 @@ public final class DashboardData {
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot read " + geometry.get(), e);
 		}
-		return stations == 0 ? Optional.empty() : Optional.of(new double[] { lon / stations, lat / stations });
+		if (stations == 0) {
+			LOG.warn("{} has no station feature: the flow map has no center and the plugin goes to the first station", geometry.get());
+			return Optional.empty();
+		}
+		return Optional.of(new double[] { lon / stations, lat / stations });
 	}
 
 	/** The rows of the station file of the last iteration, one per station and direction, or empty if the run has none. */

@@ -323,7 +323,7 @@ Things to know about the options:
 | `controller.writePlansInterval` | `50` |
 | `cablecar.writeAnalysisInterval` | `10` |
 
-Where several sources set the same value, the later one wins, in this order: the runner's values above, the config file, the runner's own options (`--cablecar`, `--plans`, `--sample`, plus `transit.routingAlgorithmType` `SwissRailRaptor` and `cablecar` as the only mode of `SBBPt.deterministicServiceModes`), the `--yaml` file, the `--config:` overrides, and last `--iterations`, `--output` and `--runId`. More in [Getting started](getting-started.md#sioux-falls-example).
+Where several sources set the same value, the later one wins, in this order: the runner's values above, the config file, the runner's own options (`--cablecar`, `--plans`, `--sample`, plus `transit.routingAlgorithmType` as the file has it, `SwissRailRaptor` being the default of MATSim 2026, and `cablecar` added to the modes of `SBBPt.deterministicServiceModes`; the log says when the runner extends a value of the file or finds another routing algorithm), the `--yaml` file, the `--config:` overrides, and last `--iterations`, `--output` and `--runId`. More in [Getting started](getting-started.md#sioux-falls-example).
 
 ### `CablecarReanalysis`
 

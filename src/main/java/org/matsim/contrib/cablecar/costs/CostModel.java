@@ -205,6 +205,8 @@ public final class CostModel {
 	private final CostParameters costs;
 	private final double sampleSize;
 	private final Map<String, CablecarLine> cablecarLines = new LinkedHashMap<>();
+	/** The transit lines of the cable car lines that cannot be costed (routes with different headways): no cost row, and not costed as buses. */
+	private final Set<String> uncostedTransitLines = new HashSet<>();
 	private final Map<String, BusCosts> busTypeByLine = new HashMap<>();
 	private final BusCosts defaultBus;
 	private final Map<String, Technology> definitions = new HashMap<>();
@@ -240,6 +242,15 @@ public final class CostModel {
 			int sectionsWithoutHeights = 0;
 			for (Line line : spec.lines()) {
 				cablecarTransitLines.add(CablecarIds.line(line.id()).toString());
+				if (mixedHeadways(line)) {
+					// a run from before v2 may have per-route headways; the validator (HEADWAY) refuses them for a new run, but a
+					// reanalysis builds the model without it: leave the line's cost and energy rows out, the other files are still written
+					uncostedTransitLines.add(CablecarIds.line(line.id()).toString());
+					LOG.warn("cable car line {} has routes with different headways ({}), which the validation rule HEADWAY refuses; "
+							+ "its costs and energy are left out of cablecar_costs.csv and cablecar_energy.csv", line.id(),
+							line.routes().stream().map(r -> "route " + r.id() + " " + r.headwaySeconds() + " s").toList());
+					continue;
+				}
 				String technology = costTechnology(line);
 				if (technology == null) {
 					technology = costs.defaultTechnology();
@@ -457,7 +468,7 @@ public final class CostModel {
 		operations.forEach(op -> byLine.put(op.lineId(), op));
 		List<Entry> entries = new ArrayList<>();
 		List<EnergyRow> energyRows = new ArrayList<>();
-		Set<String> cablecarTransitLines = new HashSet<>();
+		Set<String> cablecarTransitLines = new HashSet<>(uncostedTransitLines);
 		double scale = 1.0 / sampleSize;
 		for (CablecarLine built : cablecarLines.values()) {
 			String transitLine = CablecarIds.line(built.line().id()).toString();
@@ -614,6 +625,10 @@ public final class CostModel {
 		}
 		return new CablecarLine(line, technology, speedMps, length, stations.size(), firstDeparture, end, roundTrip, headway,
 				sections);
+	}
+
+	private static boolean mixedHeadways(Line line) {
+		return line.routes().stream().mapToDouble(Route::headwaySeconds).distinct().count() > 1;
 	}
 
 	private static Section section(Line line, String a, String b) {

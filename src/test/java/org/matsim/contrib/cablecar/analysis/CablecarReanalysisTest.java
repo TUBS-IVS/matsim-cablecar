@@ -27,17 +27,25 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CostModel;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -197,6 +205,66 @@ class CablecarReanalysisTest {
 		assertThat(liveStaff / reanalysedStaff).as("99 USD/h against the default 33.3").isCloseTo(99.0 / 33.3, org.assertj.core.api.Assertions.within(1e-9));
 	}
 
+	/**
+	 * A run from before v2 may have routes with different headways, which the validator now refuses. The reanalysis builds the
+	 * cost model without the validator: it leaves that line's cost and energy rows out, warns once, and writes the other files.
+	 */
+	@Test
+	void aLineWithRoutesOfDifferentHeadwaysIsLeftOutOfTheCostsWithAWarning() throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "mixed", "grid-cablecar.xml");
+		config.controller().setWriteEventsInterval(1);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), "mixed");
+		// the run's own copy of the specification, which the reanalysis prefers; its routes get 12 s and 20 s
+		Path specification = run.resolve("output_cablecar.xml");
+		String xml = Files.readString(specification);
+		Matcher second = Pattern.compile("(<route id=\"CA\"[^>]*headwaySeconds=\")12[.]0\"").matcher(xml);
+		assertThat(second.find()).as("the route CA of the written specification").isTrue();
+		Files.writeString(specification, xml.substring(0, second.end(1)) + "20.0\"" + xml.substring(second.end()));
+
+		Path out = Path.of(utils.getOutputDirectory(), "re-mixed");
+		List<String> warnings = new ArrayList<>();
+		try (Capture capture = new Capture(warnings)) {
+			CablecarReanalysis.reanalyse(run, List.of(0), out);
+		}
+
+		assertThat(warnings).filteredOn(m -> m.contains("HEADWAY")).hasSize(1).allSatisfy(m -> assertThat(m).contains("line L1"));
+		assertThat(out.resolve("it.0/0.cablecar_stations.csv")).exists();
+		assertThat(out.resolve("cablecar_stats.csv")).exists();
+		assertThat(Files.readAllLines(out.resolve("it.0/0.cablecar_costs.csv")).stream().filter(l -> l.startsWith("cablecar;")))
+				.as("cost rows of the cable car line").isEmpty();
+		assertThat(Files.readAllLines(out.resolve("it.0/0.cablecar_energy.csv"))).as("only the header").hasSize(1);
+	}
+
+	/** Collects the warnings that {@link CostModel} logs. */
+	private static final class Capture extends AbstractAppender implements AutoCloseable {
+
+		private final List<String> messages;
+		private final LoggerContext context = (LoggerContext) LogManager.getContext(false);
+
+		Capture(List<String> messages) {
+			super("reanalysisCostModelCapture", null, null, true, Property.EMPTY_ARRAY);
+			this.messages = messages;
+			start();
+			context.getConfiguration().addAppender(this);
+			context.getConfiguration().getLoggerConfig(CostModel.class.getName()).addAppender(this, Level.WARN, null);
+			context.updateLoggers();
+		}
+
+		@Override
+		public void append(LogEvent event) {
+			messages.add(event.getMessage().getFormattedMessage());
+		}
+
+		@Override
+		public void close() {
+			context.getConfiguration().getLoggerConfig(CostModel.class.getName()).removeAppender(getName());
+			context.updateLoggers();
+			stop();
+		}
+	}
+
 	private static double staffOfL1(Path costs) throws IOException {
 		List<String> lines = Files.readAllLines(costs);
 		int column = List.of(lines.getFirst().split(";")).indexOf("staff");
@@ -276,6 +344,16 @@ class CablecarReanalysisTest {
 		List<String> times = Files.readAllLines(other.resolve("it.1/1.cablecar_boardings.csv")).stream().skip(1)
 			.map(line -> line.split(";")[4]).distinct().toList();
 		assertThat(times).isNotEmpty().allMatch(t -> t.endsWith(":00:00"));
+	}
+
+	/** An override that the config refuses (a sample size of 0) fails before anything is written, and the message names it. */
+	@Test
+	void anInvalidOverrideFailsAndNamesTheParameter() throws IOException {
+		Path run = liveRun("badoverride", null, ";");
+		Path out = Path.of(utils.getOutputDirectory(), "re-badoverride");
+		assertThatThrownBy(() -> CablecarReanalysis.reanalyse(run, List.of(0), out, List.of("--config:cablecar.sampleSize=0")))
+				.hasMessageContaining("sampleSize");
+		assertThat(out.resolve("it.0")).doesNotExist();
 	}
 
 	/**
