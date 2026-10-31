@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.examples;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,11 +42,13 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigReader;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
 import org.matsim.core.controler.Controler;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
 import org.matsim.vehicles.VehicleCapacity;
 import org.matsim.vehicles.VehicleType;
@@ -54,6 +57,11 @@ import org.matsim.vehicles.VehicleType;
  * Runs the calibrated Sioux Falls scenario of {@code scenarios/siouxfalls} with the first cable car line of
  * {@code scenarios/siouxfalls/cablecar.xml}. The command line is the one of the calibration scripts (see {@link #USAGE}); there is no capacity
  * learning and no comparison run. The example shows that the extension works on a realistic scenario.
+ *
+ * <p>The config file wins over the runner: the output settings of the runner ({@link #RUNNER_DEFAULTS}) are set before the file is
+ * read, so a value the file gives replaces them. After the file, the runner sets what its command line asks for (the output
+ * directory, the last iteration and the options) and what the cable car needs (SwissRailRaptor routing, {@code cablecar} in
+ * {@code SBBPt.deterministicServiceModes}); the {@code --config:} overrides come last.
  */
 public final class RunCablecarSiouxFalls {
 
@@ -66,10 +74,15 @@ public final class RunCablecarSiouxFalls {
 	private RunCablecarSiouxFalls() {
 	}
 
+	/** What the runner sets below the config file, which may replace each of them. */
+	static final String RUNNER_DEFAULTS = "controller.overwriteFiles=deleteDirectoryIfExists, controller.compressionType=gzip,"
+		+ " controller.writeEventsInterval=50, controller.writePlansInterval=50, cablecar.writeAnalysisInterval=10";
+
 	static final String USAGE = "usage: RunCablecarSiouxFalls [run] --output <dir> --iterations <n> [--config <file>] [--cablecar <file>]"
 		+ " [--no-cablecar] [--yaml <file>] [--plans <file>] [--runId <id>] [--sample <f>] [--config:<module>.<param>=<value> ...] [--help]"
 		+ System.lineSeparator() + "  run                  accepted and ignored (the protocol of the calibration tool)"
-		+ System.lineSeparator() + "  --output <dir>       output directory (an existing one is deleted), written as gzip"
+		+ System.lineSeparator() + "  --output <dir>       output directory; unless the config file says otherwise an existing one is deleted and"
+		+ System.lineSeparator() + "                       the files are written as gzip"
 		+ System.lineSeparator() + "  --iterations <n>     last iteration"
 		+ System.lineSeparator() + "  --config <file>      MATSim config, default " + CONFIG
 		+ System.lineSeparator() + "  --cablecar <file>    cable car file, overrides cablecarFile of the config, default scenarios/siouxfalls/cablecar.xml"
@@ -85,7 +98,9 @@ public final class RunCablecarSiouxFalls {
 		+ System.lineSeparator() + "  --config:<m>.<p>=<v> set a config parameter, applied last, passed on as written: a path in it is resolved like any"
 		+ System.lineSeparator() + "                       config value, relative to the directory of the config file"
 		+ System.lineSeparator() + "                       (--cablecar, --yaml and --plans paths are relative to the working directory)"
-		+ System.lineSeparator() + "  --help               print this text and exit";
+		+ System.lineSeparator() + "  --help               print this text and exit"
+		+ System.lineSeparator() + "The config file wins over the runner's own settings, which apply only where the file has none: "
+		+ RUNNER_DEFAULTS + ".";
 
 	/**
 	 * The values of the command line. {@code cablecarFile}, {@code yaml}, {@code plans} and {@code runId} may be null; {@code overrides} holds
@@ -187,11 +202,21 @@ public final class RunCablecarSiouxFalls {
 	}
 
 	/**
-	 * The config of the options: the config file, then {@code --cablecar}, {@code --yaml}, {@code --plans}, {@code --runId}, the output
-	 * settings (gzip) and last the {@code --config:} overrides, so that an override wins over everything else.
+	 * The config of the options: the runner's output settings ({@link #RUNNER_DEFAULTS}), then the config file, which replaces any of
+	 * them it sets, then {@code --cablecar}, {@code --yaml}, {@code --plans}, {@code --runId}, {@code --sample}, the output directory and
+	 * the last iteration, and last the {@code --config:} overrides, so that an override wins over everything else.
 	 */
 	public static Config createConfig(Options options) {
-		Config config = ConfigUtils.loadConfig(options.configFile(), new CablecarConfigGroup(), new SBBTransitConfigGroup());
+		Config config = ConfigUtils.createConfig(new CablecarConfigGroup(), new SBBTransitConfigGroup());
+		// below the config file: a value the file gives wins
+		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
+		config.controller().setCompressionType(CompressionType.gzip);
+		config.controller().setWriteEventsInterval(50);
+		config.controller().setWritePlansInterval(50);
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteAnalysisInterval(10);
+		URL file = IOUtils.resolveFileOrResource(options.configFile());
+		new ConfigReader(config).parse(file);
+		config.setContext(file);
 		ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class).setDeterministicServiceModes(Set.of("cablecar"));
 		if (options.cablecarFile() != null) {
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(options.cablecarFile());
@@ -212,12 +237,7 @@ public final class RunCablecarSiouxFalls {
 			applySample(config, options.sample(), options.noCablecar());
 		}
 		config.controller().setOutputDirectory(options.output());
-		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
-		config.controller().setCompressionType(CompressionType.gzip);
 		config.controller().setLastIteration(options.iterations());
-		config.controller().setWriteEventsInterval(50);
-		config.controller().setWritePlansInterval(50);
-		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteAnalysisInterval(10);
 		if (!options.overrides().isEmpty()) {
 			ConfigUtils.applyCommandline(config, options.overrides().toArray(new String[0]));
 		}
