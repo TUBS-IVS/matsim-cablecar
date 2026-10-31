@@ -84,6 +84,11 @@ class Run:
         return runio.cablecar_events(self.dir, self.it)
 
     @cached_property
+    def los(self) -> runio.AnalysisSettings:
+        """The wait and area bounds of the run's analysis (its output config, else the defaults)."""
+        return runio.analysis_settings(self.dir)
+
+    @cached_property
     def stations(self) -> pd.DataFrame:
         stations = runio.stations_csv(self.dir, self.it)
         try:
@@ -864,7 +869,7 @@ def los_overview(run: Run, out: Path):
     ax.text(0.885, len(run.boarding) - 0.42, "area LOS at the peak", color=MUTED, fontsize=7, va="bottom",
             transform=mixed)
     lx = 0.20
-    for grade, b in zip(LOS_GRADES, neon.WAIT_BOUND_LABELS):
+    for grade, b in zip(LOS_GRADES, neon.wait_bound_labels(run.los)):
         fig.patches.append(Rectangle((lx, 0.745), 0.018, 0.032, transform=fig.transFigure,
                                      facecolor=LOS_COLOURS[grade], lw=0))
         fig.text(lx + 0.009, 0.761, grade, color=BG, fontsize=7.5, ha="center", va="center")
@@ -882,7 +887,8 @@ def waits_by_minute(run: Run, out: Path):
     p = p[(p.queueEntry >= lo * 60) & (p.queueEntry < hi * 60)]
     m = minutes(run, station, route, lo, hi)
     longest = float(p["wait"].max()) if len(p) else 0.0
-    grade = LOS_GRADES[int(np.searchsorted(neon.WAIT_BOUNDS_MIN, longest / 60, side="right")) - 1]
+    bounds = neon.wait_bounds_min(run.los)
+    grade = LOS_GRADES[int(np.searchsorted(bounds, longest / 60, side="right")) - 1]
     tail = (f"Even the longest wait, {longest / 60:.1f} min, stays in grade {grade}." if longest >= 60 else
             f"Nobody waits longer than {longest:.0f} s: grade A throughout.")
     fig = neon.card(10, 4.9, "Waits against the LOS bands",
@@ -893,13 +899,13 @@ def waits_by_minute(run: Run, out: Path):
     neon.style_axes(ax, grid_axis=None)
     ymax = 12.5
     for k, grade in enumerate(LOS_GRADES[:3]):
-        y0, y1 = neon.WAIT_BOUNDS_MIN[k], min(neon.WAIT_BOUNDS_MIN[k + 1], ymax)
+        y0, y1 = bounds[k], min(bounds[k + 1], ymax)
         ax.axhspan(y0, y1, color=LOS_COLOURS[grade], alpha=0.07, lw=0, zorder=0)
         ax.axhline(y0, color=LOS_COLOURS[grade], alpha=0.35, lw=0.7, zorder=1)
         ax.add_patch(Rectangle((hi + 1.2, (y0 + y1) / 2 - 0.55), 2.2, 1.1, facecolor=LOS_COLOURS[grade], lw=0,
                                clip_on=False))
         ax.text(hi + 2.3, (y0 + y1) / 2, grade, color=BG, fontsize=9, ha="center", va="center")
-        ax.text(hi + 4.2, (y0 + y1) / 2, f"{y0}–{neon.WAIT_BOUNDS_MIN[k + 1]} min", color=MUTED, fontsize=7,
+        ax.text(hi + 4.2, (y0 + y1) / 2, f"{y0}–{bounds[k + 1]} min", color=MUTED, fontsize=7,
                 ha="left", va="center")
     x = p.queueEntry.values / 60
     colour = run.colours[route]

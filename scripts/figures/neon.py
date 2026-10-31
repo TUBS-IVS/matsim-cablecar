@@ -59,12 +59,33 @@ LOS_COLOURS = {
 }
 LOS_GRADES = list(LOS_COLOURS)
 
-# Flesser, Shalaby & Friedrich (2024), Table 3; same bounds as FlesserLevelOfService.java
-WAIT_BOUNDS_MIN = [0, 5, 10, 15, 20, 30]
-AREA_BOUNDS_M2 = [1.20, 0.90, 0.70, 0.30, 0.20, 0.0]
-# The wait classes A to F as the legends write them: "< 5 min", "< 10", ..., "≥ 30"
-WAIT_BOUND_LABELS = ([f"< {WAIT_BOUNDS_MIN[1]} min"] + [f"< {bound}" for bound in WAIT_BOUNDS_MIN[2:]]
-                     + [f"≥ {WAIT_BOUNDS_MIN[-1]}"])
+def wait_bounds_min(settings) -> list:
+    """The waits in minutes at which the grades A to F begin, from 0: the wait bounds of a run's analysis settings
+    (runio.AnalysisSettings, from cablecar.analysis.waitBoundsMinutes; by default those of Flesser, Shalaby & Friedrich
+    (2024), Table 3)."""
+    return [0, *settings.wait_bounds_min]
+
+
+def area_bounds_m2(settings) -> list:
+    """The m² per waiting person down to which the area grades A to F reach, ending at 0 (areaBoundsSquareMeters)."""
+    return [*settings.area_bounds_m2, 0.0]
+
+
+def wait_bound_labels(settings) -> list:
+    """The wait classes A to F as the legends write them: "< 5 min", "< 10", ..., "≥ 30" with the default settings."""
+    bounds = wait_bounds_min(settings)
+    return [f"< {bounds[1]} min"] + [f"< {bound}" for bound in bounds[2:]] + [f"≥ {bounds[-1]}"]
+
+
+def _default_settings():
+    import runio  # the defaults live with the reader of the output config
+    return runio.AnalysisSettings()
+
+
+# the bounds of the default analysis settings, for a figure without a run
+WAIT_BOUNDS_MIN = wait_bounds_min(_default_settings())
+AREA_BOUNDS_M2 = area_bounds_m2(_default_settings())
+WAIT_BOUND_LABELS = wait_bound_labels(_default_settings())
 
 # Sequential heat for magnitudes (waits): surface -> violet -> magenta -> amber -> pale yellow
 HEAT = LinearSegmentedColormap.from_list(

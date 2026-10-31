@@ -43,6 +43,16 @@ def drawn(draw, shares, **kwargs):
 SHARES = {"A": 0.62, "B": 0.25, "C": 0.04, "F": 0.09}
 
 
+def test_the_wait_bounds_and_labels_follow_the_settings_of_a_run():
+    import runio
+    settings = runio.AnalysisSettings(wait_bounds_min=(4, 8, 12.5, 16, 24))
+    assert neon.wait_bounds_min(settings) == [0, 4, 8, 12.5, 16, 24]
+    assert neon.wait_bound_labels(settings) == ["< 4 min", "< 8", "< 12.5", "< 16", "< 24", "≥ 24"]
+    assert neon.wait_bounds_min(runio.AnalysisSettings()) == neon.WAIT_BOUNDS_MIN
+    assert neon.wait_bound_labels(runio.AnalysisSettings()) == neon.WAIT_BOUND_LABELS
+    assert neon.area_bounds_m2(runio.AnalysisSettings()) == neon.AREA_BOUNDS_M2
+
+
 def test_the_wait_bound_labels_are_the_ones_the_legends_always_had():
     assert neon.WAIT_BOUND_LABELS == ["< 5 min", "< 10", "< 15", "< 20", "< 30", "≥ 30"]
     assert len(neon.WAIT_BOUND_LABELS) == len(LOS_GRADES)
