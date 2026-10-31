@@ -45,7 +45,7 @@ import org.matsim.contrib.cablecar.costs.CostParametersReader;
 import org.matsim.contrib.cablecar.costs.CostParametersWriter;
 import org.matsim.contrib.cablecar.costs.FareRevenue;
 import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis;
-import org.matsim.contrib.cablecar.events.CablecarEvents;
+import org.matsim.contrib.cablecar.events.CablecarEventsReaders;
 import org.matsim.contrib.cablecar.fare.PtFareHandler;
 import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -259,8 +259,7 @@ public final class CablecarReanalysis {
 			events.resetHandlers(iteration);
 			writer.startIteration(iteration, true);
 			events.initProcessing();
-			MatsimEventsReader reader = new MatsimEventsReader(events);
-			CablecarEvents.registerMappers(reader);
+			MatsimEventsReader reader = CablecarEventsReaders.createEventsReader(events);
 			reader.readFile(eventsFile.toString());
 			events.finishProcessing();
 			boolean last = k == iterations.size() - 1;

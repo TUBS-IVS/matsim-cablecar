@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.Event;
+import org.matsim.api.core.v01.events.GenericEvent;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.core.api.experimental.events.EventsManager;
@@ -66,8 +67,7 @@ class CablecarEventsTest {
 		EventsManager manager = EventsUtils.createEventsManager();
 		manager.addHandler((org.matsim.core.events.handler.BasicEventHandler) read::add);
 		manager.initProcessing();
-		MatsimEventsReader reader = new MatsimEventsReader(manager);
-		CablecarEvents.registerMappers(reader);
+		MatsimEventsReader reader = CablecarEventsReaders.createEventsReader(manager);
 		reader.readFile(file);
 		manager.finishProcessing();
 
@@ -203,13 +203,35 @@ class CablecarEventsTest {
 		return read(file);
 	}
 
+	/** The static converters, as MATSim's own events have them (e.g. {@code PersonDepartureEvent.convert}). */
+	@Test
+	void theEventClassesConvertAGenericEvent() {
+		Id<Vehicle> vehicle = Id.createVehicleId("cc_9");
+		Id<TransitStopFacility> stop = Id.create("cc_AB_B", TransitStopFacility.class);
+		CablecarStopVisitClosedEvent original = new CablecarStopVisitClosedEvent(77.0, vehicle, stop, 4, 1, 5, 0,
+				CloseReason.HEAD_DID_NOT_FIT);
+		GenericEvent generic = new GenericEvent(CablecarStopVisitClosedEvent.EVENT_TYPE, 77.0);
+		original.getAttributes().forEach(generic.getAttributes()::put);
+
+		CablecarStopVisitClosedEvent converted = CablecarStopVisitClosedEvent.convert(generic);
+		assertThat(converted.getBoarded()).isEqualTo(4);
+		assertThat(converted.getOccupancy()).isEqualTo(5);
+		assertThat(converted.getReason()).isEqualTo(CloseReason.HEAD_DID_NOT_FIT);
+
+		CablecarPassengerServiceEvent walked = CablecarPassengerServiceEvent.walkedIn(40.0, Id.createPersonId("p9"), vehicle,
+				stop, 12.5, 33.25);
+		GenericEvent genericWalked = new GenericEvent(CablecarPassengerServiceEvent.EVENT_TYPE, 40.0);
+		walked.getAttributes().forEach(genericWalked.getAttributes()::put);
+		assertThat(CablecarPassengerServiceEvent.convert(genericWalked).getKind())
+				.isEqualTo(CablecarPassengerServiceEvent.Kind.WALKED_IN);
+	}
+
 	private static List<Event> read(String file) {
 		List<Event> read = new ArrayList<>();
 		EventsManager manager = EventsUtils.createEventsManager();
 		manager.addHandler((org.matsim.core.events.handler.BasicEventHandler) read::add);
 		manager.initProcessing();
-		MatsimEventsReader reader = new MatsimEventsReader(manager);
-		CablecarEvents.registerMappers(reader);
+		MatsimEventsReader reader = CablecarEventsReaders.createEventsReader(manager);
 		reader.readFile(file);
 		manager.finishProcessing();
 		return read;

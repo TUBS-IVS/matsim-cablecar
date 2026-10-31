@@ -20,7 +20,9 @@
 package org.matsim.contrib.cablecar.events;
 
 import java.util.Map;
+import org.matsim.core.events.MatsimEventsReader;
 
+import org.matsim.api.core.v01.events.GenericEvent;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.Event;
 import org.matsim.api.core.v01.events.HasVehicleId;
@@ -137,5 +139,31 @@ public final class CablecarStopVisitClosedEvent extends Event implements HasVehi
 			attr.put(ATTRIBUTE_COMPANIONS_ON_BOARD, Integer.toString(companionsOnBoard));
 		}
 		return attr;
+	}
+
+	/**
+	 * Builds the event again from a {@link GenericEvent} that {@link MatsimEventsReader} read from an events file, from the
+	 * attributes {@link #getAttributes} writes.
+	 *
+	 * @throws IllegalArgumentException if an attribute is missing or cannot be read
+	 */
+	public static CablecarStopVisitClosedEvent convert(GenericEvent event) {
+		Map<String, String> a = event.getAttributes();
+		Id<Vehicle> vehicle = Id.create(EventAttributes.required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class);
+		Id<TransitStopFacility> stop = Id.create(EventAttributes.required(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STOP, event),
+				TransitStopFacility.class);
+		int boarded = EventAttributes.parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_BOARDED, event, Integer::parseInt);
+		int alighted = EventAttributes.parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_ALIGHTED, event, Integer::parseInt);
+		int occupancy = EventAttributes.parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_OCCUPANCY, event, Integer::parseInt);
+		int stillWaiting = EventAttributes.parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_STILL_WAITING, event, Integer::parseInt);
+		CloseReason reason = EventAttributes.parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_REASON, event, CloseReason::valueOf);
+		// only runs below 100 % write companionsOnBoard (§11.2); without it there are no companions
+		if (!a.containsKey(CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD)) {
+			return new CablecarStopVisitClosedEvent(event.getTime(), vehicle, stop, boarded, alighted, occupancy,
+					stillWaiting, reason);
+		}
+		return new CablecarStopVisitClosedEvent(event.getTime(), vehicle, stop, boarded, alighted, occupancy,
+				stillWaiting, reason,
+				EventAttributes.parse(a, CablecarStopVisitClosedEvent.ATTRIBUTE_COMPANIONS_ON_BOARD, event, Integer::parseInt));
 	}
 }

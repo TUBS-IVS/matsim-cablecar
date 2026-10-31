@@ -20,7 +20,9 @@
 package org.matsim.contrib.cablecar.events;
 
 import java.util.Map;
+import org.matsim.core.events.MatsimEventsReader;
 
+import org.matsim.api.core.v01.events.GenericEvent;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.Event;
 import org.matsim.api.core.v01.events.HasPersonId;
@@ -259,5 +261,53 @@ public final class CablecarPassengerServiceEvent extends Event implements HasPer
 			attr.put(ATTRIBUTE_LEG, Integer.toString(leg));
 		}
 		return attr;
+	}
+
+	/**
+	 * Builds the event again from a {@link GenericEvent} that {@link MatsimEventsReader} read from an events file, from the
+	 * attributes {@link #getAttributes} writes.
+	 *
+	 * @throws IllegalArgumentException if an attribute is missing or cannot be read
+	 */
+	public static CablecarPassengerServiceEvent convert(GenericEvent event) {
+		Map<String, String> a = event.getAttributes();
+		CablecarPassengerServiceEvent.Kind kind = EventAttributes.parse(a,
+				CablecarPassengerServiceEvent.ATTRIBUTE_KIND, event, CablecarPassengerServiceEvent.Kind::valueOf);
+		String legText = a.get(CablecarPassengerServiceEvent.ATTRIBUTE_LEG);
+		int leg = legText == null ? -1 : EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_LEG, event, Integer::parseInt);
+		if (kind == CablecarPassengerServiceEvent.Kind.COMPANIONS_JOINED) {
+			return CablecarPassengerServiceEvent.companionsJoined(event.getTime(),
+					Id.create(EventAttributes.required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),
+					Id.create(EventAttributes.required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
+					Id.create(EventAttributes.required(a, CablecarPassengerServiceEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
+					EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_COUNT, event, Integer::parseInt),
+					EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_POSITION, event, Integer::parseInt), leg);
+		}
+		CablecarPassengerServiceEvent read = readPassengerService(event, a, kind);
+		String companionOf = a.get(CablecarPassengerServiceEvent.ATTRIBUTE_COMPANION_OF);
+		return companionOf == null ? read : read.withCompanionOf(Id.create(companionOf, Person.class), leg);
+	}
+
+	private static CablecarPassengerServiceEvent readPassengerService(GenericEvent event, Map<String, String> a,
+			CablecarPassengerServiceEvent.Kind kind) {
+		if (kind == CablecarPassengerServiceEvent.Kind.WALKED_IN) {
+			return CablecarPassengerServiceEvent.walkedIn(event.getTime(),
+					Id.create(EventAttributes.required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),
+					Id.create(EventAttributes.required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
+					Id.create(EventAttributes.required(a, CablecarPassengerServiceEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
+					EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_OUTSIDE_SINCE, event, Double::parseDouble),
+					EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_TIME, event, Double::parseDouble));
+		}
+		boolean started = kind == CablecarPassengerServiceEvent.Kind.SERVICE_STARTED;
+		return new CablecarPassengerServiceEvent(event.getTime(), kind,
+				Id.create(EventAttributes.required(a, HasPersonId.ATTRIBUTE_PERSON, event), Person.class),
+				Id.create(EventAttributes.required(a, HasVehicleId.ATTRIBUTE_VEHICLE, event), Vehicle.class),
+				Id.create(EventAttributes.required(a, CablecarPassengerServiceEvent.ATTRIBUTE_STOP, event), TransitStopFacility.class),
+				EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_PROCESS, event, ServiceProcess::valueOf),
+				started ? EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_START, event, Double::parseDouble)
+						: Double.NaN,
+				started ? EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_VIRTUAL_END, event, Double::parseDouble)
+						: Double.NaN,
+				EventAttributes.parse(a, CablecarPassengerServiceEvent.ATTRIBUTE_DURATION, event, Double::parseDouble));
 	}
 }
