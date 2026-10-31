@@ -20,7 +20,7 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 
 ## Use as a dependency
 
-Releases are published to GitHub Packages. From v1.1.0 on, add the repository and the dependency to your `pom.xml`:
+Releases are published to GitHub Packages. From v2.0.0 on, add the repository and the dependency to your `pom.xml`:
 
 ```xml
 <repositories>
@@ -33,7 +33,7 @@ Releases are published to GitHub Packages. From v1.1.0 on, add the repository an
 <dependency>
 	<groupId>org.matsim.contrib</groupId>
 	<artifactId>cablecar</artifactId>
-	<version>1.1.0</version>
+	<version>2.0.0</version>
 </dependency>
 ```
 
@@ -47,7 +47,7 @@ The profile `runner` builds a single jar with all dependencies, which runs the S
 
 ```powershell
 .\mvnw -Prunner -DskipTests package
-java -jar target/cablecar-1.1.0-SNAPSHOT-runner.jar --help
+java -jar target/cablecar-2.0.0-SNAPSHOT-runner.jar --help
 ```
 
 The jar does not contain the scenario files. Run it from the repository root, or pass `--config <file>`.
