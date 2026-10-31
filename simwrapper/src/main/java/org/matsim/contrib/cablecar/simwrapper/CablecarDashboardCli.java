@@ -44,15 +44,20 @@ import org.matsim.simwrapper.SimWrapper;
  * there ({@link DashboardData#write}), so an {@code --out} outside the run directory works as well.
  *
  * <p>
- * If the run has no cable car analysis files (a run of v1, or one with {@code cablecar.analysis} off), the command first
- * runs {@link CablecarReanalysis} over the iterations that have an events file; the files go to
- * {@code <run>/cablecar-reanalysis}, which the dashboard then reads.
+ * If the run has no cable car analysis files (a run of v1, or one with {@code cablecar.analysis} off), or none with the cabin
+ * animation that the dashboard needs (a run with {@code cablecar.writeVehicleAnimation} off), the command first runs
+ * {@link CablecarReanalysis} over the iterations that have an events file, with the animation on; the files go to
+ * {@code <run>/cablecar-reanalysis}, which the dashboard then reads. The wait bounds and the bin of the dashboard are those of
+ * the run's {@code output_config.xml}.
  */
 public final class CablecarDashboardCli {
 
 	private static final Logger LOG = LogManager.getLogger(CablecarDashboardCli.class);
 
 	public static final String DASHBOARD_FILE = "dashboard-cablecar.yaml";
+
+	/** The reanalysis for the dashboard writes the animation, whatever the run's config says. */
+	static final String ANIMATION_ON = "--config:cablecar.writeVehicleAnimation=true";
 
 	private static final Pattern EVENTS = Pattern.compile("(?:.*\\.)?(\\d+)\\.events\\.xml(?:\\.gz|\\.zst)?");
 
@@ -137,15 +142,20 @@ public final class CablecarDashboardCli {
 		}
 		List<Integer> iterations = iterationsWithEvents(run);
 		if (iterations.isEmpty()) {
-			throw new IllegalArgumentException("the run " + run + " has no cable car analysis files and no events file"
+			throw new IllegalArgumentException("the run " + run + " has no cable car analysis files with the cabin animation ("
+					+ CablecarVehicleAnimationWriter.FILE + ", which the dashboard needs) and no events file"
 					+ " ITERS/it.N/N.events.xml to analyse; run it with the events file written");
 		}
-		LOG.info("no cable car analysis files in {}: re-analysing iterations {}", run, iterations);
-		CablecarReanalysis.reanalyse(run, iterations, reanalysed);
+		LOG.info("no cable car analysis files with the cabin animation in {}: re-analysing iterations {} with {}", run, iterations,
+				ANIMATION_ON);
+		CablecarReanalysis.reanalyse(run, iterations, reanalysed, List.of(ANIMATION_ON));
 		return reanalysed;
 	}
 
-	/** Whether {@code directory} has the over-iteration KPI file and, in some iteration, the station file and the animation file. */
+	/**
+	 * Whether {@code directory} has the over-iteration KPI file and, in some iteration, the station file and the animation file.
+	 * Analysis files without the animation are logged: the dashboard needs it.
+	 */
 	static boolean hasAnalysisFiles(Path directory) {
 		if (!Files.isDirectory(directory)) {
 			return false;
@@ -157,16 +167,23 @@ public final class CablecarDashboardCli {
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot list " + directory, e);
 		}
+		boolean withoutAnimation = false;
 		for (Path dir : iterationDirectories(directory)) {
 			try (Stream<Path> files = Files.list(dir)) {
 				List<String> names = files.map(p -> p.getFileName().toString()).toList();
-				if (names.stream().anyMatch(n -> n.endsWith("cablecar_stations.csv"))
-						&& names.stream().anyMatch(n -> n.endsWith(CablecarVehicleAnimationWriter.FILE))) {
-					return true;
+				if (names.stream().anyMatch(n -> n.endsWith("cablecar_stations.csv"))) {
+					if (names.stream().anyMatch(n -> n.endsWith(CablecarVehicleAnimationWriter.FILE))) {
+						return true;
+					}
+					withoutAnimation = true;
 				}
 			} catch (IOException e) {
 				throw new UncheckedIOException("cannot list " + dir, e);
 			}
+		}
+		if (withoutAnimation) {
+			LOG.warn("{} has cable car analysis files but no cabin animation ({}; cablecar.writeVehicleAnimation was off), which"
+					+ " the dashboard needs", directory, CablecarVehicleAnimationWriter.FILE);
 		}
 		return false;
 	}
