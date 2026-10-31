@@ -68,7 +68,7 @@ The jar does not contain the scenario files. Run it from the repository root, or
 
 ## Activation
 
-Register the SBB config group before the scenario is created, add the cable car supply, then install the cable car with one call:
+Register the SBB config group before the scenario is created and add the cable car supply. Then there are two ways to put the cable car on the controller. The short one is the convenience helper `Cablecar.install`, which plays the part that `DrtControlerCreator` plays for DRT:
 
 ```java
 Config config = ConfigUtils.loadConfig(path, new CablecarConfigGroup(), new SBBTransitConfigGroup());
@@ -79,7 +79,7 @@ Cablecar.install(controler);
 controler.run();
 ```
 
-`Cablecar.install(controler)` does three things, which a runner can also do by hand:
+The other is the MATSim way, as with the contribs of matsim-libs: install the modules yourself. These three lines are what `Cablecar.install(controler)` does for a scenario with a cable car:
 
 ```java
 controler.addOverridingModule(new SBBTransitModule());
@@ -87,7 +87,9 @@ controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule()
 controler.addOverridingModule(new CablecarModule());
 ```
 
-SwissRailRaptor, the router, is MATSim's default and needs no step of its own. SBB's deterministic transit engine is not the default: it comes with the `sbb-extensions` contrib, `SBBTransitModule` only installs it, and the QSim components select it. Without that second line MATSim's own transit engine would drive the cabins on the network, and the cable car stop handler factory refuses to start.
+SwissRailRaptor, the router, is MATSim's default and needs no step of its own. SBB's deterministic transit engine is not the default: it comes with the `sbb-extensions` contrib, `SBBTransitModule` only installs it, and the QSim components select it. Without that second line MATSim's own transit engine would drive the cabins on the network, and the cable car stop handler factory refuses to start with a message that names both ways. `Cablecar.install` also selects the QSim component `CablecarQSimModule.STOP_HANDLER_LOG`, which only logs the handler counts at the end of each iteration; add it to the QSim components by hand if you want that log.
+
+`CablecarModule` is driven by the `cablecar` config group: what it binds follows the parameters there, as described in [Configuration](configuration.md). It brings the fare (`FareModule`, which binds nothing with the fare off) and the workaround for matsim-org/matsim-libs#5236 (`RaptorOccupancyFixModule`, active with capacity constraints only) with it, so a cable car run needs no other cable car module. It needs the cable car supply in the scenario: without `CablecarSupplyBuilder.addCablecars(scenario)` the run stops at its start with a message that says so and names `cablecar.cablecarFile`. For a scenario without a cable car (a base run, for example) leave the module out; `Cablecar.install` then installs only the fare, the bus costs and the workaround.
 
 `CablecarModule` checks the configuration again, binds the specification and the keyed service time draws, and replaces the transit stop handler factory: cable car vehicles get the cable car stop handler, every other vehicle the default handler (`ComplexTransitStopHandlerFactory`); a custom stop handler factory you set for other vehicles is replaced. Loading the config group alone changes nothing. The module also installs the events analysis and the trajectory exporter, see [Analysis](analysis.md) and [Visualization](visualization.md).
 

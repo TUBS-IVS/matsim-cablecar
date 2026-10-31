@@ -29,7 +29,8 @@ import org.matsim.core.controler.AbstractModule;
  * Binds {@link CablecarOccupancyNormalizer}, the local workaround for matsim-org/matsim-libs#5236 (SwissRailRaptor's
  * capacity learning on MATSim 2026.0), as a controller listener. It does so only if SwissRailRaptor uses capacity
  * constraints, the only case in which it records occupancy, and {@code cablecar.raptorOccupancyFix} is on (the
- * default). {@link org.matsim.contrib.cablecar.Cablecar#install} installs it; delete it with the normalizer once MATSim
+ * default). {@link org.matsim.contrib.cablecar.CablecarModule} installs it in a run with a cable car,
+ * {@link org.matsim.contrib.cablecar.Cablecar#install} in a run without one; delete it with the normalizer once MATSim
  * contains the fix (docs/limitations.md).
  */
 public final class RaptorOccupancyFixModule extends AbstractModule {

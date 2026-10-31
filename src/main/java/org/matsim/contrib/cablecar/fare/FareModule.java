@@ -32,7 +32,8 @@ import org.matsim.core.controler.AbstractModule;
  * group charges anything: a fare, a cable car surcharge or the fare of a {@code fareClass} above 0
  * ({@link FareParameterSet#chargesAnything()}). With the fare off (the default) it binds nothing.
  * The fare settings are checked by the config group ({@code CablecarConfigGroup.FareParameterSet.checkConsistency}).
- * {@link org.matsim.contrib.cablecar.Cablecar#install} installs it, with or without a cable car in the scenario.
+ * {@link org.matsim.contrib.cablecar.CablecarModule} installs it in a run with a cable car,
+ * {@link org.matsim.contrib.cablecar.Cablecar#install} in a run without one.
  * <p>
  * If the scenario holds a cable car, the surcharge is above 0 and {@code surchargeInRouting} is on, it also binds
  * {@link CablecarFareInVehicleCostCalculator} over SwissRailRaptor's default in-vehicle cost, so that the router sees

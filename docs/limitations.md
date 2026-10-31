@@ -8,7 +8,7 @@ What the extension (v1 and the v2 features) cannot do on MATSim 2026.0, which se
 
 `swissRailRaptor.useCapacityConstraints` is off by default. On MATSim 2026.0 the occupancy query cache of SwissRailRaptor skips the `latestWaitStart` normalization ([matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236)), so departures that left nobody behind look unavailable and the router finds no cable car route for late departures.
 
-The extension carries a local workaround. `Cablecar.install` installs `RaptorOccupancyFixModule`, which binds `CablecarOccupancyNormalizer` as a controller listener. At the end of each iteration it runs the normalization that the cache skips, so the router builds its query cache from correct data in the next replanning. It acts only if `swissRailRaptor.useCapacityConstraints` is on and `cablecar.raptorOccupancyFix` is true (the default). Without capacity constraints nothing changes.
+The extension carries a local workaround. `CablecarModule` installs `RaptorOccupancyFixModule` (and `Cablecar.install` does in a run without a cable car), which binds `CablecarOccupancyNormalizer` as a controller listener. At the end of each iteration it runs the normalization that the cache skips, so the router builds its query cache from correct data in the next replanning. It acts only if `swissRailRaptor.useCapacityConstraints` is on and `cablecar.raptorOccupancyFix` is true (the default). Without capacity constraints nothing changes.
 
 The limit of the workaround: it works only if nothing asks the router between the end of an iteration and the next replanning. A query in between builds the cache from raw data, and the hook does nothing for that iteration. The supported flow has no such query. The hook lives in the package `ch.sbb.matsim.routing.pt.raptor` of this repository's jar, because it needs package-private access, and it uses no reflection.
 
@@ -20,7 +20,7 @@ To remove the workaround once MATSim contains the fix:
 
 1. Set `matsim.version` in `pom.xml` to the first release or weekly build with the fix.
 2. Delete `src/main/java/ch/sbb/matsim/routing/pt/raptor/CablecarOccupancyNormalizer.java` and `routing/RaptorOccupancyFixModule.java` with its test.
-3. In `Cablecar.install`, remove the `RaptorOccupancyFixModule` line and its import. Remove `raptorOccupancyFix` from `CablecarConfigGroup` and its test.
+3. In `CablecarModule` and `Cablecar.install`, remove the `RaptorOccupancyFixModule` lines and their imports. Remove `raptorOccupancyFix` from `CablecarConfigGroup` and its test.
 4. Delete `RaptorOccupancyCanaryTest`.
 5. Run `.\mvnw verify`. T13 must pass without the hook.
 6. Update this section, `README.md` and the design spec (section 6).

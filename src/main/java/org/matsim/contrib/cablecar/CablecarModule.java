@@ -31,19 +31,28 @@ import org.matsim.contrib.cablecar.analysis.MobsimEndTime;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.costs.CostModule;
+import org.matsim.contrib.cablecar.fare.FareModule;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryListener;
 import org.matsim.contrib.cablecar.io.CablecarSpecificationListener;
 import org.matsim.contrib.cablecar.qsim.CablecarQSimModule;
+import org.matsim.contrib.cablecar.routing.RaptorOccupancyFixModule;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 
 /**
- * Activates cable car operations: binds the specification, the service index and the keyed service time draws, and
+ * The cable car module, used the MATSim way: {@code controler.addOverridingModule(new CablecarModule())}. What it binds
+ * follows the {@code cablecar} config group. It needs the cable car supply in the scenario
+ * ({@code CablecarSupplyBuilder.addCablecars(scenario)} before the {@code Controler} is created) and SBB's deterministic
+ * transit engine in the QSim, and fails with a message that says what to call if either is missing.
+ * {@link Cablecar#install} is the convenience helper that also sets up SBB's engine, like {@code DrtControlerCreator}.
+ * <p>
+ * It activates cable car operations: binds the specification, the service index and the keyed service time draws, and
  * installs {@link CablecarQSimModule} as an overriding QSim module. It also binds the analyses as singleton event
  * handlers (the events analysis of the stations, {@link CablecarRideAnalysis} for rides and trips and
  * {@link CablecarOperationAnalysis} for cabin runs and section loads), likewise the trajectory exporter, and
@@ -51,9 +60,10 @@ import org.matsim.core.controler.AbstractModule;
  * geometry is written at startup by {@link org.matsim.contrib.cablecar.geometry.CablecarGeometryListener}, and so is
  * the expanded specification, {@code output_cablecar.xml}, by {@link CablecarSpecificationListener}. The listener writes the over-iteration KPI files in every iteration and their
  * charts when {@code controller.createGraphsInterval} allows; in the iterations that {@code writeAnalysisInterval}
- * selects it writes the v1 analysis files, the trajectories and the per-iteration KPI files and charts. It installs
- * neither SBB's transit module nor SBB's engine in the QSim; {@link Cablecar#install} installs all three. The runner
- * calls {@code CablecarSupplyBuilder.addCablecars(scenario)} before it creates the {@code Controler}.
+ * selects it writes the v1 analysis files, the trajectories and the per-iteration KPI files and charts. It also installs
+ * {@link FareModule} (it binds nothing with the fare off) and {@link RaptorOccupancyFixModule} (active with capacity
+ * constraints only), so that a cable car run needs no other cable car module. It installs neither SBB's transit module nor
+ * SBB's engine in the QSim; {@link Cablecar#install} does both.
  */
 public final class CablecarModule extends AbstractModule {
 
@@ -69,6 +79,9 @@ public final class CablecarModule extends AbstractModule {
 		if (ConfigUtils.addOrGetModule(getConfig(), CablecarConfigGroup.class).isAnalysis()) {
 			installAnalysis();
 		}
+		// the fare of the cablecar group and the workaround for matsim-org/matsim-libs#5236, each as its config says
+		install(new FareModule(true));
+		install(new RaptorOccupancyFixModule());
 	}
 
 	/**
@@ -95,10 +108,14 @@ public final class CablecarModule extends AbstractModule {
 
 	@Provides
 	@Singleton
-	CablecarSpecification specification(Scenario scenario) {
+	CablecarSpecification specification(Scenario scenario, Config config) {
 		Object spec = scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
 		if (spec == null) {
-			throw new IllegalStateException("call CablecarSupplyBuilder.addCablecars(scenario) before creating the Controler");
+			String file = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile();
+			throw new IllegalStateException("CablecarModule needs the cable car supply, but the scenario has none: call "
+					+ "CablecarSupplyBuilder.addCablecars(scenario) before creating the Controler; it reads the file of "
+					+ CablecarConfigGroup.GROUP_NAME + ".cablecarFile (" + (file == null ? "not set" : file) + "). For a run "
+					+ "without a cable car, use Cablecar.install(controler), which leaves CablecarModule out");
 		}
 		return (CablecarSpecification) spec;
 	}

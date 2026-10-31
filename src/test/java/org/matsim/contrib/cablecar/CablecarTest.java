@@ -20,7 +20,10 @@
 package org.matsim.contrib.cablecar;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
+import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
@@ -61,6 +64,52 @@ class CablecarTest {
 
 		// the cablecar stop handler, which only runs on SBB's engine, closes every cabin visit
 		assertThat(events.ofType(CablecarStopVisitClosedEvent.class)).isNotEmpty();
+	}
+
+	/**
+	 * The MATSim way: SBB's engine set up by hand and {@code addOverridingModule(new CablecarModule())}. The module follows the
+	 * config, so a fare in the cablecar group is charged without any other cable car module.
+	 */
+	@Test
+	void theModuleAloneRunsTheCablecarAndChargesTheFareOfTheConfig() {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-6seat.xml");
+		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup.FareParameterSet();
+		fare.setFare(1.5);
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fare);
+		config.controller().setLastIteration(0);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 4, 0.0, 0.0, "fixed_");
+		RecordedEvents events = new RecordedEvents();
+		Controler controler = new Controler(scenario);
+		controler.addOverridingModule(new SBBTransitModule());
+		controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
+		controler.addOverridingModule(new CablecarModule());
+		controler.addOverridingModule(new AbstractModule() {
+			@Override
+			public void install() {
+				addEventHandlerBinding().toInstance(events);
+			}
+		});
+
+		controler.run();
+
+		assertThat(events.ofType(CablecarStopVisitClosedEvent.class)).isNotEmpty();
+		assertThat(events.ofType(PersonMoneyEvent.class)).hasSize(4).allSatisfy(e -> assertThat(e.getAmount()).isEqualTo(-1.5));
+	}
+
+	/** The module needs the cable car supply; without it the run stops at its start and the message says what to call. */
+	@Test
+	void theModuleWithoutTheSupplyFailsWithAClearMessage() {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-s3.xml");
+		Scenario scenario = CreateCablecarGridExample.createBaseScenario(config);
+		Controler controler = new Controler(scenario);
+		controler.addOverridingModule(new SBBTransitModule());
+		controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
+		controler.addOverridingModule(new CablecarModule());
+
+		// Guice reports the provider's message when it creates the injector, before the first iteration
+		assertThatThrownBy(controler::run).hasMessageContaining("CablecarSupplyBuilder.addCablecars(scenario)")
+				.hasMessageContaining("cablecar.cablecarFile").hasMessageContaining("Cablecar.install");
 	}
 
 	/** Without a specification in the scenario no cable car module is installed, and the fare still works on the buses. */
