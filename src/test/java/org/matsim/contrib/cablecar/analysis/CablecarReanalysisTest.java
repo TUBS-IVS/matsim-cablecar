@@ -39,7 +39,7 @@ import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.fare.FareModule;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
@@ -358,7 +358,7 @@ class CablecarReanalysisTest {
 		SimulationRun.run(scenario, new CablecarModule(), new FareModule());
 		Path run = Path.of(utils.getOutputDirectory(), name);
 		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml
-		CablecarWriter.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
+		CablecarWriterXMLv1.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
 				run.resolve("cablecar.xml").toString());
 		return run;
 	}

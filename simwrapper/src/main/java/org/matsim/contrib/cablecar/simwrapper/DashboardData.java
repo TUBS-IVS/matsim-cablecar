@@ -844,9 +844,12 @@ public final class DashboardData {
 		return result;
 	}
 
+	/** Parses without loading the DTD a DOCTYPE names: the files are read for their content, not validated. */
 	private static Document parseXml(Path file) {
 		try {
-			return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+			DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+			factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+			return factory.newDocumentBuilder().parse(file.toFile());
 		} catch (Exception e) {
 			throw new IllegalStateException("cannot read " + file, e);
 		}

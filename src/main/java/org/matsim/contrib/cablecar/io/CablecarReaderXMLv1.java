@@ -62,15 +62,25 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Vertex;
 import org.matsim.core.utils.io.MatsimXmlParser;
 import org.matsim.core.utils.misc.Time;
 import org.xml.sax.Attributes;
+import org.xml.sax.SAXParseException;
 
 /**
- * Reads a {@code cablecar.xml} file. Throws {@link CablecarFormatException} for everything that violates the
- * format; semantic checks belong to the validator.
+ * Reads a {@code cablecar.xml} file of version 1, {@value #DTD}. Throws {@link CablecarFormatException} for everything that
+ * violates the format; semantic checks belong to the validator.
+ * <p>
+ * A file that declares {@code <!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">} is validated against the DTD, which the parser
+ * finds on the classpath under {@code /dtd/} ({@link ValidationType#DTD_ONLY}, as the readers of MATSim). A v1 file without
+ * the DOCTYPE is read unvalidated; the reader checks its elements, their order and their attributes itself. Either way the
+ * reader checks what a DTD cannot express: numbers and times, unique ids, references, the parameters of a profile type, the
+ * geometry endpoints and the routes along the sections.
  * <p>
  * {@link #readRaw(URL)} returns the file as it stands, where the operation values may be left out for a technology to
  * fill in. {@link #read(URL)} returns the explicit specification, expanded by {@link CablecarPresets}.
  */
-public final class CablecarReader extends MatsimXmlParser {
+public final class CablecarReaderXMLv1 extends MatsimXmlParser {
+
+	/** The DTD of the format, as the DOCTYPE of a file names it. */
+	public static final String DTD = "cablecar_v1.dtd";
 
 	static final String CABLECAR = "cablecar";
 	/** The value of {@code waitingAreaCapacity} that derives the capacity from {@code waitingAreaSquareMeters}. */
@@ -144,8 +154,8 @@ public final class CablecarReader extends MatsimXmlParser {
 	private List<Vertex> vertices;
 	private VertexBuilder vertex;
 
-	private CablecarReader() {
-		super(ValidationType.NO_VALIDATION);
+	private CablecarReaderXMLv1() {
+		super(ValidationType.DTD_ONLY);
 	}
 
 	/**
@@ -166,13 +176,20 @@ public final class CablecarReader extends MatsimXmlParser {
 
 	/** Reads the file as it stands, without applying technologies or the defaults of the v1 format. */
 	public static RawCablecarFile readRaw(URL url) {
-		CablecarReader reader = new CablecarReader();
+		CablecarReaderXMLv1 reader = new CablecarReaderXMLv1();
 		try {
 			reader.parse(url);
 		} catch (RuntimeException e) {
 			for (Throwable t = e; t != null; t = t.getCause()) {
 				if (t instanceof CablecarFormatException format) {
 					throw format;
+				}
+			}
+			for (Throwable t = e; t != null; t = t.getCause()) {
+				if (t instanceof SAXParseException sax) {
+					// not well-formed, or not valid against the DTD
+					throw new CablecarFormatException(url + ", line " + sax.getLineNumber() + ", column "
+							+ sax.getColumnNumber() + ": " + sax.getMessage(), e);
 				}
 			}
 			throw e;
@@ -201,6 +218,15 @@ public final class CablecarReader extends MatsimXmlParser {
 
 	// ---------------------------------------------------------------------------------------------------------
 	// parsing
+
+	/** Called with the DTD a DOCTYPE names; a file of another version of the format is rejected. */
+	@Override
+	protected void setDoctype(String doctype) {
+		super.setDoctype(doctype);
+		if (!DTD.equals(doctype)) {
+			throw new CablecarFormatException("the file declares the DTD '" + doctype + "', but this reader reads " + DTD);
+		}
+	}
 
 	@Override
 	public void startTag(String name, Attributes atts, Stack<String> context) {

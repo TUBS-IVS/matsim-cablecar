@@ -28,7 +28,7 @@ import org.matsim.api.core.v01.Coord;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -115,7 +115,7 @@ public abstract class DashboardPlan {
 	 */
 	private static Stations readStations(Config config, CablecarConfigGroup group) {
 		try {
-			CablecarSpecification spec = CablecarReader.read(group.getCablecarFileURL(config.getContext()),
+			CablecarSpecification spec = CablecarReaderXMLv1.read(group.getCablecarFileURL(config.getContext()),
 				group.getAutoAreaPerPersonSquareMeters());
 			int stops = spec.lines().stream().flatMap(line -> line.routes().stream()).mapToInt(route -> route.stops().size())
 				.sum();

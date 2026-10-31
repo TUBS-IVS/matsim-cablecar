@@ -44,7 +44,7 @@ import org.matsim.contrib.cablecar.costs.FareRevenue;
 import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis;
 import org.matsim.contrib.cablecar.events.CablecarEvents;
 import org.matsim.contrib.cablecar.fare.PtFareHandler;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
 import org.matsim.core.api.experimental.events.EventsManager;
@@ -174,7 +174,7 @@ public final class CablecarReanalysis {
 		new MatsimVehicleReader(scenario.getTransitVehicles())
 				.readFile(find(runDirectory, prefix + "output_transitVehicles.xml", ".zst", ".gz", "").toString());
 		Path specFile = findSpecification(runDirectory, prefix);
-		CablecarSpecification spec = CablecarReader.read(toUrl(specFile), group.getAutoAreaPerPersonSquareMeters());
+		CablecarSpecification spec = CablecarReaderXMLv1.read(toUrl(specFile), group.getAutoAreaPerPersonSquareMeters());
 		scenario.addScenarioElement(CablecarSpecification.ELEMENT_NAME, spec);
 		List<Path> eventsFiles = new ArrayList<>();
 		for (int iteration : iterations) {

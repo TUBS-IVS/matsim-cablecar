@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">
 <!--
      Sioux Falls variant: the first cable car line of cablecar.xml with the TDG technology preset (detachable
      tricable: 35 seats, 21 s headway, 7.5 m/s rope speed; docs/configuration.md, Technologies). The line names the

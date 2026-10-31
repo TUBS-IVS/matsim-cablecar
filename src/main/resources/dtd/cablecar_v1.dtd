@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Cable car file of the MATSim cable car contrib (org.matsim.contrib.cablecar), version 1.
+     Read by CablecarReaderXMLv1, written by CablecarWriterXMLv1; see docs/configuration.md.
+     A file names it with <!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">; the reader finds it on the classpath under dtd/.
+
+     The DTD gives the elements, their order and their attributes. The reader checks what a DTD cannot express:
+     numbers, times hh:mm:ss, unique ids, references between elements, the parameters of a profile type, the geometry
+     endpoints and the routes along the sections. All times without a unit are seconds, all lengths metres. -->
+
+<!-- At least one station and one line. cabinType and serviceTimeProfile may be left out if every line names a
+     technology. -->
+<!ELEMENT cablecar (geoAnchor?, cabinType*, serviceTimeProfile*, sharingRule*, technology*, station+, line+)>
+
+<!-- WGS84 position of the coordinate origin, for the 3D export. -->
+<!ELEMENT geoAnchor EMPTY>
+<!ATTLIST geoAnchor
+          lon                       CDATA #REQUIRED
+          lat                       CDATA #REQUIRED>
+
+<!ELEMENT cabinType EMPTY>
+<!ATTLIST cabinType
+          id                        CDATA #REQUIRED
+          capacity                  CDATA #REQUIRED>
+
+<!-- A service time distribution in seconds. constant takes value; triangular min, mode, max; gamma shape, scale;
+     lognormal mu, sigma; empirical takes point children (at least two, cumulative probability from 0 to 1).
+     truncMin and truncMax (both or neither) truncate every type but constant. -->
+<!ELEMENT serviceTimeProfile (point*)>
+<!ATTLIST serviceTimeProfile
+          id                        CDATA #REQUIRED
+          type                      (constant|triangular|gamma|lognormal|empirical) #REQUIRED
+          value                     CDATA #IMPLIED
+          min                       CDATA #IMPLIED
+          mode                      CDATA #IMPLIED
+          max                       CDATA #IMPLIED
+          shape                     CDATA #IMPLIED
+          scale                     CDATA #IMPLIED
+          mu                        CDATA #IMPLIED
+          sigma                     CDATA #IMPLIED
+          truncMin                  CDATA #IMPLIED
+          truncMax                  CDATA #IMPLIED>
+
+<!ELEMENT point EMPTY>
+<!ATTLIST point
+          value                     CDATA #REQUIRED
+          cumulativeProbability     CDATA #REQUIRED>
+
+<!ELEMENT sharingRule EMPTY>
+<!ATTLIST sharingRule
+          id                        CDATA #REQUIRED
+          partySize                 CDATA #REQUIRED
+          aloneUpToQueue            CDATA #REQUIRED
+          fullFromQueue             CDATA #REQUIRED>
+
+<!-- A technology of the file; basedOn names the technology whose values it starts from. -->
+<!ELEMENT technology EMPTY>
+<!ATTLIST technology
+          id                        CDATA #REQUIRED
+          basedOn                   CDATA #IMPLIED
+          capacity                  CDATA #IMPLIED
+          headwaySeconds            CDATA #IMPLIED
+          ropeSpeedMps              CDATA #IMPLIED
+          boardingProfile           CDATA #IMPLIED
+          alightingProfile          CDATA #IMPLIED
+          ropeCouplingSeconds       CDATA #IMPLIED>
+
+<!-- name defaults to id, accessSeconds to 0, egressSeconds to accessSeconds. -->
+<!ELEMENT station EMPTY>
+<!ATTLIST station
+          id                        CDATA #REQUIRED
+          name                      CDATA #IMPLIED
+          x                         CDATA #REQUIRED
+          y                         CDATA #REQUIRED
+          z                         CDATA #IMPLIED
+          accessSeconds             CDATA #IMPLIED
+          egressSeconds             CDATA #IMPLIED>
+
+<!-- Sections and routes in any order. -->
+<!ELEMENT line (section | route)*>
+<!ATTLIST line
+          id                        CDATA #REQUIRED
+          cabinType                 CDATA #IMPLIED
+          technology                CDATA #IMPLIED
+          cabins                    CDATA #IMPLIED>
+
+<!ELEMENT section (geometry?)>
+<!ATTLIST section
+          id                        CDATA #REQUIRED
+          from                      CDATA #REQUIRED
+          to                        CDATA #REQUIRED
+          travelTimeSeconds         CDATA #IMPLIED
+          distanceMeters            CDATA #IMPLIED>
+
+<!-- From the station 'from' of the section to its station 'to'. -->
+<!ELEMENT geometry (vertex, vertex+)>
+
+<!-- Either a station, or a point with x and y (and optionally z); only a point may have a support. -->
+<!ELEMENT vertex (support?)>
+<!ATTLIST vertex
+          station                   CDATA #IMPLIED
+          x                         CDATA #IMPLIED
+          y                         CDATA #IMPLIED
+          z                         CDATA #IMPLIED>
+
+<!ELEMENT support EMPTY>
+<!ATTLIST support
+          height                    CDATA #REQUIRED>
+
+<!-- firstDeparture and lastDeparture as hh:mm:ss. -->
+<!ELEMENT route (stop*)>
+<!ATTLIST route
+          id                        CDATA #REQUIRED
+          firstDeparture            CDATA #REQUIRED
+          lastDeparture             CDATA #REQUIRED
+          headwaySeconds            CDATA #IMPLIED>
+
+<!-- waitingAreaCapacity is a whole number or 'auto'. -->
+<!ELEMENT stop EMPTY>
+<!ATTLIST stop
+          station                   CDATA #REQUIRED
+          alightingClose            CDATA #IMPLIED
+          boardingOpen              CDATA #IMPLIED
+          boardingClose             CDATA #IMPLIED
+          ropeCoupling              CDATA #IMPLIED
+          alightingProfile          CDATA #IMPLIED
+          boardingProfile           CDATA #IMPLIED
+          sharingRule               CDATA #IMPLIED
+          waitingAreaSquareMeters   CDATA #IMPLIED
+          waitingAreaCapacity       CDATA #IMPLIED
+          walkInSeconds             CDATA #IMPLIED>

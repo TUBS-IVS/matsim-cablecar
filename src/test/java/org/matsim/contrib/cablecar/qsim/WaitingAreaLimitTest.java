@@ -46,7 +46,7 @@ import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
 import org.matsim.contrib.cablecar.events.CloseReason;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.qsim.FakeStopEngine.CallOrder;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
@@ -91,7 +91,7 @@ class WaitingAreaLimitTest {
 
 	@Test
 	void noLimitWithoutTheAttribute() {
-		CablecarSpecification spec = CablecarReader.read(WaitingAreaLimitTest.class.getResource("/cablecar/grid-cablecar.xml"));
+		CablecarSpecification spec = CablecarReaderXMLv1.read(WaitingAreaLimitTest.class.getResource("/cablecar/grid-cablecar.xml"));
 		List<RouteStop> withArea = spec.lines().stream().flatMap(l -> l.routes().stream())
 				.flatMap(r -> r.stops().stream()).filter(s -> s.waitingAreaSquareMeters().isPresent()).toList();
 		assertThat(withArea).isNotEmpty().allSatisfy(s -> {

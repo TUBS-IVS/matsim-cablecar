@@ -46,7 +46,7 @@ import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.analysis.CablecarReanalysis;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
@@ -252,7 +252,7 @@ class CablecarDashboardTest {
 		Files.createDirectories(out);
 		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
 		config.controller().setLastIteration(3);
-		CablecarSpecification spec = CablecarReader.read(
+		CablecarSpecification spec = CablecarReaderXMLv1.read(
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFileURL(config.getContext()));
 		int stops = spec.lines().stream().flatMap(line -> line.routes().stream()).mapToInt(route -> route.stops().size()).sum();
 		assertThat(stops).isGreaterThan(1);
