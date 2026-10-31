@@ -27,7 +27,6 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
-import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareClassParameterSet;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
@@ -166,12 +165,6 @@ public final class CablecarScenarioValidator {
 					"qsim.numberOfThreads must be 1, but is " + config.qsim().getNumberOfThreads()));
 		}
 		checkSampleSize(config, problems);
-		if (config.getModules().get(CablecarConfigGroup.GROUP_NAME) instanceof CablecarConfigGroup cablecar
-				&& !Double.isFinite(cablecar.getOutsideWaitingUtilsPerHour())) {
-			// §10.2: the rate scores every walk-in, so NaN or infinity would poison the scores
-			problems.add(new ValidationProblem(Code.WAITING_AREA, "config cablecar",
-					"cablecar.outsideWaitingUtilsPerHour must be finite, but is " + cablecar.getOutsideWaitingUtilsPerHour()));
-		}
 		if (!config.transit().isUseTransit() || !config.transit().isUsingTransitInMobsim()) {
 			problems.add(new ValidationProblem(Code.TRANSIT_OFF, "config transit",
 					"transit.useTransit and transit.usingTransitInMobsim must both be true, but are "
@@ -187,64 +180,17 @@ public final class CablecarScenarioValidator {
 					"swissRailRaptor.transferCalculation must be Initial, because only then Raptor honours the boarding and "
 							+ "alighting flags of the route stops, but is " + transfers));
 		}
-		problems.addAll(validateFare(config));
 		return problems;
 	}
 
 	/**
-	 * Checks the {@code fare} parameter set of the {@code cablecar} group: no negative money, fare classes with
-	 * {@code minAge <= maxAge} and no two classes that share an age.
-	 */
-	public static List<ValidationProblem> validateFare(Config config) {
-		List<ValidationProblem> problems = new ArrayList<>();
-		ConfigGroup group = config.getModules().get(CablecarConfigGroup.GROUP_NAME);
-		if (!(group instanceof CablecarConfigGroup cablecar)) {
-			return problems;
-		}
-		FareParameterSet fare = cablecar.getFareParameters();
-		String where = "config cablecar, parameter set fare";
-		if (fare.getFare() < 0 || Double.isNaN(fare.getFare())) {
-			problems.add(new ValidationProblem(Code.FARE, where, "fare must not be negative, but is " + fare.getFare()));
-		}
-		if (fare.getCablecarSurcharge() < 0 || Double.isNaN(fare.getCablecarSurcharge())) {
-			problems.add(new ValidationProblem(Code.FARE, where,
-					"cablecarSurcharge must not be negative, but is " + fare.getCablecarSurcharge()));
-		}
-		List<FareClassParameterSet> classes = fare.getFareClasses();
-		for (int i = 0; i < classes.size(); i++) {
-			FareClassParameterSet c = classes.get(i);
-			String classWhere = where + ", fareClass " + (i + 1);
-			if (c.getFare() < 0 || Double.isNaN(c.getFare())) {
-				problems.add(new ValidationProblem(Code.FARE, classWhere, "fare must not be negative, but is " + c.getFare()));
-			}
-			if (c.getMinAge() > c.getMaxAge()) {
-				problems.add(new ValidationProblem(Code.FARE, classWhere,
-						"minAge (" + c.getMinAge() + ") must not be above maxAge (" + c.getMaxAge() + ")"));
-			}
-			for (int j = i + 1; j < classes.size(); j++) {
-				FareClassParameterSet other = classes.get(j);
-				if (c.getMinAge() <= other.getMaxAge() && other.getMinAge() <= c.getMaxAge()) {
-					problems.add(new ValidationProblem(Code.FARE, classWhere, "the ages " + c.getMinAge() + " to " + c.getMaxAge()
-							+ " overlap fareClass " + (j + 1) + " with the ages " + other.getMinAge() + " to " + other.getMaxAge()));
-				}
-			}
-		}
-		return problems;
-	}
-
-	/**
-	 * §11.2: a run is allowed at any sample size, but {@code cablecar.sampleSize} must lie in
-	 * [{@value CablecarConfigGroup#MIN_SAMPLE_SIZE}, 1], and capacity learning is refused below 1, because SwissRailRaptor's
-	 * OccupancyTracker sees real riders only. Groups read from a file without their registered classes are plain
+	 * §11.2: capacity learning is refused below a sample size of 1, because SwissRailRaptor's OccupancyTracker sees real
+	 * riders only. The range of {@code cablecar.sampleSize} itself is checked by the config group
+	 * ({@code CablecarConfigGroup.checkConsistency}). Groups read from a file without their registered classes are plain
 	 * {@link ConfigGroup}s; their parameters are read by name.
 	 */
 	private static void checkSampleSize(Config config, List<ValidationProblem> problems) {
 		double f = sampleSize(config);
-		if (!CablecarConfigGroup.isValidSampleSize(f)) {
-			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize must lie in ["
-					+ CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + f));
-			return;
-		}
 		if (f < 1 && useCapacityConstraints(config)) {
 			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize " + f
 					+ " is below 1 while swissRailRaptor.useCapacityConstraints is on; capacity learning sees real riders "
@@ -296,7 +242,7 @@ public final class CablecarScenarioValidator {
 	 * Advice about the fare that never stops a run: {@link Code#FARE} if the surcharge is above 0 and
 	 * {@code surchargeInRouting} is on while {@code swissRailRaptor.useCapacityConstraints} is on. The surcharge then
 	 * stays out of routing, because OccupancyTracker would charge it into the score a second time; the money event stays,
-	 * so the revenue is unchanged. {@link #validateFare} does not count it as a problem.
+	 * so the revenue is unchanged. It is no problem; the fare values themselves are checked by the config group.
 	 */
 	public static List<ValidationProblem> fareWarnings(Config config) {
 		List<ValidationProblem> warnings = new ArrayList<>();

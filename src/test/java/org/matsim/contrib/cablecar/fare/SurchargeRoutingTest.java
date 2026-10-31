@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.fare;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -94,7 +95,7 @@ class SurchargeRoutingTest {
 		assertThat(bindsCalculator(false)).isTrue();
 		assertThat(bindsCalculator(true)).isFalse();
 		Config config = surchargeConfig("warn", 20, true, true);
-		assertThat(CablecarScenarioValidator.validateFare(config)).isEmpty();
+		assertThatCode(config::checkConsistency).doesNotThrowAnyException();
 		assertThat(CablecarScenarioValidator.fareWarnings(config)).singleElement().satisfies(w -> {
 			assertThat(w.code()).isEqualTo(ValidationProblem.Code.FARE);
 			assertThat(w.message()).contains("stays out of routing while capacity learning is on");

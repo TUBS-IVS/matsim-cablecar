@@ -252,9 +252,65 @@ class CablecarConfigGroupTest {
 		assertThatThrownBy(config::checkConsistency).hasMessageContaining("cablecar.evaluation.binMinutes");
 	}
 
+	/** §11.2: the sample size lies in [MIN_SAMPLE_SIZE, 1]. */
+	@Test
+	void aSampleSizeOutOfRangeFailsTheConsistencyCheck() {
+		for (double outside : new double[] { 0.0, 0.0009, -0.5, 1.5, Double.NaN }) {
+			assertInconsistent(g -> g.setSampleSize(outside), "cablecar.sampleSize must lie in [" + CablecarConfigGroup.MIN_SAMPLE_SIZE
+					+ ", 1], but is " + outside);
+		}
+		for (double inside : new double[] { CablecarConfigGroup.MIN_SAMPLE_SIZE, 0.1, 1.0 }) {
+			assertConsistent(g -> g.setSampleSize(inside));
+		}
+	}
+
+	/** §10.2: cablecar.outsideWaitingUtilsPerHour must be finite, so a walk-in never scores NaN or infinity. */
+	@Test
+	void outsideWaitingUtilsPerHourMustBeFinite() {
+		for (double rate : new double[] { 0.0, -1.0, 2.5 }) {
+			assertConsistent(g -> g.setOutsideWaitingUtilsPerHour(rate));
+		}
+		for (double rate : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
+			assertInconsistent(g -> g.setOutsideWaitingUtilsPerHour(rate), "cablecar.outsideWaitingUtilsPerHour must be finite");
+		}
+	}
+
+	/** No negative money, fare classes with minAge <= maxAge, and no two classes that share an age. */
+	@Test
+	void negativeOrOverlappingFareSettingsFailTheConsistencyCheck() {
+		assertConsistent(g -> g.addParameterSet(fare(0, 0, fareClass(11, 18, 0), fareClass(19, 64, 1.0))));
+		assertInconsistent(g -> g.addParameterSet(fare(-1, 0)), "cablecar.fare.fare must not be negative, but is -1.0");
+		assertInconsistent(g -> g.addParameterSet(fare(0, Double.NaN)), "cablecar.fare.cablecarSurcharge must not be negative");
+		assertInconsistent(g -> g.addParameterSet(fare(0, 0, fareClass(65, 200, -0.75))),
+				"cablecar.fare.fareClass.fare must not be negative, but is -0.75");
+		assertInconsistent(g -> g.addParameterSet(fare(0, 0, fareClass(30, 20, 0))),
+				"cablecar.fare.fareClass.minAge (30) must not be above cablecar.fare.fareClass.maxAge (20)");
+		assertInconsistent(g -> g.addParameterSet(fare(0, 0, fareClass(11, 18, 0), fareClass(18, 64, 1.0))),
+				"fareClass 1: the ages 11 to 18 overlap fareClass 2");
+	}
+
 	private static CablecarConfigGroup.FareParameterSet classAttribute(String attribute) {
 		CablecarConfigGroup.FareParameterSet set = new CablecarConfigGroup.FareParameterSet();
 		set.setClassAttribute(attribute);
+		return set;
+	}
+
+	private static CablecarConfigGroup.FareParameterSet fare(double fare, double surcharge,
+			CablecarConfigGroup.FareClassParameterSet... classes) {
+		CablecarConfigGroup.FareParameterSet set = new CablecarConfigGroup.FareParameterSet();
+		set.setFare(fare);
+		set.setCablecarSurcharge(surcharge);
+		for (CablecarConfigGroup.FareClassParameterSet fareClass : classes) {
+			set.addParameterSet(fareClass);
+		}
+		return set;
+	}
+
+	private static CablecarConfigGroup.FareClassParameterSet fareClass(int minAge, int maxAge, double fare) {
+		CablecarConfigGroup.FareClassParameterSet set = new CablecarConfigGroup.FareClassParameterSet();
+		set.setMinAge(minAge);
+		set.setMaxAge(maxAge);
+		set.setFare(fare);
 		return set;
 	}
 

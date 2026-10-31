@@ -13,7 +13,7 @@ The `cablecar` config group has twelve parameters and the parameter sets `fare`,
 | `writeGeometry` | boolean, true | Write the geometry once at startup. A section with one point after removing repeated points is left out, with a warning, because a LineString needs two. |
 | `analysis` | boolean, true | Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off. |
 | `raptorOccupancyFix` | boolean, true | Install the local workaround for matsim-org/matsim-libs#5236. It acts only if `swissRailRaptor.useCapacityConstraints` is on, so with the default (capacity learning off) it changes nothing. Set it to false to test whether MATSim contains the fix; see [Known limitations](limitations.md#capacity-learning). |
-| `outsideWaitingUtilsPerHour` | double, 0 | Utility per hour of waiting outside a full waiting area. A disutility is negative, for example -1. Each walk-in throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` with this rate times the hours outside. One value for all stations; 0 switches it off. Must be finite: NaN or an infinite value stops the run with `WAITING_AREA`. See [Model](model.md#waiting-area-limit). |
+| `outsideWaitingUtilsPerHour` | double, 0 | Utility per hour of waiting outside a full waiting area. A disutility is negative, for example -1. Each walk-in throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` with this rate times the hours outside. One value for all stations; 0 switches it off. Must be finite: the config check refuses NaN or an infinite value. See [Model](model.md#waiting-area-limit). |
 | `sampleSize` | double in [0.001, 1], 1 | The population sample *f*; at least 0.001, which brings 999 companions per agent. Below 1, every agent who joins a cable car queue brings 1/*f* − 1 companions, who queue, take seats, ride and alight like persons but are not MATSim agents. Set it to `qsim.flowCapacityFactor`; the validator warns if they differ. Not supported with capacity learning. See [Model](model.md#samples-below-100-). |
 | `costsFile` | string, none | Path to a cost parameter file, relative to the config file. It replaces the shipped defaults (`cablecar-costs.xml`) key by key; see [Costs](costs.md). A problem in it has the code `COSTS`. |
 | `autoAreaPerPersonSquareMeters` | double > 0, 0.3 | Square meters per waiting person that resolve `waitingAreaCapacity="auto"` of the cable car file: the capacity is floor(`waitingAreaSquareMeters` / this). The default is Flesser's LOS D bound. It is a supply rule, applied when the cable car file is expanded; `output_cablecar.xml` holds the resulting number. See [Stop attributes](#stop-attributes). |
@@ -47,7 +47,7 @@ The settings of the analysis itself are in the parameter set `evaluation`, below
 
 ## Parameter set `evaluation`
 
-The parameter set `evaluation` of the `cablecar` group holds the settings of the cable car analysis. Its defaults are the values the analysis had before they could be set, so a config without the set writes the same files as before. The group always has the set: `output_config.xml` lists it with the values used, and the reanalysis, the dashboard and the figure scripts read them from there. Every value is checked when it is set, and a wrong one stops with a message that names the parameter.
+The parameter set `evaluation` of the `cablecar` group holds the settings of the cable car analysis. Its defaults are the values the analysis had before they could be set, so a config without the set writes the same files as before. The group always has the set: `output_config.xml` lists it with the values used, and the reanalysis, the dashboard and the figure scripts read them from there. Every value is checked by the config check (`Config.checkConsistency`, which the controller runs before the run starts), and a wrong one stops with a message that names the parameter. A list that is not comma-separated numbers is refused when it is read.
 
 | Parameter | Type and default | Meaning |
 |---|---|---|
@@ -76,7 +76,7 @@ The reference trips file is MATSim's `output_trips.csv.gz` (or `.csv`). Its head
 
 ## Parameter set `dashboard`
 
-The parameter set `dashboard` of the `cablecar` group holds the settings of the SimWrapper dashboard ([Dashboard](dashboard.md)). It is part of the core group, so the config needs no SimWrapper class; the dashboard module reads it. Like `evaluation` the group always has it, `output_config.xml` lists it with the values used, and the dashboard command of a finished run reads it from there. The defaults are the values the dashboard had before they could be set. Every value is checked when it is set, and a wrong one stops with a message that names the parameter.
+The parameter set `dashboard` of the `cablecar` group holds the settings of the SimWrapper dashboard ([Dashboard](dashboard.md)). It is part of the core group, so the config needs no SimWrapper class; the dashboard module reads it. Like `evaluation` the group always has it, `output_config.xml` lists it with the values used, and the dashboard command of a finished run reads it from there. The defaults are the values the dashboard had before they could be set. Every value is checked by the config check (`Config.checkConsistency`, which the controller runs before the run starts), and a wrong one stops with a message that names the parameter. A list that is not comma-separated numbers is refused when it is read.
 
 | Parameter | Type and default | Meaning |
 |---|---|---|
@@ -146,7 +146,7 @@ How it charges:
 - **Money events.** `PersonMoneyEvent` with a negative amount, the purpose `pt fare` or `cablecar surcharge`, the transaction partner, and the reference `trip n` (n counts the person's trips in the iteration from 1). An amount of 0 (a free fare class) throws no event. The score adds `marginalUtilityOfMoney` times the amount.
 - **Revenue by line.** `PtFareHandler.revenueByLine()` splits each fare over the rides of the trip by passenger-km: a cable car ride counts the lengths of the network links of its sections, a bus ride the lengths of the links of the transit route between the boarding and the alighting stop's link. The surcharge goes to the cable car line. A ride still on board at the time of asking counts up to the last facility its vehicle arrived at. A trip without any passenger-km splits equally; the log counts these trips.
 
-The validator reports the code `FARE` for a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, and two classes whose ages overlap. With the surcharge in routing and capacity learning on, it gives a warning with the code `FARE`, not a problem: The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. The money event stays, so the revenue is unchanged. The warning is logged once per run, when `CablecarSupplyBuilder.addCablecars` builds the supply.
+The config check refuses a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, two classes whose ages overlap and a blank `classAttribute`, with a message that names the parameter. With the surcharge in routing and capacity learning on, the validator gives a warning with the code `FARE`, not a problem: The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. The money event stays, so the revenue is unchanged. The warning is logged once per run, when `CablecarSupplyBuilder.addCablecars` builds the supply.
 
 ## Required settings
 
@@ -160,12 +160,14 @@ The existing groups stay in charge, and the cable car module never changes them 
 | `qsim.timeStepSize` = 1 | `TIME_STEP` |
 | `controller.mobsim` = `qsim` (no DSim, no Hermes) | `MOBSIM` |
 | `qsim.numberOfThreads` = 1 | `THREADS` |
-| `cablecar.sampleSize` in [0.001, 1], and 1 while `swissRailRaptor.useCapacityConstraints` is on; a `cablecar.sampleSize` other than `qsim.flowCapacityFactor` is only a warning | `SAMPLE_SIZE` |
+| `cablecar.sampleSize` 1 while `swissRailRaptor.useCapacityConstraints` is on; a `cablecar.sampleSize` other than `qsim.flowCapacityFactor` is only a warning | `SAMPLE_SIZE` |
 | `transit.useTransit` and `transit.usingTransitInMobsim` true | `TRANSIT_OFF` |
 | `swissRailRaptor.transferCalculation` = `Initial` (the default); only then Raptor honours the boarding and alighting flags of the route stops | `TRANSFER_CALCULATION` |
 | a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that `TransformationFactory` can transform to WGS84 (a fictional CRS such as `Atlantis` cannot), while `writeGeometry` is on or `writeAnalysisInterval > 0` | `GEO_TRANSFORM` |
 
 The QSim flow capacity is the parameter `flowCapacityFactor` of the module `qsim`; the validator's message calls it `qsim.flowCapFactor` after the Java getter. A run at any sample size is allowed; the cable car keeps its full scale through the companions of `cablecar.sampleSize`.
+
+The values of the `cablecar` group itself are checked by the config check, `Config.checkConsistency`, which the controller runs before the run starts, as for every MATSim config group: the ranges (`sampleSize` in [0.001, 1], `writeAnalysisInterval` >= 0, a finite `outsideWaitingUtilsPerHour`, `autoAreaPerPersonSquareMeters` above 0) and the parameter sets `fare`, `evaluation` and `dashboard`. The message names the parameter. The validator checks what needs the other groups or the cable car file.
 
 A message has one line per problem, for example:
 

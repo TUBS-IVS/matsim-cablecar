@@ -700,38 +700,6 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
-	void negativeOrOverlappingFareSettingsAreProblems() throws Exception {
-		init();
-		assertThat(CablecarScenarioValidator.validateFare(config)).isEmpty();
-
-		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup.FareParameterSet();
-		fare.setFare(-1);
-		fare.setCablecarSurcharge(-0.5);
-		fare.addParameterSet(fareClass(11, 18, 0));
-		fare.addParameterSet(fareClass(18, 64, 1.0));
-		fare.addParameterSet(fareClass(65, 200, -0.75));
-		fare.addParameterSet(fareClass(30, 20, 0));
-		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fare);
-
-		List<ValidationProblem> problems = CablecarScenarioValidator.validateFare(config);
-		assertThat(problems).extracting(ValidationProblem::code).containsOnly(Code.FARE);
-		assertThat(problems).extracting(ValidationProblem::message).anySatisfy(m -> assertThat(m).contains("fare must not be negative, but is -1.0"))
-				.anySatisfy(m -> assertThat(m).contains("cablecarSurcharge must not be negative"))
-				.anySatisfy(m -> assertThat(m).contains("the ages 11 to 18 overlap fareClass 2"))
-				.anySatisfy(m -> assertThat(m).contains("fare must not be negative, but is -0.75"))
-				.anySatisfy(m -> assertThat(m).contains("minAge (30) must not be above maxAge (20)"));
-		assertThat(problemsOfAddCablecars()).extracting(ValidationProblem::code).contains(Code.FARE);
-	}
-
-	private static CablecarConfigGroup.FareClassParameterSet fareClass(int minAge, int maxAge, double fare) {
-		CablecarConfigGroup.FareClassParameterSet set = new CablecarConfigGroup.FareClassParameterSet();
-		set.setMinAge(minAge);
-		set.setMaxAge(maxAge);
-		set.setFare(fare);
-		return set;
-	}
-
-	@Test
 	void unregisteredSbbGroupFails() {
 		Config bare = ConfigUtils.createConfig();
 		assertThat(CablecarScenarioValidator.validateConfig(bare)).extracting(ValidationProblem::code)
@@ -760,8 +728,8 @@ class CablecarScenarioValidatorTest {
 	}
 
 	/**
-	 * §11.2: a run is allowed at any sample size in (0, 1]; a cablecar.sampleSize other than qsim.flowCapFactor is a
-	 * warning, and capacity learning with companions is refused.
+	 * §11.2: a cablecar.sampleSize other than qsim.flowCapFactor is a warning, and capacity learning with companions is
+	 * refused. The range of the sample size is checked by the config group (CablecarConfigGroupTest).
 	 */
 	@Test
 	void sampleSizeChecks() throws Exception {
@@ -783,11 +751,6 @@ class CablecarScenarioValidatorTest {
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
 		assertThat(CablecarScenarioValidator.sampleSizeWarnings(config)).isEmpty();
 
-		for (double outside : new double[] { 0.0, 0.0009, -0.5, 1.5, Double.NaN }) {
-			cablecar.setSampleSize(outside);
-			assertOnly(Code.SAMPLE_SIZE, "config cablecar");
-		}
-
 		// OccupancyTracker sees real riders only: no capacity learning with companions
 		cablecar.setSampleSize(0.1);
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(true);
@@ -797,23 +760,6 @@ class CablecarScenarioValidatorTest {
 		cablecar.setSampleSize(CablecarConfigGroup.MIN_SAMPLE_SIZE);
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(false);
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
-	}
-
-	/** §10.2: cablecar.outsideWaitingUtilsPerHour must be finite, so a walk-in never scores NaN or infinity. */
-	@Test
-	void outsideWaitingUtilsPerHourMustBeFinite() throws Exception {
-		init();
-		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
-		for (double rate : new double[] { 0.0, -1.0, 2.5 }) {
-			cablecar.setOutsideWaitingUtilsPerHour(rate);
-			assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
-		}
-		for (double rate : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
-			cablecar.setOutsideWaitingUtilsPerHour(rate);
-			assertOnly(Code.WAITING_AREA, "config cablecar");
-			assertThat(CablecarScenarioValidator.validateConfig(config)).singleElement()
-					.satisfies(p -> assertThat(p.message()).contains("outsideWaitingUtilsPerHour"));
-		}
 	}
 
 	/** Both settings are read by name from groups loaded without their registered classes. */
@@ -838,9 +784,11 @@ class CablecarScenarioValidatorTest {
 
 		raptor.addParam("useCapacityConstraints", "false");
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		// the range is the config group's: once the group is typed, the consistency check refuses the value
 		cablecar.addParam("sampleSize", "0.0001");
-		assertThat(CablecarScenarioValidator.validateConfig(config)).extracting(ValidationProblem::message)
-				.singleElement().asString().contains("0.001");
+		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		assertThatThrownBy(config::checkConsistency).hasMessageContaining("cablecar.sampleSize").hasMessageContaining("0.001");
 	}
 
 	@Test

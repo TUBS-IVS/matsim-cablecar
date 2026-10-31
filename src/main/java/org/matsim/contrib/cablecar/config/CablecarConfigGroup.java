@@ -198,7 +198,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		return sampleSize >= MIN_SAMPLE_SIZE && sampleSize <= 1;
 	}
 
-	/** The validator reports a value outside [{@value #MIN_SAMPLE_SIZE}, 1] (SAMPLE_SIZE). */
+	/** {@link #checkConsistency} refuses a value outside [{@value #MIN_SAMPLE_SIZE}, 1]. */
 	public void setSampleSize(double sampleSize) {
 		this.sampleSize = sampleSize;
 	}
@@ -294,12 +294,21 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	}
 
 	/**
-	 * The check of the area per person and, through the parameter sets, of the analysis and the dashboard.
-	 * {@code writeAnalysisInterval} is checked by bean validation.
+	 * The checks of the values of the group (the sample size, the walk-in rate and the area per person) and, through the
+	 * parameter sets, of the fare, the analysis and the dashboard. {@code writeAnalysisInterval} is checked by bean validation.
 	 */
 	@Override
 	protected void checkConsistency(Config config) {
 		super.checkConsistency(config);
+		if (!isValidSampleSize(sampleSize)) {
+			throw new IllegalArgumentException("config parameter " + GROUP_NAME + "." + SAMPLE_SIZE + " must lie in ["
+					+ MIN_SAMPLE_SIZE + ", 1], but is " + sampleSize);
+		}
+		if (!Double.isFinite(outsideWaitingUtilsPerHour)) {
+			// §10.2: the rate scores every walk-in, so NaN or infinity would poison the scores
+			throw new IllegalArgumentException("config parameter " + GROUP_NAME + "." + OUTSIDE_WAITING_UTILS_PER_HOUR
+					+ " must be finite, but is " + outsideWaitingUtilsPerHour);
+		}
 		if (!(autoAreaPerPersonSquareMeters > 0) || !Double.isFinite(autoAreaPerPersonSquareMeters)) {
 			throw new IllegalArgumentException("config parameter " + GROUP_NAME + "." + AUTO_AREA_PER_PERSON
 					+ " must be a finite number above 0, but is " + autoAreaPerPersonSquareMeters);
@@ -320,6 +329,13 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			return null;
 		}
 		return getInputFileURL(configContext, costsFile);
+	}
+
+	/** {@code value} must not be negative or NaN; {@code name} is the full name of the parameter. */
+	private static void checkNotNegative(String name, double value) {
+		if (value < 0 || Double.isNaN(value)) {
+			throw new IllegalArgumentException("config parameter " + name + " must not be negative, but is " + value);
+		}
 	}
 
 	/** The pt fare of design section 9.1, the parameter set {@code fare}; the defaults switch the fare off. */
@@ -429,13 +445,27 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			super.addParameterSet(set);
 		}
 
-		/** A class attribute; the validator checks the money and the fare classes (FARE). */
+		/** No negative money, a class attribute, and fare classes (each checked by itself) that share no age. */
 		@Override
 		protected void checkConsistency(Config config) {
 			super.checkConsistency(config);
+			checkNotNegative(name("fare"), fare);
+			checkNotNegative(name("cablecarSurcharge"), cablecarSurcharge);
 			if (classAttribute == null || classAttribute.isBlank()) {
 				throw new IllegalArgumentException("config parameter " + name("classAttribute")
 						+ " must name a person attribute, but is '" + classAttribute + "'");
+			}
+			List<FareClassParameterSet> classes = getFareClasses();
+			for (int i = 0; i < classes.size(); i++) {
+				FareClassParameterSet c = classes.get(i);
+				for (int j = i + 1; j < classes.size(); j++) {
+					FareClassParameterSet other = classes.get(j);
+					if (c.getMinAge() <= other.getMaxAge() && other.getMinAge() <= c.getMaxAge()) {
+						throw new IllegalArgumentException("config parameter set " + GROUP_NAME + "." + TYPE + "."
+								+ FareClassParameterSet.TYPE + " " + (i + 1) + ": the ages " + c.getMinAge() + " to " + c.getMaxAge()
+								+ " overlap fareClass " + (j + 1) + " with the ages " + other.getMinAge() + " to " + other.getMaxAge());
+					}
+				}
 			}
 		}
 
@@ -490,6 +520,18 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 		public void setFare(double fare) {
 			this.fare = fare;
+		}
+
+		/** No negative fare and {@code minAge <= maxAge}. */
+		@Override
+		protected void checkConsistency(Config config) {
+			super.checkConsistency(config);
+			String prefix = GROUP_NAME + "." + FareParameterSet.TYPE + "." + TYPE + ".";
+			checkNotNegative(prefix + "fare", fare);
+			if (minAge > maxAge) {
+				throw new IllegalArgumentException("config parameter " + prefix + "minAge (" + minAge + ") must not be above "
+						+ prefix + "maxAge (" + maxAge + ")");
+			}
 		}
 	}
 
