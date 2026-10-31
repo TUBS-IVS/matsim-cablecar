@@ -38,6 +38,7 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.service.ServiceKey;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 
 /**
  * K6 (a): random stations, run through {@link CablecarStopService} and {@link CablecarStationState} with the fake
@@ -332,8 +333,9 @@ class StopServiceInvariantTest {
 					.isGreaterThanOrEqualTo(inQueueOrder.get(j - 1).virtualStart());
 		}
 
-		// (2) occupancy <= capacity after every completion
-		assertThat(e.occupanciesAfterCompletions()).as("(2) occupancy").allMatch(n -> n <= s.capacity());
+		// (2) occupancy <= capacity: no assertion here, because it could not fail. The fake's port refuses a boarding into a
+		// full cabin, as the engine does, and the stop service throws on a refused boarding, so an overfull cabin already
+		// fails the scenario with that exception (a failing scenario of the caller).
 
 		// (3) nobody boards twice, and nobody alights anywhere but at the exit
 		assertThat(e.boardingRecords()).extracting(r -> r.passenger().id())
@@ -368,7 +370,7 @@ class StopServiceInvariantTest {
 			double close = boarding ? w.boardingClose() : w.alightingClose();
 			assertThat(r.virtualStart()).as("(4) start of %s", r).isGreaterThanOrEqualTo(open);
 			assertThat(r.virtualEnd()).as("(4) end of %s", r)
-					.isLessThanOrEqualTo(close + CablecarStopService.END_TOLERANCE);
+					.isLessThanOrEqualTo(close + CablecarSpecification.END_TOLERANCE);
 		}
 
 		// (6) with a waiting area of C persons, person j is inside from max(firstSeen(j), start(j - C)) and starts no

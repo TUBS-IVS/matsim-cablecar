@@ -143,9 +143,11 @@ public final class CablecarIterationWriter {
 					+ " {} s.", iteration, endTime);
 		}
 		Result result = analysis.finish(endTime);
-		if (analysis.lateEvents() > 0 || analysis.unmatchedEvents() > 0) {
-			LOG.warn("Cable car analysis, iteration {}: {} late events (minute already closed, skipped entirely)"
-					+ " and {} unmatched events (dropped).", iteration, analysis.lateEvents(), analysis.unmatchedEvents());
+		if (analysis.lateEvents() > 0 || analysis.shiftedChangePoints() > 0 || analysis.unmatchedEvents() > 0) {
+			LOG.warn("Cable car analysis, iteration {}: {} of {} events late (their minute already closed; still handled), {} queue"
+					+ " changes counted from the time the queue curve had reached instead of their own, and {} unmatched events"
+					+ " (dropped).", iteration, analysis.lateEvents(), analysis.checkedEvents(), analysis.shiftedChangePoints(),
+					analysis.unmatchedEvents());
 		}
 		CablecarRideAnalysis.Result rideResult = rides.finish();
 		CablecarOperationAnalysis.Result operationResult = operation.finish();

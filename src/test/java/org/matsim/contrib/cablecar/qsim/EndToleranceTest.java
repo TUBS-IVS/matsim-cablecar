@@ -24,8 +24,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 
-/** Service ends within {@link CablecarStopService#END_TOLERANCE} of their close are accepted (K1). */
+/** Service ends within {@link CablecarSpecification#END_TOLERANCE} of their close are accepted (K1). */
 class EndToleranceTest {
 
 	private static ServiceDurationSource constant(double duration) {

@@ -39,7 +39,7 @@ The KPI files and charts add no parameters. They use three settings of other gro
 
 ## Pt fare
 
-The parameter set `fare` of the `cablecar` group charges one pt fare per trip, with an optional surcharge for trips with a cable car ride. `Cablecar.install` always installs it, with or without a cable car; with the fare off (the default) it binds nothing and no money event is thrown.
+The parameter set `fare` of the `cablecar` group charges one pt fare per trip, with an optional surcharge for trips with a cable car ride. `Cablecar.install` always installs it, with or without a cable car; with the fare off (the default: `fare`, `cablecarSurcharge` and the fare of every `fareClass` are 0) it binds nothing and no money event is thrown. Any of them above 0 binds the fare handler, so a general fare of 0 with a class that pays charges that class.
 
 | Parameter | Type and default | Meaning |
 |---|---|---|
@@ -47,7 +47,7 @@ The parameter set `fare` of the `cablecar` group charges one pt fare per trip, w
 | `cablecarSurcharge` | number >= 0, 0 | Extra money per pt trip with at least one cable car ride. |
 | `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge: it adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. |
 | `transactionPartner` | string, `pt operator` | Written into the money events. |
-| parameter set `fareClass` | none | A fare by age: `minAge`, `maxAge` (both inclusive) and `fare`. The age is the person attribute `age`. A person without the attribute, or outside all classes, pays `fare`. |
+| parameter set `fareClass` | none | A fare by age: `minAge`, `maxAge` (both inclusive) and `fare`. The age is the person attribute `age`. A person without the attribute, or outside all classes, pays `fare`. A class that pays charges its persons also when `fare` is 0. |
 
 ```xml
 <module name="cablecar">
@@ -70,7 +70,7 @@ How it charges:
 - **Money events.** `PersonMoneyEvent` with a negative amount, the purpose `pt fare` or `cablecar surcharge`, the transaction partner, and the reference `trip n` (n counts the person's trips in the iteration from 1). An amount of 0 (a free fare class) throws no event. The score adds `marginalUtilityOfMoney` times the amount.
 - **Revenue by line.** `PtFareHandler.revenueByLine()` splits each fare over the rides of the trip by passenger-km: a cable car ride counts the lengths of the network links of its sections, a bus ride the lengths of the links of the transit route between the boarding and the alighting stop's link. The surcharge goes to the cable car line. A ride still on board at the time of asking counts up to the last facility its vehicle arrived at. A trip without any passenger-km splits equally; the log counts these trips.
 
-The validator reports the code `FARE` for a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, and two classes whose ages overlap. With the surcharge in routing and capacity learning on, it gives a warning with the code `FARE`, not a problem: The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. The money event stays, so the revenue is unchanged. `FareModule` checks it at install time too.
+The validator reports the code `FARE` for a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, and two classes whose ages overlap. With the surcharge in routing and capacity learning on, it gives a warning with the code `FARE`, not a problem: The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. The money event stays, so the revenue is unchanged. The warning is logged once per run, when `CablecarSupplyBuilder.addCablecars` builds the supply.
 
 ## Required settings
 
@@ -244,7 +244,7 @@ Route ids should be unique in the whole file. The generated ids start with `cc_`
 | `geometry` | none | At most one per section. Holds the `vertex` elements, at least two. |
 | `vertex` | `station`, or `x` and `y` with an optional `z` | A station vertex names a station and takes no coordinates. A point vertex needs `x` and `y`; `z` is its absolute height. |
 | `support` | `height` | Required. A tower on a point vertex, with its height above ground. At most one per vertex. |
-| `route` | `id`, `firstDeparture`, `lastDeparture`, `headwaySeconds` | All required. The departure times are `hh:mm:ss`; times after 24:00:00 are allowed. `headwaySeconds` is the time between two departures in whole seconds. |
+| `route` | `id`, `firstDeparture`, `lastDeparture`, `headwaySeconds` | All required. The departure times are `hh:mm:ss`; times after 24:00:00 are allowed. `headwaySeconds` is the time between two departures in whole seconds. A line runs at one headway all day, as a cable car runs in daily operation, so all its routes have the same headway, after the technology and `cabins` are applied; and it has one route per direction, from its first to its last station. The validator checks both (`HEADWAY`, `ROUTE_DIRECTION`). |
 | `stop` | `station` and optional attributes | See [Stop attributes](#stop-attributes). Each `stop` is a station visit of the route, in travel order. |
 
 The ids of cabin types, profiles, sharing rules, stations and lines are unique in the file. The ids of sections and routes are unique within their line.
@@ -383,7 +383,8 @@ The validator reports every problem with a code and a location, for example `rou
 | `MISSING_REFERENCE` | A stop that boards has no `boardingProfile`, a stop after the first has no `alightingProfile`, or a profile, rule, cabin type or section is unknown. |
 | `WINDOW_ORDER` | `0 <= alightingClose <= boardingOpen < boardingClose <= ropeCoupling` is violated, the last stop has boarding attributes, a route has fewer than two stops, or `firstDeparture` is before the first `boardingClose`. |
 | `WHOLE_SECONDS` | An offset, `ropeCoupling`, `headwaySeconds`, `travelTimeSeconds`, `firstDeparture` or `lastDeparture` is not a whole second, or `lastDeparture < firstDeparture`. |
-| `HEADWAY` | `headwaySeconds <= 0`. |
+| `HEADWAY` | `headwaySeconds <= 0`, or the routes of a line have different headways (a line runs at one headway). |
+| `ROUTE_DIRECTION` | Two routes of a line run in the same direction, from the same first to the same last station (a line has one route per direction). |
 | `TRAVEL_TIME` | `travelTimeSeconds <= 0` on a section. |
 | `ALIGHTING_BUDGET` | capacity x longest alighting duration > `alightingClose`. Everyone must be able to get off. |
 | `BOARDING_SUPPORT` | Longest boarding duration > `boardingClose - boardingOpen`. A queue head must fit into an empty cabin. |
@@ -397,5 +398,5 @@ The validator reports every problem with a code and a location, for example `rou
 | `ACCESS_TIME` | A station has an `accessSeconds` or `egressSeconds` that is negative or not a whole second. See [Model](model.md#station-access). |
 | `FARE` | A negative fare, surcharge or class fare, a fare class with `minAge` above `maxAge`, or two classes with overlapping ages. With the surcharge in routing and capacity learning on it is a warning, not a problem. See [Pt fare](#pt-fare). |
 | `TECHNOLOGY` | The expansion of a technology fails: a technology or `basedOn` is unknown, `basedOn` forms a cycle, a value that is needed is missing (capacity, headway, rope speed, rope coupling, or a profile for a window), a profile has no finite maximum, `cabins` is below 1, or `cabins` comes with a `headwaySeconds` on a route of the line. All problems are reported together, and the same message only once (a missing profile is not repeated for every stop); the expansion runs before the validator. |
-| `COSTS` | The cost parameter file is wrong: a parameter lacks a value, unit or source, has a status other than `sourced`, `derived` or `unsourced`, a value that is not a number or is negative; a `cablecar` or `busType` block lacks a required parameter; the three capital shares do not add up to 1; a lifetime is not positive; a `lineType` names an unknown bus type; the price level is not `EU` or `US`. All problems are reported together. See [Costs](costs.md). |
-| `PROFILE_PARAMETERS` | The parameters of a distribution cannot be used: a triangular profile needs finite values with `min < max` and `min <= mode <= max`; a gamma profile needs a positive, finite `shape` and `scale`; a lognormal profile needs a finite `mu` and a positive, finite `sigma`. The message names the parameter. The truncation check is skipped for that profile. |
+| `COSTS` | The cost parameter file is wrong: a parameter lacks a value, unit or source, has a status other than `sourced`, `derived` or `unsourced`, a value that is not a number or is negative; a `cablecar` or `busType` block lacks a required parameter (a `cablecar` block also the inputs of its energy mode); the three capital shares do not add up to 1; a lifetime is not positive; a `lineType` names an unknown bus type; the price level is not `EU` or `US`; a `cablecar` element has an unknown attribute, an `energyMode` other than `physics`, `perCabinHour` or `kwPerKm`, a `regeneration` other than `true` or `false`, or regeneration on with another mode than `physics`. All problems are reported together. See [Costs](costs.md). |
+| `PROFILE_PARAMETERS` | The parameters of a distribution cannot be used: a triangular profile needs finite values with `min < max` and `min <= mode <= max`; a gamma profile needs a positive, finite `shape` and `scale`; a lognormal profile needs a finite `mu` and a positive, finite `sigma`; an empirical profile needs at least two finite points that increase in value and in probability, from probability 0 to 1 (the reader checks this for a file; the validator checks it for a specification built in code, and then skips the other checks of that profile). The message names the parameter. The truncation check is skipped for that profile. |

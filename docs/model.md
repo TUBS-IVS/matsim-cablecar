@@ -6,7 +6,7 @@ How a gondola station works in the extension: the windows of a cabin visit, seri
 
 ## Terms
 
-- **Line, route.** A line has one route per direction, for example `SN` and `NS`.
+- **Line, route.** A line has one route per direction, from its first to its last station, for example `SN` and `NS`, and all its routes run at one headway all day, as a cable car runs in daily operation: its cabins share one rope. The validator enforces both (`ROUTE_DIRECTION`, `HEADWAY`).
 - **Station and direction.** Each stop of a route has its own stop facility, and so its own queue. One stop facility is one station and direction.
 - **Visit.** One stop of one cabin at one station.
 - **Queue head.** The first person in queue order who is not yet in service.
@@ -93,7 +93,7 @@ Several cabins of one station and direction may board at the same time from one 
 
 The queue head comes from the station's queue, which is built from the stop's full waiting list (K13). It does not come from the engine's candidate list, which the engine cuts to the cabin's free seats at the start of the call. So a cabin in its closing call does not miss a waiting person whom the station gives to it. An example has capacity 3, people p1 to p4 waiting at 0, and 0.6 s per boarding. Cabin X boards from 0 to 2 and cabin Y from 1 to 6. In its closing call at 2, X completes p2, while its candidate list holds only p2 and p3. In either call order X boards p1, p2 and p4 (at 1.2), and Y boards p3 at 1.0. Before v2, called in vehicle-id order, X closed without p4, and Y boarded p4 at 1.6.
 
-This changes v1 results on purpose: where a closing cabin completes a service while a waiting person lies beyond the engine's cut candidate list, v2 may give that person to another cabin and at another time than v1 did (`ParallelBoardingTest` records both call orders). `DefaultsInvarianceTest` shows that the grid defaults contain no such case: taking the head from the station queue left their fingerprint unchanged.
+This changes v1 results on purpose: where a closing cabin completes a service while a waiting person lies beyond the engine's cut candidate list, v2 may give that person to another cabin and at another time than v1 did (`ParallelBoardingTest` records both call orders). The grid defaults are believed to contain no such case, but no test shows it: the fingerprint of `DefaultsInvarianceTest` was first recorded after this change, so it pins the grid from then on and cannot compare it with v1.
 
 One exception remains, when the queue's virtual time lags behind the clock (a long queue in which services are due before the engine call that completes them). In its closing call a cabin may find the head given to another cabin that the engine has not called yet in that second. Nobody behind the head starts, so the closing cabin leaves without the next person, whom it would have boarded if the engine had called it after the other cabin. The randomized invariant test finds this in about 4 % of random stations, see [Limitations](limitations.md#call-order-at-parallel-boarding).
 

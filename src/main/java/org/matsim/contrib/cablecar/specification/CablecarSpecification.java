@@ -38,6 +38,13 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 	/** Key of the specification as a scenario element. */
 	public static final String ELEMENT_NAME = "cablecarSpecification";
 
+	/**
+	 * Slack in seconds on every comparison of a service end with its close (K1). Sums of constant durations such as
+	 * ten times 0.9 s carry rounding error of a few ulps, which must not refuse a service that fits on paper. The stop
+	 * service, the cabin choice and the validator's budget checks share it, so it lives with the windows it applies to.
+	 */
+	public static final double END_TOLERANCE = 1e-9;
+
 	public CablecarSpecification {
 		cabinTypes = List.copyOf(cabinTypes);
 		profiles = List.copyOf(profiles);
@@ -218,6 +225,7 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 		}
 	}
 
+	/** An empirical distribution; without points its support is {@code NaN}, which the validator reports. */
 	public record Empirical(String id, List<CdfPoint> points, Optional<Truncation> truncation)
 			implements ProfileSpec {
 		public Empirical {
@@ -226,12 +234,18 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 
 		@Override
 		public double supportMin() {
+			if (points.isEmpty()) {
+				return Double.NaN;
+			}
 			double first = points.get(0).value();
 			return truncation.map(t -> Math.max(first, t.min())).orElse(first);
 		}
 
 		@Override
 		public double supportMax() {
+			if (points.isEmpty()) {
+				return Double.NaN;
+			}
 			double last = points.get(points.size() - 1).value();
 			return truncation.map(t -> Math.min(last, t.max())).orElse(last);
 		}

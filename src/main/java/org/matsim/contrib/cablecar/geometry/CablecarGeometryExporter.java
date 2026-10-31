@@ -117,7 +117,8 @@ public final class CablecarGeometryExporter {
 		for (Coord vertex : geometry.vertices()) {
 			coordinates.add(position(toWgs84, vertex, geometry.heightsConsistent()));
 		}
-		// the written coordinates stay as they are; only the count of distinct consecutive points decides
+		// the written coordinates stay as they are; only the count of distinct points over the whole section decides (a
+		// point that repeats anywhere counts once, so A, B, A has two and is kept)
 		long distinct = coordinates.stream().distinct().count();
 		if (distinct < 2) {
 			LOG.warn("cable car section '{}' is left out of {}: it has one point after deduplication", section.id(), FILE);

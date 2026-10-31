@@ -38,6 +38,7 @@ import javax.xml.parsers.ParserConfigurationException;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.Mode;
 import org.matsim.contrib.cablecar.costs.CostParameters.BusCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.Finance;
@@ -73,6 +74,10 @@ public final class CostParametersReader {
 	public static final String DEFAULTS_RESOURCE = "/cablecar/cablecar-costs.xml";
 
 	private static final double SHARE_TOLERANCE = 1e-6;
+
+	/** The attributes a {@code cablecar} element may have. */
+	private static final List<String> CABLECAR_ATTRIBUTES = List.of("technology", "priceLevel", CostParameters.ENERGY_MODE,
+			CostParameters.REGENERATION);
 
 	private CostParametersReader() {
 	}
@@ -122,6 +127,9 @@ public final class CostParametersReader {
 		String financeSource;
 		final Map<String, Map<String, Param>> cablecar = new LinkedHashMap<>();
 		final Map<String, String[]> cablecarKeys = new LinkedHashMap<>();
+		/** The energy modes and regeneration switches the blocks give; a block without the attribute has no entry. */
+		final Map<String, Mode> energyModes = new LinkedHashMap<>();
+		final Map<String, Boolean> regeneration = new LinkedHashMap<>();
 		final Map<String, Map<String, Param>> busTypes = new LinkedHashMap<>();
 		final Map<String, String> lineTypes = new LinkedHashMap<>();
 		PriceLevel level;
@@ -147,6 +155,8 @@ public final class CostParametersReader {
 				cablecar.computeIfAbsent(k, x -> new LinkedHashMap<>()).putAll(params);
 				cablecarKeys.putIfAbsent(k, user.cablecarKeys.get(k));
 			});
+			energyModes.putAll(user.energyModes);
+			regeneration.putAll(user.regeneration);
 			user.busTypes.forEach((k, params) -> busTypes.computeIfAbsent(k, x -> new LinkedHashMap<>()).putAll(params));
 			lineTypes.putAll(user.lineTypes);
 			if (user.level != null) {
@@ -168,8 +178,14 @@ public final class CostParametersReader {
 			cablecar.forEach((k, params) -> {
 				String[] tl = cablecarKeys.get(k);
 				String where = "cablecar " + k;
-				checkCablecar(where, params, problems);
-				cablecars.put(k, new CablecarCosts(tl[0], PriceLevel.valueOf(tl[1]), params));
+				Mode mode = energyModes.getOrDefault(k, Mode.PHYSICS);
+				boolean regenerates = regeneration.getOrDefault(k, false);
+				checkCablecar(where, params, mode, regenerates, problems);
+				if (regenerates && mode != Mode.PHYSICS) {
+					problems.add(problem(where, "regeneration is on, but it applies to the energyMode " + Mode.PHYSICS.id()
+							+ " only, not to " + mode.id()));
+				}
+				cablecars.put(k, new CablecarCosts(tl[0], PriceLevel.valueOf(tl[1]), params, mode, regenerates));
 			});
 			Map<String, BusCosts> buses = new LinkedHashMap<>();
 			busTypes.forEach((id, params) -> {
@@ -190,10 +206,21 @@ public final class CostParametersReader {
 		}
 	}
 
-	private static void checkCablecar(String where, Map<String, Param> params, List<ValidationProblem> problems) {
+	/**
+	 * The parameters a technology needs: the cost parameters of every block, and the inputs of its energy mode (I3), so that a
+	 * block a user adds fails here, when the run starts, and not in the cost model at the end of the first iteration.
+	 */
+	private static void checkCablecar(String where, Map<String, Param> params, Mode mode, boolean regenerates,
+			List<ValidationProblem> problems) {
 		for (String name : sorted(CostParameters.REQUIRED_CABLECAR)) {
 			if (!params.containsKey(name)) {
 				problems.add(problem(where, "missing parameter '" + name + "'"));
+			}
+		}
+		for (String name : CostParameters.cablecarEnergyParameters(mode, regenerates)) {
+			if (!params.containsKey(name)) {
+				problems.add(problem(where, "missing parameter '" + name + "', which energyMode " + mode.id()
+						+ (name.equals(CostParameters.REGEN_EFFICIENCY) ? " with regeneration" : "") + " needs"));
 			}
 		}
 		if (params.keySet().containsAll(List.of(CostParameters.STRUCTURES_SHARE, CostParameters.ELECTROMECHANICAL_SHARE,
@@ -296,6 +323,26 @@ public final class CostParametersReader {
 		String key = CostParameters.key(technology, level);
 		Map<String, Param> params = c.cablecar.computeIfAbsent(key, k -> new LinkedHashMap<>());
 		c.cablecarKeys.put(key, new String[] { technology, level.name() });
+		String where = "costs file " + file + ", cablecar " + key;
+		for (int i = 0; i < e.getAttributes().getLength(); i++) {
+			String name = e.getAttributes().item(i).getNodeName();
+			if (!CABLECAR_ATTRIBUTES.contains(name)) {
+				problems.add(problem(where, "unknown attribute '" + name + "'; a cablecar element takes " + CABLECAR_ATTRIBUTES));
+			}
+		}
+		String mode = attribute(e, CostParameters.ENERGY_MODE);
+		if (mode != null) {
+			Mode.parse(mode).ifPresentOrElse(m -> c.energyModes.put(key, m), () -> problems.add(problem(where, CostParameters.ENERGY_MODE
+					+ " '" + mode + "' is not " + Arrays.stream(Mode.values()).map(Mode::id).toList())));
+		}
+		String regeneration = attribute(e, CostParameters.REGENERATION);
+		if (regeneration != null) {
+			if (regeneration.equals("true") || regeneration.equals("false")) {
+				c.regeneration.put(key, Boolean.parseBoolean(regeneration));
+			} else {
+				problems.add(problem(where, CostParameters.REGENERATION + " '" + regeneration + "' is not true or false"));
+			}
+		}
 		parseParams(e, "cablecar " + key, file, params, CostParameters.KNOWN_CABLECAR, problems);
 	}
 

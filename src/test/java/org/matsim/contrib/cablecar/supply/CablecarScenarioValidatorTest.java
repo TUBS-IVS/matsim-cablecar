@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
@@ -43,7 +44,6 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.io.CablecarWriter;
-import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
@@ -385,6 +385,33 @@ class CablecarScenarioValidatorTest {
 		});
 	}
 
+	/**
+	 * The validator checks an empirical profile itself, as the reader does for a file: a specification built in code gets
+	 * a PROFILE_PARAMETERS problem, not an exception or a silent pass.
+	 */
+	@Test
+	void invalidEmpiricalPointsAreProblemsNotExceptions() throws Exception {
+		init();
+		CablecarSpecification valid = spec;
+		Map<List<CdfPoint>, String> invalid = Map.of(
+				List.of(), "at least two points",
+				List.of(new CdfPoint(1, 0)), "at least two points",
+				List.of(new CdfPoint(1, 0), new CdfPoint(2, 0.9)), "probability 0 and the last probability 1",
+				List.of(new CdfPoint(1, 0), new CdfPoint(3, 0.6), new CdfPoint(2, 1)), "increase in value and in probability",
+				List.of(new CdfPoint(1, 0), new CdfPoint(2, 0.6), new CdfPoint(3, 0.4), new CdfPoint(4, 1)),
+				"increase in value and in probability",
+				List.of(new CdfPoint(1, 0), new CdfPoint(Double.NaN, 0.5), new CdfPoint(3, 1)), "finite");
+		invalid.forEach((points, message) -> {
+			spec = with(valid, replaceProfile(valid, "board", new Empirical("board", points, Optional.empty())), valid.sharingRules(),
+					valid.lines());
+			assertThat(CablecarScenarioValidator.validate(config, spec)).as("points %s", points).singleElement().satisfies(p -> {
+				assertThat(p.code()).isEqualTo(Code.PROFILE_PARAMETERS);
+				assertThat(p.location()).isEqualTo("profile board");
+				assertThat(p.message()).contains(message);
+			});
+		});
+	}
+
 	@Test
 	void missingReferenceFails() throws Exception {
 		init();
@@ -486,6 +513,30 @@ class CablecarScenarioValidatorTest {
 		init();
 		spec = mapRoute(spec, "AC", r -> new Route(r.id(), r.firstDeparture(), r.lastDeparture(), 0, r.stops()));
 		assertOnly(Code.HEADWAY, "route AC");
+	}
+
+	/** A line runs at one headway all day, as its cabins share one rope: routes with different headways are a HEADWAY problem. */
+	@Test
+	void routesOfALineAtDifferentHeadwaysFail() throws Exception {
+		init();
+		spec = mapRoute(spec, "CA", r -> new Route(r.id(), r.firstDeparture(), r.lastDeparture(), 20, r.stops()));
+		assertOnly(Code.HEADWAY, "line L1");
+		assertThat(problemsOfAddCablecars()).singleElement().satisfies(p -> assertThat(p.message()).contains("one headway")
+				.contains("route AC 12 s").contains("route CA 20 s"));
+	}
+
+	/** A line has one route per direction, from its first to its last station: a second one is a ROUTE_DIRECTION problem. */
+	@Test
+	void twoRoutesInOneDirectionFail() throws Exception {
+		init();
+		Line line = spec.lines().get(0);
+		Route ac = line.routes().get(0);
+		Route again = new Route("AC2", ac.firstDeparture(), ac.lastDeparture(), ac.headwaySeconds(), ac.stops());
+		spec = with(spec, spec.profiles(), spec.sharingRules(), List.of(new Line(line.id(), line.cabinTypeId(), line.technology(),
+				line.sections(), List.of(ac, line.routes().get(1), again))));
+		assertOnly(Code.ROUTE_DIRECTION, "line L1");
+		assertThat(problemsOfAddCablecars()).singleElement().satisfies(p -> assertThat(p.message())
+				.contains("one route per direction").contains("AC, AC2").contains("from A to C"));
 	}
 
 	@Test
@@ -743,7 +794,7 @@ class CablecarScenarioValidatorTest {
 		assertOnly(Code.SAMPLE_SIZE, "config cablecar");
 		cablecar.setSampleSize(1.0);
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
-		cablecar.setSampleSize(Companions.MIN_SAMPLE_SIZE);
+		cablecar.setSampleSize(CablecarConfigGroup.MIN_SAMPLE_SIZE);
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(false);
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
 	}

@@ -65,9 +65,9 @@ import org.matsim.vehicles.MatsimVehicleReader;
  * <p>
  * Every iteration asked for writes its per-iteration files into {@code it.N} of the output directory, and the
  * over-iteration files of the iterations asked for go into its root. Every iteration asked for gets its full files,
- * whatever {@code writeAnalysisInterval} of the run was. The iterations must be strictly ascending. The history starts at the first iteration given,
- * which is also the baseline of the mode before. The charts follow {@code controller.createGraphsInterval} of the run,
- * with the last iteration given as the last one.
+ * whatever {@code writeAnalysisInterval} of the run was. The iterations must be strictly ascending. The history starts
+ * at the first iteration given, which is also the baseline of the mode before. The charts follow
+ * {@code controller.createGraphsInterval} of the run, with the last iteration given as the last one.
  *
  * <p>
  * Command line: {@code --run <dir> --iterations 0,50,100 [--out <dir>]}; the default output directory is
@@ -156,7 +156,7 @@ public final class CablecarReanalysis {
 		CostModel costModel = new CostModel(costParameters, spec, scenario.getNetwork(), scenario.getTransitSchedule(),
 				scenario.getTransitVehicles(), group.getSampleSize());
 		PtFareHandler fareHandler = null;
-		if (group.getFareParameters().getFare() > 0 || group.getFareParameters().getCablecarSurcharge() > 0) {
+		if (group.getFareParameters().chargesAnything()) {
 			fareHandler = new PtFareHandler(scenario, EventsUtils.createEventsManager());
 			if (!group.getFareParameters().getFareClasses().isEmpty()) {
 				LOG.warn("the fare has age classes, but the re-analysis has no population: the general fare is taken for the"

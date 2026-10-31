@@ -32,6 +32,8 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import org.matsim.api.core.v01.Id;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
@@ -147,8 +149,8 @@ public final class CablecarStationState {
 		if (!firstSeen.isEmpty()) {
 			throw new IllegalStateException("the companions must be configured before the first observation");
 		}
-		if (!Companions.isValidSampleSize(sampleSize)) {
-			throw new IllegalArgumentException("the sample size must lie in [" + Companions.MIN_SAMPLE_SIZE + ", 1], but is "
+		if (!CablecarConfigGroup.isValidSampleSize(sampleSize)) {
+			throw new IllegalArgumentException("the sample size must lie in [" + CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is "
 					+ sampleSize);
 		}
 		this.sampleSize = sampleSize;
@@ -421,7 +423,7 @@ public final class CablecarStationState {
 	Optional<BoardingCabin> chooseCabin(PassengerRef head, double duration) {
 		return boardingCabins.stream()
 				.filter(BoardingCabin::hasFreeSeat)
-				.filter(c -> c.earliestStart(head) + duration <= c.boardingClose() + CablecarStopService.END_TOLERANCE)
+				.filter(c -> c.earliestStart(head) + duration <= c.boardingClose() + CablecarSpecification.END_TOLERANCE)
 				.min(Comparator.comparingDouble((BoardingCabin c) -> c.earliestStart(head))
 						.thenComparingDouble(BoardingCabin::boardingClose)
 						.thenComparing(BoardingCabin::vehicleId));

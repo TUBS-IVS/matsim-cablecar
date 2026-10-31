@@ -389,6 +389,13 @@ class CablecarXmlTest {
 		URL url = variant("no-headway.xml", " headwaySeconds=\"12\">", ">");
 		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("missing attribute 'headwaySeconds'").hasMessageContaining("route 'AC'");
+		URL noCabinType = variant("no-cabin-type.xml", "<line id=\"L1\" cabinType=\"cabin10\">", "<line id=\"L1\">");
+		assertThatThrownBy(() -> CablecarReader.read(noCabinType)).isInstanceOf(CablecarFormatException.class)
+				.hasMessage("missing attribute 'cabinType' on line 'L1'");
+		URL noTravelTime = variant("no-travel-time.xml", "<section id=\"BC\" from=\"B\" to=\"C\" travelTimeSeconds=\"240\"/>",
+				"<section id=\"BC\" from=\"B\" to=\"C\"/>");
+		assertThatThrownBy(() -> CablecarReader.read(noTravelTime)).isInstanceOf(CablecarFormatException.class)
+				.hasMessage("missing attribute 'travelTimeSeconds' on section 'BC'");
 	}
 
 	@Test

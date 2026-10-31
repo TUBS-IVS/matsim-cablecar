@@ -20,13 +20,16 @@ package org.matsim.contrib.cablecar.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -34,8 +37,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
-import org.matsim.contrib.cablecar.fare.FareModule;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.fare.FareModule;
 import org.matsim.contrib.cablecar.io.CablecarWriter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
@@ -50,7 +53,10 @@ class CablecarReanalysisTest {
 	private static final List<String> OVER_ITERATION = List.of("cablecar_stats.csv", "cablecar_station_stats.csv",
 			"cablecar_mode_shift.csv");
 
-	/** Per iteration: three v1 files, passengers, trajectories, the vehicle animation, the six day CSVs and the two cost files. */
+	/**
+	 * Per iteration: three v1 files, passengers, trajectories, the vehicle animation, the six day CSVs and the two cost
+	 * files.
+	 */
 	private static final int FILES_PER_ITERATION = 13;
 
 	@RegisterExtension
@@ -80,19 +86,46 @@ class CablecarReanalysisTest {
 		assertThat(Files.readString(run.resolve("ITERS/it.1/1.cablecar_stations.csv"))).contains(";12;");
 	}
 
-	/** The reanalysis binds no fare handler: the money events of the run are not thrown again, and no file holds them. */
+	/**
+	 * The reanalysis charges the fares again only for the fare revenue of the cost files: its fare handler's money events go
+	 * nowhere, so every file equals the live one, the fare revenue of all lines adds up to the money the run's events
+	 * charged (not twice that), and no events or money file is written.
+	 */
 	@Test
-	void theReanalysisAddsNoMoneyEvents() throws IOException {
+	void theReanalysisChargesTheFaresOnlyForTheRevenue() throws IOException {
 		Path run = liveRun("fare", null, ";", 13, 1.5);
-		assertThat(eventsText(run.resolve("ITERS/it.1/1.events.xml.zst"))).contains("type=\"personMoney\"");
+		String events = eventsText(run.resolve("ITERS/it.1/1.events.xml.zst"));
+		double charged = moneyCharged(events);
+		assertThat(charged).as("the run charged fares").isPositive();
 		Path out = Path.of(utils.getOutputDirectory(), "re-fare");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+		assertThat(fareRevenueOfAllLines(out.resolve("it.1/1.cablecar_costs.csv"))).isCloseTo(charged, within(1e-9));
 		try (Stream<Path> files = Files.walk(out)) {
 			assertThat(files.filter(Files::isRegularFile).map(p -> p.getFileName().toString().toLowerCase()))
 				.noneMatch(n -> n.contains("event") || n.contains("money"));
 		}
+	}
+
+	/** The money that the {@code personMoney} events of an events file charged, as a positive amount. */
+	private static double moneyCharged(String events) {
+		Matcher money = Pattern.compile("<event [^>]*type=\"personMoney\"[^>]*>").matcher(events);
+		double charged = 0;
+		while (money.find()) {
+			Matcher amount = Pattern.compile("amount=\"([^\"]+)\"").matcher(money.group());
+			assertThat(amount.find()).isTrue();
+			charged -= Double.parseDouble(amount.group(1));
+		}
+		return charged;
+	}
+
+	/** The sum of {@code fareRevenue} over the rows of a {@code ;}-delimited cost file. */
+	private static double fareRevenueOfAllLines(Path costs) throws IOException {
+		List<String> lines = Files.readAllLines(costs);
+		int column = List.of(lines.getFirst().split(";", -1)).indexOf("fareRevenue");
+		assertThat(column).isNotNegative();
+		return lines.stream().skip(1).mapToDouble(l -> Double.parseDouble(l.split(";", -1)[column])).sum();
 	}
 
 	private static String eventsText(Path file) throws IOException {
@@ -140,7 +173,10 @@ class CablecarReanalysisTest {
 		assertThat(Files.mismatch(run.resolve("ITERS/it.1/1.cablecar_energy.csv"), out.resolve("it.1/1.cablecar_energy.csv"))).isEqualTo(-1L);
 	}
 
-	/** A run from before the file existed: the reanalysis falls back to the shipped defaults with a warning, and does not fail. */
+	/**
+	 * A run from before the file existed: the reanalysis falls back to the shipped defaults with a warning, and does not
+	 * fail.
+	 */
 	@Test
 	void withoutTheCostParametersFileTheReanalysisUsesTheDefaults() throws IOException {
 		Path user = Path.of(utils.getOutputDirectory(), "user-costs2.xml");

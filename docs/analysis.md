@@ -34,6 +34,8 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 
 A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
 
+**Events out of order (K7).** The analysis expects the events in time order, as the events manager of a run delivers them. An event whose minute is already closed (the minute ends before the last event time minus the longest boarding window and one second) is counted as late and still handled: its queue entry, its service and its wait count in their own minutes, and no trip is left open. Only its change of the queue curve, if the curve is already integrated past its time, counts from the time the curve has reached, in that minute. Every iteration with such events logs one warning with the late events among all events, the queue changes counted later than their time, and the unmatched events. The grid test runs have none.
+
 ## `cablecar_stations.csv`
 
 One row per stop facility:
@@ -323,7 +325,7 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 - **Every iteration gets full files.** The reanalysis writes all per-iteration files for every iteration given, whatever `writeAnalysisInterval` of the run was. The iterations must be strictly ascending, without duplicates. All events files are looked up before anything is written, so a missing file stops the tool at once.
 - **End of the iteration.** There is no mobsim, so the end is `qsim.endTime` of the run's `output_config.xml` if it is defined and not before the last event, else the time of the last event (logged as a warning). A live run uses the end of the mobsim, so the two can differ when `qsim.endTime` is undefined.
 - **Costs.** The two cost files are written too, from the same events. The cost parameters are those the run wrote as `output_cablecar-costs.xml`; a run from before that file existed has none, and the shipped defaults stand in with a warning. The fare revenue comes from a fare handler that sees the events again; it has no population, so a fare with age classes gives the general fare there (logged).
-- **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run.
+- **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run. The run id comes from the run's config: the tool reads `output_config.xml`, else the single `<runId>.output_config.xml` of the run directory; with none, or with more than one prefixed config (two runs in one directory), it stops and says how many it found.
 - **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run.
 - **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.
 

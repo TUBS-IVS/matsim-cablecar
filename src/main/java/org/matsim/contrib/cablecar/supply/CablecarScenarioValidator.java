@@ -20,7 +20,9 @@
 package org.matsim.contrib.cablecar.supply;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
@@ -28,12 +30,12 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareClassParameterSet;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
-import org.matsim.contrib.cablecar.qsim.CablecarStopService;
-import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Empirical;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.LogNormal;
@@ -232,15 +234,15 @@ public final class CablecarScenarioValidator {
 
 	/**
 	 * §11.2: a run is allowed at any sample size, but {@code cablecar.sampleSize} must lie in
-	 * [{@value Companions#MIN_SAMPLE_SIZE}, 1], and capacity learning is refused below 1, because SwissRailRaptor's
+	 * [{@value CablecarConfigGroup#MIN_SAMPLE_SIZE}, 1], and capacity learning is refused below 1, because SwissRailRaptor's
 	 * OccupancyTracker sees real riders only. Groups read from a file without their registered classes are plain
 	 * {@link ConfigGroup}s; their parameters are read by name.
 	 */
 	private static void checkSampleSize(Config config, List<ValidationProblem> problems) {
 		double f = sampleSize(config);
-		if (!Companions.isValidSampleSize(f)) {
+		if (!CablecarConfigGroup.isValidSampleSize(f)) {
 			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize must lie in ["
-					+ Companions.MIN_SAMPLE_SIZE + ", 1], but is " + f));
+					+ CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + f));
 			return;
 		}
 		if (f < 1 && useCapacityConstraints(config)) {
@@ -373,7 +375,7 @@ public final class CablecarScenarioValidator {
 		}
 		double needed = capacity * profile.get().supportMax();
 		double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
-		if (needed > window + CablecarStopService.END_TOLERANCE) {
+		if (needed > window + CablecarSpecification.END_TOLERANCE) {
 			warnings.add(new ValidationProblem(Code.BOARDING_BUDGET, where, "capacity " + capacity + " x longest boarding "
 					+ profile.get().supportMax() + " s = " + needed + " s exceeds the boarding window of " + window
 					+ " s, so a full cabin cannot board"));
@@ -382,6 +384,12 @@ public final class CablecarScenarioValidator {
 
 	private static void checkProfile(ProfileSpec profile, List<ValidationProblem> problems) {
 		String where = "profile " + profile.id();
+		Optional<String> parameters = parameterProblem(profile);
+		if (profile instanceof Empirical && parameters.isPresent()) {
+			// the points give the support of an empirical profile, so nothing else can be checked without valid points
+			problems.add(new ValidationProblem(Code.PROFILE_PARAMETERS, where, parameters.get()));
+			return;
+		}
 		if (!profile.bounded()) {
 			problems.add(new ValidationProblem(Code.UNBOUNDED_PROFILE, where,
 					"the distribution is unbounded; give it a truncation (design section 5.2)"));
@@ -389,7 +397,6 @@ public final class CablecarScenarioValidator {
 			problems.add(new ValidationProblem(Code.NON_POSITIVE_DURATION, where,
 					"service times must be positive, but the smallest possible value is " + profile.supportMin()));
 		}
-		Optional<String> parameters = parameterProblem(profile);
 		if (parameters.isPresent()) {
 			problems.add(new ValidationProblem(Code.PROFILE_PARAMETERS, where, parameters.get()));
 			return; // the distribution cannot be built, so there is no truncation to check
@@ -404,10 +411,17 @@ public final class CablecarScenarioValidator {
 		}
 	}
 
-	/** The first parameter of the profile that the distribution cannot take, or empty if they are all valid. */
+	/**
+	 * The first parameter of the profile that the distribution cannot take, or empty if they are all valid. An empirical
+	 * profile is checked here as the reader checks one from a file, so that a specification built in code gets a problem
+	 * instead of an exception.
+	 */
 	private static Optional<String> parameterProblem(ProfileSpec profile) {
+		if (profile instanceof Empirical e) {
+			return empiricalProblem(e.points());
+		}
 		if (profile instanceof Triangular t) {
-			if (!(isFinite(t.min()) && isFinite(t.mode()) && isFinite(t.max()))) {
+			if (!(Double.isFinite(t.min()) && Double.isFinite(t.mode()) && Double.isFinite(t.max()))) {
 				return Optional.of("triangular min, mode and max must be finite, but are " + t.min() + ", " + t.mode() + " and " + t.max());
 			}
 			if (!(t.min() < t.max() && t.min() <= t.mode() && t.mode() <= t.max())) {
@@ -422,7 +436,7 @@ public final class CablecarScenarioValidator {
 				return Optional.of("gamma scale must be positive and finite, but is " + g.scale());
 			}
 		} else if (profile instanceof LogNormal l) {
-			if (!isFinite(l.mu())) {
+			if (!Double.isFinite(l.mu())) {
 				return Optional.of("lognormal mu must be finite, but is " + l.mu());
 			}
 			if (!isPositiveFinite(l.sigma())) {
@@ -432,8 +446,31 @@ public final class CablecarScenarioValidator {
 		return Optional.empty();
 	}
 
-	private static boolean isFinite(double value) {
-		return Double.isFinite(value);
+	/** At least two finite points, from probability 0 to 1, increasing in value and in probability. */
+	private static Optional<String> empiricalProblem(List<CdfPoint> points) {
+		if (points.size() < 2) {
+			return Optional.of("an empirical profile needs at least two points, but has " + points.size());
+		}
+		for (CdfPoint p : points) {
+			if (!(Double.isFinite(p.value()) && Double.isFinite(p.cumulativeProbability()))) {
+				return Optional.of("empirical points must be finite, but one is (" + p.value() + ", " + p.cumulativeProbability() + ")");
+			}
+		}
+		double first = points.getFirst().cumulativeProbability();
+		double last = points.getLast().cumulativeProbability();
+		if (first != 0.0 || last != 1.0) {
+			return Optional.of("the first empirical point must have probability 0 and the last probability 1, but they have "
+					+ first + " and " + last);
+		}
+		for (int i = 1; i < points.size(); i++) {
+			CdfPoint before = points.get(i - 1);
+			CdfPoint p = points.get(i);
+			if (!(p.value() > before.value() && p.cumulativeProbability() > before.cumulativeProbability())) {
+				return Optional.of("empirical points must increase in value and in probability, but (" + p.value() + ", "
+						+ p.cumulativeProbability() + ") follows (" + before.value() + ", " + before.cumulativeProbability() + ")");
+			}
+		}
+		return Optional.empty();
 	}
 
 	private static boolean isPositiveFinite(double value) {
@@ -486,6 +523,45 @@ public final class CablecarScenarioValidator {
 		for (Route route : line.routes()) {
 			checkRoute(spec, line, cabin.map(CabinType::capacity), route, problems);
 		}
+		checkOneHeadway(line, problems);
+		checkOneRoutePerDirection(line, problems);
+	}
+
+	/**
+	 * A line runs at one headway all day, as a cable car runs in daily operation: its cabins share one rope. The routes
+	 * whose headway is positive are compared (a headway of 0 or less is reported on its route). The check sees the
+	 * headways after the expansion of technologies and {@code cabins}.
+	 */
+	private static void checkOneHeadway(Line line, List<ValidationProblem> problems) {
+		List<Route> timed = line.routes().stream().filter(r -> r.headwaySeconds() > 0).toList();
+		if (timed.stream().mapToDouble(Route::headwaySeconds).distinct().count() > 1) {
+			problems.add(new ValidationProblem(Code.HEADWAY, "line " + line.id(), "a line runs at one headway all day, as its "
+					+ "cabins share one rope, but its routes have " + String.join(", ", timed.stream()
+							.map(r -> "route " + r.id() + " " + seconds(r.headwaySeconds()) + " s").toList())));
+		}
+	}
+
+	/** A line has one route per direction, the direction being the first and the last station of the route. */
+	private static void checkOneRoutePerDirection(Line line, List<ValidationProblem> problems) {
+		Map<String, List<String>> byDirection = new LinkedHashMap<>();
+		for (Route route : line.routes()) {
+			if (route.stops().isEmpty()) {
+				continue;
+			}
+			String direction = "from " + route.stops().getFirst().stationId() + " to " + route.stops().getLast().stationId();
+			byDirection.computeIfAbsent(direction, d -> new ArrayList<>()).add(route.id());
+		}
+		byDirection.forEach((direction, routes) -> {
+			if (routes.size() > 1) {
+				problems.add(new ValidationProblem(Code.ROUTE_DIRECTION, "line " + line.id(), "a line has one route per "
+						+ "direction, but the routes " + String.join(", ", routes) + " all run " + direction));
+			}
+		});
+	}
+
+	/** Seconds without a fraction for a whole number, as the file writes them. */
+	private static String seconds(double value) {
+		return value == Math.rint(value) && Math.abs(value) < 1e15 ? Long.toString((long) value) : Double.toString(value);
 	}
 
 	private static void checkRoute(CablecarSpecification spec, Line line, Optional<Integer> capacity, Route route,
@@ -568,14 +644,14 @@ public final class CablecarScenarioValidator {
 		}
 		if (index > 0 && alighting.isPresent() && capacity.isPresent() && Double.isFinite(alighting.get().supportMax())) {
 			double needed = capacity.get() * alighting.get().supportMax();
-			if (needed > stop.alightingClose() + CablecarStopService.END_TOLERANCE) {
+			if (needed > stop.alightingClose() + CablecarSpecification.END_TOLERANCE) {
 				problems.add(new ValidationProblem(Code.ALIGHTING_BUDGET, where, "capacity " + capacity.get() + " x longest alighting "
 						+ alighting.get().supportMax() + " s = " + needed + " s exceeds alightingClose " + stop.alightingClose()));
 			}
 		}
 		if (boards && boarding.isPresent() && Double.isFinite(boarding.get().supportMax()) && stop.boardingOpen().isPresent() && stop.boardingClose().isPresent()) {
 			double window = stop.boardingClose().getAsDouble() - stop.boardingOpen().getAsDouble();
-			if (boarding.get().supportMax() > window + CablecarStopService.END_TOLERANCE) {
+			if (boarding.get().supportMax() > window + CablecarSpecification.END_TOLERANCE) {
 				problems.add(new ValidationProblem(Code.BOARDING_SUPPORT, where, "longest boarding " + boarding.get().supportMax()
 						+ " s exceeds the boarding window of " + window + " s"));
 			}
