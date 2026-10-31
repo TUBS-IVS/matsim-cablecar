@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.google.inject.Guice;
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
@@ -126,7 +127,7 @@ class CostModuleTest {
 		return Double.parseDouble(row[header.indexOf("fareRevenue")]);
 	}
 
-	/** Collects the messages that {@link CostModule} logs. */
+	/** Collects the warnings that {@link CostModule} logs. */
 	private static final class Capture extends AbstractAppender implements AutoCloseable {
 
 		private final List<String> messages;
@@ -137,7 +138,7 @@ class CostModuleTest {
 			this.messages = messages;
 			start();
 			context.getConfiguration().addAppender(this);
-			context.getConfiguration().getLoggerConfig(CostModule.class.getName()).addAppender(this, null, null);
+			context.getConfiguration().getLoggerConfig(CostModule.class.getName()).addAppender(this, Level.WARN, null);
 			context.updateLoggers();
 		}
 
