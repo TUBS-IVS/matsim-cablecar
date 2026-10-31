@@ -2,26 +2,77 @@
 
 [← Documentation index](README.md)
 
-The `cablecar` config group has twelve parameters and the parameter sets `fare`, `evaluation` and `dashboard`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
+This page lists every setting of the cable car contrib: what it does, its default and where you set it. You change a setting only when you need another value, because every setting except `cablecarFile` has a default.
+
+## Quick start
+
+The smallest cable car config is one line in your MATSim `config.xml`:
+
+```xml
+<module name="cablecar">
+	<param name="cablecarFile" value="cablecar.xml" />
+</module>
+```
+
+`cablecar.xml` describes the cable car, see [The `cablecar.xml` format](#the-cablecarxml-format). The path is relative to the config file. Everything else keeps its default. How to add the cable car to a run in Java is in [Getting started](getting-started.md#activation).
+
+To change a value, add a `param` line to the module. For example, this writes the per-iteration analysis files every 10th iteration and keeps the rest:
+
+```xml
+<module name="cablecar">
+	<param name="cablecarFile" value="cablecar.xml" />
+	<param name="writeAnalysisInterval" value="10" />
+</module>
+```
+
+The example runners also take values on the command line, see [Command line](#command-line).
+
+## What can I set, and where
+
+| What | Where | Details |
+|---|---|---|
+| The cable car itself: stations, lines, cabins, times | the file `cablecar.xml` | [The `cablecar.xml` format](#the-cablecarxml-format) |
+| The run: file names, output switches, sample size | module `cablecar` of the config | [Config group `cablecar`](#config-group-cablecar) |
+| The analysis: bins, wait and area grades, baseline of the mode shift | parameter set `evaluation` of the module `cablecar` | [Parameter set `evaluation`](#parameter-set-evaluation) |
+| The SimWrapper dashboard: zoom, radius, colors | parameter set `dashboard` of the module `cablecar` | [Parameter set `dashboard`](#parameter-set-dashboard) |
+| The pt fare and the cable car surcharge | parameter set `fare` of the module `cablecar` | [Pt fare](#pt-fare) |
+| Costs: prices, lifetimes, energy | a cost file, named by `costsFile` | [Costs](costs.md) |
+| Other MATSim settings that the contrib reads or requires | the usual MATSim modules | [Other MATSim settings](#other-matsim-settings), [Required settings](#required-settings) |
+| Options of the programs | the command line | [Command line](#command-line) |
+| What you cannot set | | [Fixed in the model](#fixed-in-the-model) |
 
 ## Config group `cablecar`
 
-| Parameter | Type and default | Meaning |
-|---|---|---|
-| `cablecarFile` | string, required for `CablecarSupplyBuilder.addCablecars` | Path to `cablecar.xml`, relative to the config file. A run without a cable car (only the fare) needs none. |
-| `writeAnalysisInterval` | int >= 0, 1 | Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (`cablecar_stats.csv` and others) are written in every iteration. Operation and events are not affected. |
-| `writeGeometry` | boolean, true | Write the geometry once at startup. A section with one point after removing repeated points is left out, with a warning, because a LineString needs two. |
-| `analysis` | boolean, true | Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off. |
-| `raptorOccupancyFix` | boolean, true | Install the local workaround for matsim-org/matsim-libs#5236. It acts only if `swissRailRaptor.useCapacityConstraints` is on, so with the default (capacity learning off) it changes nothing. Set it to false to test whether MATSim contains the fix; see [Known limitations](limitations.md#capacity-learning). |
-| `outsideWaitingUtilsPerHour` | double, 0 | Utility per hour of waiting outside a full waiting area. A disutility is negative, for example -1. Each walk-in throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` with this rate times the hours outside. One value for all stations; 0 switches it off. Must be finite: the config check refuses NaN or an infinite value. See [Model](model.md#waiting-area-limit). |
-| `sampleSize` | double in [0.001, 1], 1 | The population sample *f*; at least 0.001, which brings 999 companions per agent. Below 1, every agent who joins a cable car queue brings 1/*f* − 1 companions, who queue, take seats, ride and alight like persons but are not MATSim agents. Set it to `qsim.flowCapacityFactor`; the validator warns if they differ. Not supported with capacity learning. See [Model](model.md#samples-below-100-). |
-| `costsFile` | string, none | Path to a cost parameter file, relative to the config file. It replaces the shipped defaults (`cablecar-costs.xml`) key by key; see [Costs](costs.md). A problem in it has the code `COSTS`. |
-| `autoAreaPerPersonSquareMeters` | double > 0, 0.3 | Square meters per waiting person that resolve `waitingAreaCapacity="auto"` of the cable car file: the capacity is floor(`waitingAreaSquareMeters` / this). The default is Flesser's LOS D bound. It is a supply rule, applied when the cable car file is expanded; `output_cablecar.xml` holds the resulting number. See [Stop attributes](#stop-attributes). |
-| `writePassengerFile` | boolean, true | Write `cablecar_passengers.csv.gz` in the iterations that write the analysis files. The wait bins of `cablecar_waits.csv` do not need it. |
-| `writeTrajectories` | boolean, true | Write the cabin trajectories, `cablecar_trajectories.json`, in the iterations that write the analysis files. |
-| `writeVehicleAnimation` | boolean, true | Write the cabin animation, `cablecar_vehicles.json.gz`, in the iterations that write the analysis files. With it off the dashboard shows a text block in place of the cabin animation; see [Dashboard](dashboard.md). |
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `cablecarFile` | string | `none` | Path to `cablecar.xml`, relative to the config file; needed to add cable cars. |
+| `writeAnalysisInterval` | int, 0 or more | `1` | Write the per-iteration analysis files and charts in the first and last iteration and every n-th one; 0 switches them off. |
+| `writeGeometry` | boolean | `true` | Write the geometry of the cable car once at startup. |
+| `analysis` | boolean | `true` | Switch the whole cable car analysis on or off. |
+| `raptorOccupancyFix` | boolean | `true` | Install the local workaround for a MATSim bug in capacity learning. |
+| `outsideWaitingUtilsPerHour` | number | `0` | Utility per hour of waiting outside a full waiting area; 0 switches it off. |
+| `sampleSize` | number, 0.001 to 1 | `1` | The population sample of the run, so that the cable car keeps its full scale. |
+| `costsFile` | string | `none` | Path to your own cost file, relative to the config file. |
+| `autoAreaPerPersonSquareMeters` | number, above 0 | `0.3` | Square meters per waiting person that turn `waitingAreaCapacity="auto"` into a number. |
+| `writePassengerFile` | boolean | `true` | Write `cablecar_passengers.csv.gz` in the iterations that write analysis files. |
+| `writeTrajectories` | boolean | `true` | Write the cabin trajectories, `cablecar_trajectories.json`, in those iterations. |
+| `writeVehicleAnimation` | boolean | `true` | Write the cabin animation, `cablecar_vehicles.json.gz`, in those iterations. |
 
-In a config file the group looks like this (`costsFile` is optional; `my-costs.xml` stands for your own file, not for the shipped defaults, which need no entry):
+Details:
+
+- **`cablecarFile`.** A run without a cable car, only with the fare, needs none. `CablecarSupplyBuilder.addCablecars` fails with `cablecar.cablecarFile is required` if it is missing.
+- **`writeAnalysisInterval`.** The over-iteration files (`cablecar_stats.csv` and others) are written in every iteration. Operation and events are not affected. The last iteration is the one the controller reports as last, so a run that a termination criterion ends early still writes its last iteration. The cabin trajectories are written in the same iterations. The config check rejects a negative value.
+- **`writeGeometry`.** A section with one point after removing repeated points is left out, with a warning, because a LineString needs two.
+- **`analysis`.** Off binds no analysis handler, listener or file, including the KPI files (the over-iteration files and the per-iteration files and charts). The geometry is still written if `writeGeometry` is on. Operation and events are not affected. Calibration runs switch it off.
+- **`raptorOccupancyFix`.** It is the workaround for matsim-org/matsim-libs#5236 and acts only if `swissRailRaptor.useCapacityConstraints` is on, so with the default (capacity learning off) it changes nothing. Set it to false to test whether MATSim contains the fix; see [Known limitations](limitations.md#capacity-learning).
+- **`outsideWaitingUtilsPerHour`.** A disutility is negative, for example -1. Each walk-in throws a `PersonScoreEvent` of kind `cablecarOutsideWaiting` with this rate times the hours outside. One value for all stations. It must be finite: the config check refuses NaN or an infinite value. See [Model](model.md#waiting-area-limit).
+- **`sampleSize`.** The population sample *f*; at least 0.001, which brings 999 companions per agent. Below 1, every agent who joins a cable car queue brings 1/*f* − 1 companions, who queue, take seats, ride and alight like persons but are not MATSim agents. Set it to `qsim.flowCapacityFactor`; the validator warns if they differ. Not supported with capacity learning. See [Model](model.md#samples-below-100-).
+- **`costsFile`.** It replaces the shipped defaults (`cablecar-costs.xml`) key by key; see [Costs](costs.md). A problem in it has the code `COSTS`.
+- **`autoAreaPerPersonSquareMeters`.** The capacity is floor(`waitingAreaSquareMeters` / this value). The default is Flesser's LOS D bound. It is a supply rule, applied when the cable car file is expanded; `output_cablecar.xml` holds the resulting number. See [Stop attributes](#stop-attributes).
+- **`writePassengerFile`.** The wait bins of `cablecar_waits.csv` do not need the file.
+- **`writeVehicleAnimation`.** With it off the dashboard shows a text block in place of the cabin animation; see [Dashboard](dashboard.md).
+
+The `cablecar` module with all its parameters (`costsFile` is optional; `my-costs.xml` stands for your own file, not for the shipped defaults, which need no entry):
 
 ```xml
 <module name="cablecar">
@@ -41,21 +92,29 @@ In a config file the group looks like this (`costsFile` is optional; `my-costs.x
 </module>
 ```
 
-The config check rejects a negative `writeAnalysisInterval`; `addCablecars` fails with `cablecar.cablecarFile is required` if the file is missing. The cabin trajectories are written in the same iterations as the per-iteration analysis files.
-
-The settings of the analysis itself are in the parameter set `evaluation`, below. The KPI files and charts also use three settings of other groups: `controller.createGraphsInterval` decides in which iterations the charts are drawn (0 switches them off), `global.defaultDelimiter` is the separator of every CSV file, and `controller.firstIteration` is the baseline of the mode before in `cablecar_mode_shift.csv`, unless `evaluation.modeShiftBaselineTrips` names the trips of a reference run. The last iteration is the one the controller reports as last, so a run that a termination criterion ends early still writes its last iteration. The files and charts are in [Analysis](analysis.md).
+The KPI files and charts also use settings of other modules, listed under [Other MATSim settings](#other-matsim-settings). The files and charts are in [Analysis](analysis.md).
 
 ## Parameter set `evaluation`
 
-The parameter set `evaluation` of the `cablecar` group holds the settings of the cable car analysis. Its defaults are the values the analysis had before they could be set, so a config without the set writes the same files as before. The group always has the set: `output_config.xml` lists it with the values used, and the reanalysis, the dashboard and the figure scripts read them from there. Every value is checked by the config check (`Config.checkConsistency`, which the controller runs before the run starts), and a wrong one stops with a message that names the parameter. A list that is not comma-separated numbers is refused when it is read.
+The parameter set `evaluation` holds the settings of the cable car analysis. Its defaults are the values the analysis had before they could be set, so a config without the set writes the same files as before.
 
-| Parameter | Type and default | Meaning |
-|---|---|---|
-| `waitBoundsMinutes` | 5 numbers > 0, strictly ascending, comma-separated; `5,10,15,20,30` | The waits in minutes at which Flesser's waiting time grades B, C, D, E and F begin: a wait below the first is A. They grade the waits (`losA` … `losF`, the `los` column of the passengers file) and give the LOS markers of the wait charts and the dashboard. |
-| `areaBoundsSquareMeters` | 5 numbers > 0, strictly descending, comma-separated; `1.2,0.9,0.7,0.3,0.2` | The square meters per waiting person down to which the area grades A, B, C, D and E reach; below the last is F. The fourth, the LOS D bound, also gives `requiredArea` (bound × `maxWaiting`) and the LOS D/E marker of the queue charts. |
-| `peakWindowMinutes` | int > 0, 60 | Length of the peak window of a station, the window with the most queue entries: `peakHourStart`, `peakLos*`, `queueAtPeakHourEnd` and `drainMinutesAfterPeakHour`. The columns keep their names. |
-| `binMinutes` | int that divides 60, 15 | Width of the bins of `cablecar_boardings.csv` and `cablecar_waits.csv`, of their day charts and of the dashboard's wait chart. |
-| `modeShiftBaselineTrips` | string, none | Path, relative to the config file, to the `output_trips.csv.gz` of a reference run, for example the same scenario without the cable car. The mode before of a cable car trip is then the `main_mode` of the row with the same `person` and `trip_number`. None: the trips of the first iteration of the run. See [Analysis](analysis.md#definitions) for both cases. |
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `waitBoundsMinutes` | 5 numbers, ascending | `5,10,15,20,30` | The waits in minutes at which the waiting time grades B to F begin. |
+| `areaBoundsSquareMeters` | 5 numbers, descending | `1.2,0.9,0.7,0.3,0.2` | The square meters per waiting person down to which the area grades A to E reach. |
+| `peakWindowMinutes` | int, above 0 | `60` | Length of the peak window of a station. |
+| `binMinutes` | int, divides 60 | `15` | Width of the bins of the boarding and wait files and charts. |
+| `modeShiftBaselineTrips` | string | `none` | Path to the trips file of a reference run, the baseline of the mode before. |
+
+Details:
+
+- **`waitBoundsMinutes`.** Flesser's waiting time grades: a wait below the first value is A. They grade the waits (`losA` … `losF`, the `los` column of the passengers file) and give the LOS markers of the wait charts and the dashboard. Numbers above 0, strictly ascending, comma-separated.
+- **`areaBoundsSquareMeters`.** Numbers above 0, strictly descending, comma-separated; below the last is F. The fourth, the LOS D bound, also gives `requiredArea` (bound × `maxWaiting`) and the LOS D/E marker of the queue charts.
+- **`peakWindowMinutes`.** The peak window is the window with the most queue entries: `peakHourStart`, `peakLos*`, `queueAtPeakHourEnd` and `drainMinutesAfterPeakHour`. The columns keep their names.
+- **`binMinutes`.** It sets the bins of `cablecar_boardings.csv` and `cablecar_waits.csv`, of their day charts and of the dashboard's wait chart.
+- **`modeShiftBaselineTrips`.** The mode before of a cable car trip is the `main_mode` of the row with the same `person` and `trip_number` in this file, for example the `output_trips.csv.gz` of the same scenario without the cable car. Without it, the baseline is the trips of the first iteration of the run. See [Analysis](analysis.md#definitions) for both cases.
+
+The group always has the set: `output_config.xml` lists it with the values used, and the reanalysis, the dashboard and the figure scripts read them from there. Every value is checked by the config check (`Config.checkConsistency`, which the controller runs before the run starts), and a wrong one stops with a message that names the parameter. A list that is not comma-separated numbers is refused when it is read.
 
 ```xml
 <module name="cablecar">
@@ -70,22 +129,31 @@ The parameter set `evaluation` of the `cablecar` group holds the settings of the
 </module>
 ```
 
-On the command line of `RunCablecarSiouxFalls` and `CablecarReanalysis` a parameter of the set is addressed as `--config:cablecar.evaluation[*=*].<param>=<value>`, for example `--config:cablecar.evaluation[*=*].binMinutes=30`; `[*=*]` selects the one set.
+The reference trips file is MATSim's `output_trips.csv.gz` (or `.csv`). Its header must have the columns `person`, `trip_number` and `main_mode`; the delimiter (`;`, `,` or a tab) is found from the header. MATSim numbers the trips of a plan from 1 between activities that are not stage activities, as the analysis does. A trip the file lacks, or whose `main_mode` is empty, has the mode before `unknown`. A relative path is resolved against the directory of the config file when the file is read; the config itself is not changed, so `output_config.xml` holds the path as it was given. A URL (`file:/...`) is used as written. The reanalysis resolves a relative path against the run directory, where `output_config.xml` lies, and stops before it writes anything if no file is there.
 
-The reference trips file is MATSim's `output_trips.csv.gz` (or `.csv`). Its header must have the columns `person`, `trip_number` and `main_mode`; the delimiter (`;`, `,` or a tab) is found from the header. MATSim numbers the trips of a plan from 1 between activities that are not stage activities, as the analysis does. A trip the file lacks, or whose `main_mode` is empty, has the mode before `unknown`. A relative path is resolved against the directory of the config file when the file is read; the config itself is not changed, so `output_config.xml` holds the path as it was given. A URL (`file:/...`) is used as written. The reanalysis resolves a relative path against the run directory, where `output_config.xml` lies, and stops before it writes anything if no file is there; give the file with `--config:cablecar.evaluation[*=*].modeShiftBaselineTrips=<path>`.
+Note: on the command line a parameter of the set is addressed as `--config:cablecar.evaluation[*=*].<param>=<value>`, for example `--config:cablecar.evaluation[*=*].binMinutes=30`; `[*=*]` selects the one set.
 
 ## Parameter set `dashboard`
 
-The parameter set `dashboard` of the `cablecar` group holds the settings of the SimWrapper dashboard ([Dashboard](dashboard.md)). It is part of the core group, so the config needs no SimWrapper class; the dashboard module reads it. Like `evaluation` the group always has it, `output_config.xml` lists it with the values used, and the dashboard command of a finished run reads it from there. The defaults are the values the dashboard had before they could be set. Every value is checked by the config check (`Config.checkConsistency`, which the controller runs before the run starts), and a wrong one stops with a message that names the parameter. A list that is not comma-separated numbers is refused when it is read.
+The parameter set `dashboard` holds the settings of the SimWrapper dashboard ([Dashboard](dashboard.md)). It is part of the core group, so the config needs no SimWrapper class; the dashboard module reads it. The defaults are the values the dashboard had before they could be set.
 
-| Parameter | Type and default | Meaning |
-|---|---|---|
-| `enabled` | boolean, true | A run with SimWrapper gets the cable car dashboard if its config has a `cablecarFile` and this is true. The dashboard command of a finished run ignores it. |
-| `flowMapZoom` | int 1 to 22, 11 | Zoom of the flow map of the Riders tab; 11 shows a city. |
-| `waitingRadiusMeters` | number 5 to 50, 50 | Radius in metres of the dots of the waiting points of the Live tab; 50 is the largest the view accepts. |
-| `waitingBreakpoints` | 3 numbers > 0, strictly ascending, comma-separated; `1,5,20` | The numbers of waiting people that separate the four colors of the waiting points: below the first (grey), then up to the second (cyan), the third (violet) and above (magenta). An assumption of the dashboard, not a standard. |
-| `cablecarColor` | `#RRGGBB`, `#00E5FF` | Color of the cable car in the pt network view of the Live tab. |
-| `otherPtColor` | `#RRGGBB`, `#888888` | Color of the other pt lines in the same view. |
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | boolean | `true` | Whether a run with SimWrapper gets the cable car dashboard. |
+| `flowMapZoom` | int, 1 to 22 | `11` | Zoom of the flow map of the Riders tab. |
+| `waitingRadiusMeters` | number, 5 to 50 | `50` | Radius in meters of the dots of the waiting points of the Live tab. |
+| `waitingBreakpoints` | 3 numbers, ascending | `1,5,20` | The numbers of waiting people at which the color of a waiting point changes. |
+| `cablecarColor` | `#RRGGBB` | `#00E5FF` | Color of the cable car in the pt network view of the Live tab. |
+| `otherPtColor` | `#RRGGBB` | `#888888` | Color of the other pt lines in the same view. |
+
+Details:
+
+- **`enabled`.** The dashboard is added if the config has a `cablecarFile` and this is true. The dashboard command of a finished run ignores it.
+- **`flowMapZoom`.** 11 shows a city.
+- **`waitingRadiusMeters`.** 50 is the largest radius the view accepts.
+- **`waitingBreakpoints`.** Numbers above 0, strictly ascending, comma-separated. They separate the four colors of the waiting points: below the first (grey), then up to the second (cyan), the third (violet) and above (magenta). An assumption of the dashboard, not a standard.
+
+The group always has the set, `output_config.xml` lists it with the values used, and the dashboard command of a finished run reads it from there. Every value is checked by the config check, and a wrong one stops with a message that names the parameter.
 
 ```xml
 <module name="cablecar">
@@ -100,30 +168,31 @@ The parameter set `dashboard` of the `cablecar` group holds the settings of the 
 </module>
 ```
 
-On the command line a parameter is addressed as `--config:cablecar.dashboard[*=*].<param>=<value>`, for example `--config:cablecar.dashboard[*=*].enabled=false`.
-
-## Fixed in the model
-
-Some values are part of the model or of the output format and cannot be set:
-
-- The 20 min benchmark and the 60 min trip condition of Flesser et al. (2024): the 20 min is part of the column name `waitsAtLeast20Min`, and output columns keep their names.
-- The percentiles 50 and 95 (the columns `waitMedian` and `waitP95`).
-- The minute and clock-hour grids, numerical tolerances, physical constants, file and event names, id prefixes and mode strings; the one-door service channel and the FIFO order of the queue (the model definition); one cable car file per run; one fare per pt trip and the revenue split by passenger-km (design section 9); the currency and price-year rules, capex per km and staffing per technology of the costs ([Costs](costs.md)); the sizes and colours of the PNG charts.
-- No standing room in a cabin: the capacity is the total, and the stop service uses it.
-- `walkInSeconds` (10 s by default) is set per stop in the cable car file, `outsideWaitingUtilsPerHour` once in the group.
+Note: on the command line a parameter is addressed as `--config:cablecar.dashboard[*=*].<param>=<value>`, for example `--config:cablecar.dashboard[*=*].enabled=false`.
 
 ## Pt fare
 
-The parameter set `fare` of the `cablecar` group charges one pt fare per trip, with an optional surcharge for trips with a cable car ride. `CablecarModule` installs it in a run with a cable car, `Cablecar.install` in a run without one; with the fare off (the default: `fare`, `cablecarSurcharge` and the fare of every `fareClass` are 0) it binds nothing and no money event is thrown. Any of them above 0 binds the fare handler, so a general fare of 0 with a class that pays charges that class.
+The parameter set `fare` charges one pt fare per trip, with an optional surcharge for trips with a cable car ride. With the fare off (the default: `fare`, `cablecarSurcharge` and the fare of every `fareClass` are 0) it binds nothing and no money event is thrown. Any of them above 0 binds the fare handler, so a general fare of 0 with a class that pays charges that class. `CablecarModule` installs it in a run with a cable car, `Cablecar.install` in a run without one.
 
-| Parameter | Type and default | Meaning |
-|---|---|---|
-| `fare` | number >= 0, 0 (off) | Money per pt trip. |
-| `cablecarSurcharge` | number >= 0, 0 | Extra money per pt trip with at least one cable car ride. |
-| `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge: it adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. |
-| `transactionPartner` | string, `pt operator` | Written into the money events. |
-| `classAttribute` | string, `age` | The person attribute, a whole number, that selects the `fareClass`. |
-| parameter set `fareClass` | none | A fare by age: `minAge` (default 0), `maxAge` (default no limit; both inclusive) and `fare` (default 0). The age is the person attribute that `classAttribute` names, `age` by default. A person without the attribute, or outside all classes, pays `fare`. A class that pays charges its persons also when `fare` is 0. |
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `fare` | number, 0 or more | `0` | Money per pt trip; 0 means no general fare. |
+| `cablecarSurcharge` | number, 0 or more | `0` | Extra money per pt trip with at least one cable car ride. |
+| `surchargeInRouting` | boolean | `true` | Whether the pt router sees the surcharge. |
+| `transactionPartner` | string | `pt operator` | The transaction partner written into the money events. |
+| `classAttribute` | string | `age` | The person attribute, a whole number, that selects the fare class. |
+
+`surchargeInRouting` adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time.
+
+### Fare classes
+
+A parameter set `fareClass` inside `fare` sets a fare by age. The age is the person attribute that `classAttribute` names. A person without the attribute, or outside all classes, pays `fare`. A class that pays charges its persons also when `fare` is 0. There may be any number of classes, and their ages must not overlap.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `minAge` | int | `0` | Youngest age of the class, inclusive. |
+| `maxAge` | int | `no limit` | Oldest age of the class, inclusive. |
+| `fare` | number, 0 or more | `0` | Money per pt trip for the persons of the class, instead of the general fare. |
 
 ```xml
 <module name="cablecar">
@@ -139,14 +208,137 @@ The parameter set `fare` of the `cablecar` group charges one pt fare per trip, w
 </module>
 ```
 
-How it charges:
+### How the fare is charged
 
 - **One fare per trip.** A trip runs from one real activity to the next; stage activities such as `pt interaction` do not end it. Transfers inside a trip are free, bus to bus and bus to cable car. A trip with transit rides pays at its first boarding, a trip of walk legs only pays nothing, and the transit drivers never pay.
 - **Surcharge.** One surcharge per trip with a cable car ride, thrown at the first cable car boarding, however many cable car rides the trip has. It does not depend on the fare class: a person of a free class pays the surcharge too.
 - **Money events.** `PersonMoneyEvent` with a negative amount, the purpose `pt fare` or `cablecar surcharge`, the transaction partner, and the reference `trip n` (n counts the person's trips in the iteration from 1). An amount of 0 (a free fare class) throws no event. The score adds `marginalUtilityOfMoney` times the amount.
 - **Revenue by line.** `PtFareHandler.revenueByLine()` splits each fare over the rides of the trip by passenger-km: a cable car ride counts the lengths of the network links of its sections, a bus ride the lengths of the links of the transit route between the boarding and the alighting stop's link. The surcharge goes to the cable car line. A ride still on board at the time of asking counts up to the last facility its vehicle arrived at. A trip without any passenger-km splits equally; the log counts these trips.
 
-The config check refuses a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, two classes whose ages overlap and a blank `classAttribute`, with a message that names the parameter. With the surcharge in routing and capacity learning on, the validator gives a warning with the code `FARE`, not a problem: The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. The money event stays, so the revenue is unchanged. The warning is logged once per run, when `CablecarSupplyBuilder.addCablecars` builds the supply.
+The config check refuses a negative fare, surcharge or class fare, a class with `minAge` above `maxAge`, two classes whose ages overlap and a blank `classAttribute`, with a message that names the parameter. With the surcharge in routing and capacity learning on, the validator gives a warning with the code `FARE`, not a problem: the money event stays, so the revenue is unchanged. The warning is logged once per run, when `CablecarSupplyBuilder.addCablecars` builds the supply.
+
+## Other MATSim settings
+
+The contrib reads these keys of other MATSim modules and never changes them silently. The ones that must have a certain value are also in [Required settings](#required-settings).
+
+| Key | What the contrib does with it |
+|---|---|
+| `controller.createGraphsInterval` | Decides in which iterations the charts are drawn; 0 switches them off. |
+| `controller.firstIteration` | The first iteration, which always writes the analysis files; also the baseline of the mode before unless `evaluation.modeShiftBaselineTrips` names a reference run. |
+| `controller.runId` | Prefix of the output files, also in the reanalysis. |
+| `global.defaultDelimiter` | The separator of every CSV file. |
+| `global.randomSeed` | Seed of the keyed service time draws and of the sample of `--sample`. |
+| `global.coordinateSystem` | Places the geometry on the map; if it cannot be transformed to WGS84, the cable car file needs a `geoAnchor`. |
+| `qsim.startTime`, `qsim.endTime` | The start is checked against the first cabin arrival; the end closes the iteration of the reanalysis. |
+| `qsim.flowCapacityFactor`, `qsim.storageCapacityFactor` | Should equal `cablecar.sampleSize`; the option `--sample` sets all three. |
+| `transitRouter.additionalTransferTime`, `transitRouter.maxBeelineWalkConnectionDistance` | The shortest walk time and the radius of the transfers at stations that have access or egress times. |
+| `routing` walk parameters (`teleportedModeSpeed`, `beelineDistanceFactor` of `transit_walk`, `non_network_walk` or `walk`) | The walk speed of the same station transfers. |
+| `swissRailRaptor.useCapacityConstraints` | Capacity learning; needs `cablecar.sampleSize` 1 and decides whether `raptorOccupancyFix` acts. |
+| `swissRailRaptor.transferCalculation` | Must be `Initial`. |
+| `scoring.marginalUtilityOfMoney` | Turns the money of the fare and the surcharge into score. |
+
+## Command line
+
+A `--config:<module>.<param>=<value>` argument sets a value as `config.xml` does; for a parameter set the form is `--config:cablecar.evaluation[*=*].<param>=<value>`, as in the notes above.
+
+### `RunCablecarSiouxFalls`
+
+The runner of the Sioux Falls example, a `MATSimApplication`:
+
+```
+[run] [--config <file>] [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
+      [--runId <id>] [--sample <f>] --iterations <n> [--config:<module>.<param>=<value> ...]
+```
+
+| Option | Meaning |
+|---|---|
+| `run` | The MATSimApplication command that runs the scenario; the runner adds it when it is missing. |
+| `--config <file>` | The MATSim config; default `scenarios/siouxfalls/config.xml`. |
+| `--output <dir>` | The output directory, `controller.outputDirectory`; required. |
+| `--iterations <n>` | The last iteration, `controller.lastIteration`; required. |
+| `--cablecar <file>` | The cable car file, replaces `cablecarFile`. |
+| `--no-cablecar` | Run without a cable car, with the fare of the config; not combinable with `--cablecar`. |
+| `--yaml <file>` | Config values in the YAML form of MATSimApplication. |
+| `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
+| `--runId <id>` | Run id; it prefixes the output files. |
+| `--sample <f>` | Run a population sample *f*, 0.001 to 1; see [Samples](samples.md). |
+| `--config:<module>.<param>=<value>` | Set any config parameter. |
+| `--post-processing <enabled\|disabled\|post_process_only>` | From MATSimApplication; only `post_process_only` changes anything: it skips the simulation. |
+| `--help`, `-h` | Print the options and exit. |
+| `--version`, `-V` | From MATSimApplication; print the version information and exit. |
+
+The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. The `--yaml` file may only name modules, parameter sets and parameters that the config knows, must hold at least one value and must not set a value that `--iterations`, `--output` or `--runId` replaces; the run logs the mode constants it uses. `--config:` overrides of `controller.lastIteration`, `controller.outputDirectory` and (with `--runId`) `controller.runId` are refused, because the option would replace them. A path in a `--config:` override is resolved like any config value, relative to the directory of the config file. Besides `run`, MATSimApplication offers the commands `gui`, `help <command>` and `generate-completion`. A wrong option or value stops the runner before the simulation with a non-zero exit code.
+
+**The config file wins over the runner.** The runner sets these values before it reads the file, so a value the file gives replaces each of them:
+
+| Key | The runner's value |
+|---|---|
+| `controller.overwriteFiles` | `deleteDirectoryIfExists` |
+| `controller.compressionType` | `gzip` |
+| `controller.writeEventsInterval` | `50` |
+| `controller.writePlansInterval` | `50` |
+| `cablecar.writeAnalysisInterval` | `10` |
+
+After the file the runner sets the values of its own options (`--cablecar`, `--plans`, `--sample`) and what the cable car needs: `transit.routingAlgorithmType` `SwissRailRaptor` and `cablecar` as the only mode of `SBBPt.deterministicServiceModes`. Then MATSimApplication applies, in this order, the `--yaml` file, the `--config:` overrides, and `--iterations`, `--output` and `--runId`; each step wins over the ones before it. More in [Getting started](getting-started.md#sioux-falls-example).
+
+### `CablecarReanalysis`
+
+Analyses a finished run again from its events files, without a new simulation ([Analysis](analysis.md)):
+
+```
+org.matsim.contrib.cablecar.analysis.CablecarReanalysis --run <dir> --iterations 0,50,100 [--out <dir>] [--config:<module>.<param>=<value> ...]
+```
+
+| Option | Meaning |
+|---|---|
+| `--run <dir>` | The directory of the finished run; required. |
+| `--iterations <list>` | The iterations to analyse, comma-separated and ascending; required. |
+| `--out <dir>` | The output directory; default `<run>/cablecar-reanalysis`. |
+| `--config:<module>.<param>=<value>` | Override a setting of the run's `output_config.xml`, for example `--config:cablecar.evaluation[*=*].binMinutes=30`. |
+
+### `CablecarDashboardCli`
+
+Writes the dashboard of a finished run ([Dashboard](dashboard.md)):
+
+```
+org.matsim.contrib.cablecar.simwrapper.CablecarDashboardCli --run <dir> [--out <dir>] [--iteration N] [--no-reanalysis]
+```
+
+| Option | Meaning |
+|---|---|
+| `--run <dir>` | The directory of the finished run; required. |
+| `--out <dir>` | Where the dashboard file goes; default the run directory. |
+| `--iteration N` | The iteration to show; default the last iteration with analysis files. |
+| `--no-reanalysis` | Fail instead of analysing a run that has no analysis files. |
+
+### `RunCablecarExample`
+
+The grid example in the test sources ([Getting started](getting-started.md)):
+
+```
+org.matsim.contrib.cablecar.examples.RunCablecarExample --profile fixed|routed|learning --output <dir>
+```
+
+| Option | Meaning |
+|---|---|
+| `--profile <name>` | `fixed` (handcrafted routes), `routed` (SwissRailRaptor routes the travelers) or `learning` (capacity learning and ten iterations); required. |
+| `--output <dir>` | The output directory; required. |
+
+## Fixed in the model
+
+Some values are part of the model or of the output format and cannot be set. The reason is given with each.
+
+- **The 20 min benchmark and the 60 min trip condition** of Flesser et al. (2024). The benchmark comes from the study, and the 20 min is part of the column name `waitsAtLeast20Min`; output columns keep their names.
+- **The percentiles 50 and 95.** They are in the column names `waitMedian` and `waitP95`.
+- **File and event names, id prefixes, mode strings, column names.** Other programs and your scripts read them.
+- **Minute and clock-hour grids, numerical tolerances and physical constants.** They are the definition of the output, not a choice of the study.
+- **The one-door service channel and the FIFO order of the queue.** They are the model definition, see [Model](model.md).
+- **One cable car file per run.** The supply, the validator and the analysis all work from one specification.
+- **One fare per pt trip, and the revenue split by passenger-km.** See [Pt fare](#pt-fare); the fare is a trip price, not a ride price.
+- **The currency and price-year rules, the capex per km and the staffing per technology of the costs.** They come with the sources of the cost file, see [Costs](costs.md).
+- **The sizes and colours of the PNG charts.** They keep the charts comparable between runs.
+- **No standing room in a cabin.** The capacity is the total number of places, and the stop service uses it.
+- **`walkInSeconds` (10 s by default) and `outsideWaitingUtilsPerHour`.** They have no extra setting: `walkInSeconds` is set per stop in the cable car file, and `outsideWaitingUtilsPerHour` once in the `cablecar` group.
 
 ## Required settings
 
@@ -323,11 +515,11 @@ Route ids should be unique in the whole file. The generated ids start with `cc_`
 | `technology` | `id`, optional `basedOn`, `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile`, `ropeCouplingSeconds` | See [Technologies](#technologies). |
 | `station` | `id`, `x`, `y`, optional `name`, `z`, `accessSeconds`, `egressSeconds` | `x` and `y` are in the scenario's coordinate system. `name` defaults to the id. `z` is an absolute height. `accessSeconds` and `egressSeconds` are whole seconds, not negative; see [Station access and egress times](#station-access-and-egress-times). |
 | `line` | `id`, `cabinType`, optional `technology`, `cabins` | `id` is required. `cabinType` is the id of a `cabinType` and is required unless the line names a `technology`. See [Technologies](#technologies). |
-| `section` | `id`, `from`, `to`, `travelTimeSeconds`, optional `distanceMeters` | `from` and `to` are station ids. `travelTimeSeconds` is the travel time in whole seconds. `distanceMeters` is the operational distance; without it the distance is the straight line between the two stations. A route may run a section in either direction. |
+| `section` | `id`, `from`, `to`, optional `travelTimeSeconds`, `distanceMeters` | `from` and `to` are station ids. `travelTimeSeconds` is the travel time in whole seconds; it is required unless the line names a [technology](#technologies), which gives it from the rope speed. `distanceMeters` is the operational distance; without it the distance is the straight line between the two stations. A route may run a section in either direction. |
 | `geometry` | none | At most one per section. Holds the `vertex` elements, at least two. |
 | `vertex` | `station`, or `x` and `y` with an optional `z` | A station vertex names a station and takes no coordinates. A point vertex needs `x` and `y`; `z` is its absolute height. |
 | `support` | `height` | Required. A tower on a point vertex, with its height above ground. At most one per vertex. |
-| `route` | `id`, `firstDeparture`, `lastDeparture`, `headwaySeconds` | All required. The departure times are `hh:mm:ss`; times after 24:00:00 are allowed. `headwaySeconds` is the time between two departures in whole seconds. A line runs at one headway all day, as a cable car runs in daily operation, so all its routes have the same headway, after the technology and `cabins` are applied; and it has one route per direction, from its first to its last station. The validator checks both (`HEADWAY`, `ROUTE_DIRECTION`). |
+| `route` | `id`, `firstDeparture`, `lastDeparture`, optional `headwaySeconds` | `id`, `firstDeparture` and `lastDeparture` are required, `headwaySeconds` unless the line names a [technology](#technologies) or gives `cabins`, which supply it. The departure times are `hh:mm:ss`; times after 24:00:00 are allowed. `headwaySeconds` is the time between two departures in whole seconds. A line runs at one headway all day, as a cable car runs in daily operation, so all its routes have the same headway, after the technology and `cabins` are applied; and it has one route per direction, from its first to its last station. The validator checks both (`HEADWAY`, `ROUTE_DIRECTION`). |
 | `stop` | `station` and optional attributes | See [Stop attributes](#stop-attributes). Each `stop` is a station visit of the route, in travel order. |
 
 The ids of cabin types, profiles, sharing rules, stations and lines are unique in the file. The ids of sections and routes are unique within their line.

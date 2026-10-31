@@ -39,6 +39,23 @@ It writes `calibration/dryrun/runs/000/000.output_trips.csv.gz` and the constant
   at most 0.3 pp in the 50 iterations before the annealer's switch-off), or after `--trials` runs.
 - Start it in the background and keep the console output; it prints one line per run with shares, constants and drift.
 
+All options of `calibrate.py`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--name` | `asc-case1-v2` | Study name, the directory under `calibration/`. |
+| `--config` | `scenarios/siouxfalls/config.xml` | The MATSim scenario config. |
+| `--iterations` | 400 | MATSim iterations per calibration run. |
+| `--trials` | 15 | Upper bound on the number of runs. |
+| `--lr` | `fixed` | `fixed` keeps the rate constant, `adaptive` halves it when the sign of an update changes. |
+| `--lr-base` | 0.5 | The (initial) rate of the ASC updates. |
+| `--asc-car` | -0.246 | Initial ASC of car. |
+| `--asc-pt` | 0.052 | Initial ASC of pt. |
+| `--threads` | 1 | `global.numberOfThreads`, the replanning threads. |
+| `--qsim-threads` | 1 | `qsim.numberOfThreads`, the mobsim threads. |
+| `--jvm-args` | `-Xmx8g` | JVM arguments of the runs. |
+| `--warm-start` | none | Initial plans of the first run, passed as `--plans`. |
+
 ## Watching it
 
 - Console: one `[Run nnn]` line per finished run.
