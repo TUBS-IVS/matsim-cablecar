@@ -19,13 +19,17 @@
 
 package org.matsim.contrib.cablecar.examples;
 
-import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
@@ -37,176 +41,289 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Population;
+import org.matsim.application.MATSimApplication;
 import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigAliases;
+import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigReader;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
+import org.matsim.core.config.groups.ScoringConfigGroup.ModeParams;
 import org.matsim.core.controler.Controler;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
-import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
 import org.matsim.vehicles.VehicleCapacity;
 import org.matsim.vehicles.VehicleType;
+import picocli.CommandLine;
 
 /**
  * Runs the calibrated Sioux Falls scenario of {@code scenarios/siouxfalls} with the first cable car line of
- * {@code scenarios/siouxfalls/cablecar.xml}. The command line is the one of the calibration scripts (see {@link #USAGE}); there is no capacity
- * learning and no comparison run. The example shows that the extension works on a realistic scenario.
+ * {@code scenarios/siouxfalls/cablecar.xml}, as a {@link MATSimApplication}: the command {@code run} with {@code --config},
+ * {@code --output}, {@code --iterations}, {@code --runId}, {@code --yaml} and {@code --config:<module>.<param>=<value>} of
+ * MATSimApplication, plus the options of this class. There is no capacity learning and no comparison run.
  *
- * <p>The config file wins over the runner: the output settings of the runner ({@link #RUNNER_DEFAULTS}) are set before the file is
- * read, so a value the file gives replaces them. After the file, the runner sets what its command line asks for (the output
- * directory, the last iteration and the options) and what the cable car needs (SwissRailRaptor routing, {@code cablecar} in
- * {@code SBBPt.deterministicServiceModes}); the {@code --config:} overrides come last.
+ * <p>The setup follows MATSimApplication: the config file, {@link #prepareConfig}, the {@code --yaml} file, the {@code --config:}
+ * overrides, then {@code --iterations}, {@code --output} and {@code --runId}; {@link #prepareScenario} draws the sample and adds the
+ * cable car supply, {@link #prepareControler} installs the extension. The config file wins over the runner: {@link #prepareConfig}
+ * reads the file again into a config that holds the runner's output settings ({@link #RUNNER_DEFAULTS}), so a value the file gives
+ * replaces them, and then sets what its options ask for and what the cable car needs (SwissRailRaptor routing, {@code cablecar} in
+ * {@code SBBPt.deterministicServiceModes}).
  */
-public final class RunCablecarSiouxFalls {
+@CommandLine.Command(name = "RunCablecarSiouxFalls", header = ":: Sioux Falls with a cable car ::", showDefaultValues = true,
+	footer = "--output and --iterations are required. The config file wins over the runner's own settings, which apply only where the file has none: "
+		+ RunCablecarSiouxFalls.RUNNER_DEFAULTS + ". The word run may be left out.")
+public class RunCablecarSiouxFalls extends MATSimApplication {
 
 	static final Path CONFIG = Path.of("scenarios", "siouxfalls", "config.xml");
-
-	private static final Logger LOG = LogManager.getLogger(RunCablecarSiouxFalls.class);
-
-	private static final String OVERRIDE_PREFIX = "--config:";
-
-	private RunCablecarSiouxFalls() {
-	}
 
 	/** What the runner sets below the config file, which may replace each of them. */
 	static final String RUNNER_DEFAULTS = "controller.overwriteFiles=deleteDirectoryIfExists, controller.compressionType=gzip,"
 		+ " controller.writeEventsInterval=50, controller.writePlansInterval=50, cablecar.writeAnalysisInterval=10";
 
-	static final String USAGE = "usage: RunCablecarSiouxFalls [run] --output <dir> --iterations <n> [--config <file>] [--cablecar <file>]"
-		+ " [--no-cablecar] [--yaml <file>] [--plans <file>] [--runId <id>] [--sample <f>] [--config:<module>.<param>=<value> ...] [--help]"
-		+ System.lineSeparator() + "  run                  accepted and ignored (the protocol of the calibration tool)"
-		+ System.lineSeparator() + "  --output <dir>       output directory; unless the config file says otherwise an existing one is deleted and"
-		+ System.lineSeparator() + "                       the files are written as gzip"
-		+ System.lineSeparator() + "  --iterations <n>     last iteration"
-		+ System.lineSeparator() + "  --config <file>      MATSim config, default " + CONFIG
-		+ System.lineSeparator() + "  --cablecar <file>    cable car file, overrides cablecarFile of the config, default scenarios/siouxfalls/cablecar.xml"
-		+ System.lineSeparator() + "                       (variants in the same directory: cablecar-mdg.xml, cablecar-bdg.xml, cablecar-tdg.xml, cablecar-6seat.xml)"
-		+ System.lineSeparator() + "  --no-cablecar        run without a cable car; the fare of the config stays (the base run of the calibration)"
-		+ System.lineSeparator() + "  --yaml <file>        mode constants from scoring.scoringParameters[0].modeParams[] (mode, constant)"
-		+ System.lineSeparator() + "  --plans <file>       input plans file, overrides plans.inputPlansFile"
-		+ System.lineSeparator() + "  --runId <id>         run id, prefixes the output files"
-		+ System.lineSeparator() + "  --sample <f>         run a population sample f in [0.001, 1]: keeps a person with a keyed draw on global.randomSeed, sets the"
-		+ System.lineSeparator() + "                       flow and storage capacity factors and cablecar.sampleSize to f, scales the seats and standing room of the"
-		+ System.lineSeparator() + "                       transit vehicle types by f (rounded, at least 1) and, below 1, switches swissRailRaptor.useCapacityConstraints"
-		+ System.lineSeparator() + "                       off unless --config: sets it"
-		+ System.lineSeparator() + "  --config:<m>.<p>=<v> set a config parameter, applied last, passed on as written: a path in it is resolved like any"
-		+ System.lineSeparator() + "                       config value, relative to the directory of the config file"
-		+ System.lineSeparator() + "                       (--cablecar, --yaml and --plans paths are relative to the working directory)"
-		+ System.lineSeparator() + "  --help               print this text and exit"
-		+ System.lineSeparator() + "The config file wins over the runner's own settings, which apply only where the file has none: "
-		+ RUNNER_DEFAULTS + ".";
+	private static final Logger LOG = LogManager.getLogger(RunCablecarSiouxFalls.class);
 
-	/**
-	 * The values of the command line. {@code cablecarFile}, {@code yaml}, {@code plans} and {@code runId} may be null; {@code overrides} holds
-	 * the {@code --config:<module>.<param>=<value>} arguments as written. {@code sample} is the sample size of {@code --sample}, or null
-	 * for the whole population.
-	 */
-	public record Options(String configFile, String cablecarFile, boolean noCablecar, String yaml, String plans, String output,
-						  String runId, int iterations, List<String> overrides, Double sample) {
+	@CommandLine.Option(names = "--cablecar", paramLabel = "<file>", description = "Cable car file, overrides cablecar.cablecarFile of the"
+		+ " config (variants next to scenarios/siouxfalls/cablecar.xml: cablecar-mdg.xml, cablecar-bdg.xml, cablecar-tdg.xml,"
+		+ " cablecar-6seat.xml). Relative to the working directory.")
+	private String cablecarFile;
 
-		public Options {
-			overrides = List.copyOf(overrides);
-		}
+	@CommandLine.Option(names = "--no-cablecar", description = "Run without a cable car; the fare of the config stays (the base run of the"
+		+ " calibration). Not combinable with --cablecar.")
+	private boolean noCablecar;
 
-		/** The defaults of {@link RunCablecarSiouxFalls}: the Sioux Falls config, the cable car of the config, no overrides. */
-		public static Options of(String output, int iterations) {
-			return new Options(CONFIG.toString(), null, false, null, null, output, null, iterations, List.of(), null);
-		}
+	@CommandLine.Option(names = "--plans", paramLabel = "<file>", description = "Input plans file, overrides plans.inputPlansFile."
+		+ " Relative to the working directory.")
+	private String plans;
+
+	@CommandLine.Option(names = "--sample", paramLabel = "<f>", description = "Run a population sample f in [0.001, 1]: keeps a person with"
+		+ " a keyed draw on global.randomSeed, sets the flow and storage capacity factors and cablecar.sampleSize to f, scales the seats"
+		+ " and standing room of the transit vehicle types by f (rounded, at least 1) and, below 1, switches"
+		+ " swissRailRaptor.useCapacityConstraints off unless --config: sets it.")
+	private Double sample;
+
+	@CommandLine.Spec
+	private CommandLine.Model.CommandSpec spec;
+
+	/** The Sioux Falls config is the default of {@code --config}. */
+	public RunCablecarSiouxFalls() {
+		configPath = CONFIG.toString();
 	}
 
+	/** Runs the command line; {@code run} is added when it is missing. Exits the JVM when done. */
 	public static void main(String[] args) {
-		for (String arg : args) {
-			if (arg.equals("--help") || arg.equals("-h")) {
-				System.out.println(USAGE);
-				return;
-			}
-		}
-		run(parse(args));
+		MATSimApplication.runWithDefaults(RunCablecarSiouxFalls.class, args);
 	}
 
 	/**
-	 * Parses the command line. A leading {@code run} is ignored. {@code --cablecar}, {@code --yaml} and {@code --plans} are made
-	 * absolute against the working directory, because MATSim would resolve a relative path against the directory of the config file.
-	 * The {@code --config:} overrides are passed on unchanged.
+	 * Checks the options, refuses {@code --config:} overrides and {@code --yaml} values that an option would replace or that the config
+	 * does not know, and returns the config of the runner: the config file read again on top of {@link #RUNNER_DEFAULTS}, with
+	 * the settings of {@code --cablecar}, {@code --plans} and {@code --sample} and what the cable car needs. MATSimApplication applies
+	 * {@code --yaml}, the {@code --config:} overrides, {@code --iterations}, {@code --output} and {@code --runId} afterwards.
 	 */
-	static Options parse(String[] args) {
-		String output = null;
-		Integer iterations = null;
-		String config = CONFIG.toString();
-		String cablecar = null;
-		boolean noCablecar = false;
-		String yaml = null;
-		String plans = null;
-		String runId = null;
-		Double sample = null;
-		List<String> overrides = new ArrayList<>();
-		for (int i = 0; i < args.length; i++) {
-			if (i == 0 && args[i].equals("run")) {
-				continue;
-			}
-			if (args[i].startsWith(OVERRIDE_PREFIX)) {
-				overrides.add(args[i]);
-				continue;
-			}
-			switch (args[i]) {
-				case "--output" -> output = value(args, ++i);
-				case "--iterations" -> iterations = Integer.valueOf(value(args, ++i));
-				case "--config" -> config = value(args, ++i);
-				case "--cablecar" -> cablecar = absolute(value(args, ++i));
-				case "--no-cablecar" -> noCablecar = true;
-				case "--yaml" -> yaml = absolute(value(args, ++i));
-				case "--plans" -> plans = absolute(value(args, ++i));
-				case "--runId" -> runId = value(args, ++i);
-				case "--sample" -> sample = Double.valueOf(value(args, ++i));
-				default -> throw new IllegalArgumentException("Unknown argument " + args[i] + System.lineSeparator() + USAGE);
-			}
+	@Override
+	protected Config prepareConfig(Config loaded) {
+		if (output == null) {
+			throw new IllegalArgumentException("--output <dir> is required");
 		}
-		if (output == null || iterations == null) {
-			throw new IllegalArgumentException(USAGE);
+		if (iterations < 0) {
+			throw new IllegalArgumentException(matched("--iterations") ? "--iterations must be >= 0, but is " + iterations
+				: "--iterations <n> is required");
 		}
-		if (noCablecar && cablecar != null) {
-			throw new IllegalArgumentException("--cablecar and --no-cablecar exclude each other" + System.lineSeparator() + USAGE);
+		if (noCablecar && cablecarFile != null) {
+			throw new IllegalArgumentException("--cablecar and --no-cablecar exclude each other");
 		}
 		if (sample != null && !CablecarConfigGroup.isValidSampleSize(sample)) {
-			throw new IllegalArgumentException("--sample must lie in [" + CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + sample
-				+ System.lineSeparator() + USAGE);
+			throw new IllegalArgumentException("--sample must lie in [" + CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + sample);
 		}
-		return new Options(config, cablecar, noCablecar, yaml, plans, output, runId, iterations, overrides, sample);
-	}
-
-	private static String absolute(String path) {
-		return Path.of(path).toAbsolutePath().toString();
-	}
-
-	private static String value(String[] args, int i) {
-		if (i >= args.length) {
-			throw new IllegalArgumentException("Missing value after " + args[i - 1]);
+		rejectReplacedOverrides(spec.commandLine().getParseResult().unmatched());
+		Config config = createConfig(loaded.getContext(), absolute(cablecarFile), noCablecar, absolute(plans), sample);
+		if (yamlFilename != null) {
+			checkYaml(config, yamlFilename);
 		}
-		return args[i];
+		return config;
 	}
 
-	/** The copied config with the SBB and cable car groups, SwissRailRaptor routing and the output settings. */
-	public static Config createConfig(String output, int iterations) {
-		return createConfig(CONFIG.toString(), output, iterations);
-	}
-
-	/** As {@link #createConfig(String, int)}, but with the config file given. */
-	public static Config createConfig(String configFile, String output, int iterations) {
-		return createConfig(new Options(configFile, null, false, null, null, output, null, iterations, List.of(), null));
+	private boolean matched(String option) {
+		return spec.commandLine().getParseResult().hasMatchedOption(option);
 	}
 
 	/**
-	 * The config of the options: the runner's output settings ({@link #RUNNER_DEFAULTS}), then the config file, which replaces any of
-	 * them it sets, then {@code --cablecar}, {@code --yaml}, {@code --plans}, {@code --runId}, {@code --sample}, the output directory and
-	 * the last iteration, and last the {@code --config:} overrides, so that an override wins over everything else.
+	 * The option that sets {@code module.param} after the {@code --yaml} file and the {@code --config:} overrides, or null:
+	 * {@code --iterations} and {@code --output}, which are required, and {@code --runId} if it is given.
 	 */
-	public static Config createConfig(Options options) {
+	private String replacingOption(String module, String param) {
+		if (!module.equals("controller") && !module.equals("controler")) {
+			return null;
+		}
+		return switch (param) {
+			case "lastIteration" -> "--iterations";
+			case "outputDirectory" -> "--output";
+			case "runId" -> runId != null ? "--runId" : null;
+			default -> null;
+		};
+	}
+
+	/**
+	 * Refuses a {@code --config:} override that MATSimApplication would silently replace by {@code --iterations}, {@code --output} or
+	 * {@code --runId}, which it applies after the overrides.
+	 */
+	private void rejectReplacedOverrides(List<String> unmatched) {
+		for (String arg : unmatched) {
+			String key;
+			if (arg.startsWith("--config:")) {
+				key = arg.substring("--config:".length());
+			} else if (arg.startsWith("-c:")) {
+				key = arg.substring("-c:".length());
+			} else {
+				continue;
+			}
+			key = key.split("=", 2)[0];
+			int dot = key.indexOf('.');
+			String option = dot < 0 ? null : replacingOption(key.substring(0, dot), key.substring(dot + 1));
+			if (option != null) {
+				throw new IllegalArgumentException(arg + " would be replaced by " + option + "; use " + option + " instead");
+			}
+		}
+	}
+
+	/**
+	 * Checks the {@code --yaml} file against the config before MATSimApplication applies it: every module, parameter set and parameter
+	 * must exist in the config, the file must hold at least one value, and it must not set a value that an option replaces. A typo
+	 * would otherwise create a new module or parameter set and change nothing.
+	 */
+	private void checkYaml(Config config, String file) {
+		JsonNode root;
+		try {
+			root = new YAMLMapper().readTree(IOUtils.getBufferedReader(IOUtils.resolveFileOrResource(file)));
+		} catch (IOException e) {
+			throw new UncheckedIOException("Cannot read the yaml file " + file, e);
+		}
+		List<String> unknown = new ArrayList<>();
+		int values = 0;
+		ConfigAliases aliases = new ConfigAliases();
+		if (root != null && root.isObject()) {
+			for (Iterator<Map.Entry<String, JsonNode>> it = root.fields(); it.hasNext(); ) {
+				Map.Entry<String, JsonNode> module = it.next();
+				ConfigGroup group = config.getModules().get(aliases.resolveAlias(module.getKey(), new ArrayDeque<>()));
+				if (group == null) {
+					unknown.add(module.getKey() + " (no such module)");
+				} else {
+					values += checkYamlGroup(module.getValue(), group, module.getKey(), unknown);
+				}
+			}
+		}
+		if (!unknown.isEmpty()) {
+			throw new IllegalArgumentException("The yaml file " + file + " has keys that the config does not know: " + unknown);
+		}
+		if (values == 0) {
+			throw new IllegalArgumentException("The yaml file " + file + " holds no config value");
+		}
+	}
+
+	/** Checks the keys of {@code node} against {@code group} as {@code ApplicationUtils.applyConfigUpdate} applies them; returns the values. */
+	private int checkYamlGroup(JsonNode node, ConfigGroup group, String path, List<String> unknown) {
+		int values = 0;
+		for (Iterator<Map.Entry<String, JsonNode>> it = node.fields(); it.hasNext(); ) {
+			Map.Entry<String, JsonNode> field = it.next();
+			String key = field.getKey();
+			JsonNode value = field.getValue();
+			if (value.isArray() && value.isEmpty()) {
+				// an empty list sets nothing
+				continue;
+			}
+			if (value.isArray() && allObjects(value)) {
+				ConfigGroup template = parameterSet(group, key);
+				if (template == null) {
+					unknown.add(path + "." + key + " (no such parameter set)");
+					continue;
+				}
+				for (int i = 0; i < value.size(); i++) {
+					values += checkYamlGroup(value.get(i), template, path + "." + key + "[" + i + "]", unknown);
+				}
+			} else if (!group.getParams().containsKey(key)) {
+				unknown.add(path + "." + key);
+			} else {
+				String option = replacingOption(group.getName(), key);
+				if (option != null) {
+					throw new IllegalArgumentException("The yaml file sets " + path + "." + key + ", which " + option
+						+ " replaces; use " + option + " instead");
+				}
+				values++;
+			}
+		}
+		return values;
+	}
+
+	private static boolean allObjects(JsonNode array) {
+		for (JsonNode element : array) {
+			if (!element.isObject()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** A parameter set of the type in {@code group}, the first existing one or a new one; null if the group has no such type. */
+	private static ConfigGroup parameterSet(ConfigGroup group, String type) {
+		if (!group.getParameterSets(type).isEmpty()) {
+			return group.getParameterSets(type).iterator().next();
+		}
+		try {
+			ConfigGroup created = group.createParameterSet(type);
+			// the plain ConfigGroup accepts any type; a typed group that falls back to it does not know the type
+			return created.getClass() == ConfigGroup.class && group.getClass() != ConfigGroup.class ? null : created;
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** Logs the mode constants of the run when a {@code --yaml} file was given, then loads the scenario. */
+	@Override
+	protected Scenario createScenario(Config config) {
+		if (yamlFilename != null) {
+			Map<String, Double> constants = new TreeMap<>();
+			for (ModeParams params : config.scoring().getModes().values()) {
+				constants.put(params.getMode(), params.getConstant());
+			}
+			LOG.info("Mode constants after --yaml {} and the --config: overrides: {}", yamlFilename, constants);
+		}
+		return super.createScenario(config);
+	}
+
+	/** Draws the sample and scales the vehicle types of the schedule; then, unless {@code --no-cablecar}, adds the cable car supply. */
+	@Override
+	protected void prepareScenario(Scenario scenario) {
+		applyToScenario(scenario, noCablecar, sample);
+	}
+
+	@Override
+	protected void prepareControler(Controler controler) {
+		Cablecar.install(controler);
+	}
+
+	/** {@code --cablecar} and {@code --plans} against the working directory: MATSim would resolve them against the config file. */
+	private static String absolute(String path) {
+		return path == null ? null : Path.of(path).toAbsolutePath().toString();
+	}
+
+	/** The config of {@code scenarios/siouxfalls/config.xml} as the runner prepares it, with the output directory and last iteration. */
+	public static Config createConfig(String output, int iterations) {
+		Config config = createConfig(IOUtils.resolveFileOrResource(CONFIG.toString()), null, false, null, null);
+		config.controller().setOutputDirectory(output);
+		config.controller().setLastIteration(iterations);
+		return config;
+	}
+
+	/**
+	 * The runner's output settings ({@link #RUNNER_DEFAULTS}), then the config file, which replaces any of them it sets, then
+	 * {@code cablecarFile}, SwissRailRaptor routing, {@code cablecar} as deterministic service mode, {@code plans} and the sample.
+	 */
+	private static Config createConfig(URL file, String cablecarFile, boolean noCablecar, String plans, Double sample) {
 		Config config = ConfigUtils.createConfig(new CablecarConfigGroup(), new SBBTransitConfigGroup());
 		// below the config file: a value the file gives wins
 		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
@@ -214,32 +331,20 @@ public final class RunCablecarSiouxFalls {
 		config.controller().setWriteEventsInterval(50);
 		config.controller().setWritePlansInterval(50);
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteAnalysisInterval(10);
-		URL file = IOUtils.resolveFileOrResource(options.configFile());
 		new ConfigReader(config).parse(file);
 		config.setContext(file);
 		ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class).setDeterministicServiceModes(Set.of("cablecar"));
-		if (options.cablecarFile() != null) {
-			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(options.cablecarFile());
+		if (cablecarFile != null) {
+			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(cablecarFile);
 		}
 		config.transit().setRoutingAlgorithmType(TransitRoutingAlgorithmType.SwissRailRaptor);
 		// registered, so that a --config:swissRailRaptor.* override finds its module (the config file need not list it)
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class);
-		if (options.yaml() != null) {
-			applyYaml(config, options.yaml());
+		if (plans != null) {
+			config.plans().setInputFile(plans);
 		}
-		if (options.plans() != null) {
-			config.plans().setInputFile(options.plans());
-		}
-		if (options.runId() != null) {
-			config.controller().setRunId(options.runId());
-		}
-		if (options.sample() != null) {
-			applySample(config, options.sample(), options.noCablecar());
-		}
-		config.controller().setOutputDirectory(options.output());
-		config.controller().setLastIteration(options.iterations());
-		if (!options.overrides().isEmpty()) {
-			ConfigUtils.applyCommandline(config, options.overrides().toArray(new String[0]));
+		if (sample != null) {
+			applySample(config, sample, noCablecar);
 		}
 		return config;
 	}
@@ -263,44 +368,19 @@ public final class RunCablecarSiouxFalls {
 		}
 	}
 
-	/** Sets the mode constants of {@code scoring.scoringParameters[0].modeParams[]}; an entry without mode or constant is left alone. */
-	private static void applyYaml(Config config, String yamlFile) {
-		JsonNode root;
-		try {
-			root = new YAMLMapper().readTree(new File(yamlFile));
-		} catch (IOException e) {
-			throw new IllegalArgumentException("Cannot read the yaml file " + yamlFile, e);
-		}
-		JsonNode modeParams = root.path("scoring").path("scoringParameters").path(0).path("modeParams");
-		if (!modeParams.isArray() || modeParams.isEmpty()) {
-			throw new IllegalArgumentException("The yaml file " + yamlFile + " has no scoring.scoringParameters[0].modeParams[]");
-		}
-		for (JsonNode node : modeParams) {
-			if (!node.hasNonNull("mode") || !node.hasNonNull("constant")) {
-				LOG.warn("The yaml file {} has a modeParams entry without mode or constant, ignored: {}", yamlFile, node);
-				continue;
-			}
-			String mode = node.get("mode").asText();
-			double constant = node.get("constant").asDouble();
-			config.scoring().getOrCreateModeParams(mode).setConstant(constant);
-			LOG.info("Mode constant from {}: {} = {}", yamlFile, mode, constant);
-		}
-	}
-
 	/**
-	 * Loads the scenario of the config; with {@code noCablecar} it gets no cable car supply. With a {@code sample} it keeps the share of the persons of {@link #keepSample} and scales
-	 * the transit vehicle types of the schedule by it, before the cable car supply adds the cable car types, which keep their capacity.
+	 * With a {@code sample} it keeps the share of the persons of {@link #keepSample} and scales the transit vehicle types of the schedule
+	 * by it, before the cable car supply adds the cable car types, which keep their capacity; with {@code noCablecar} the scenario gets
+	 * no cable car supply.
 	 */
-	static Scenario loadScenario(Config config, boolean noCablecar, Double sample) {
-		Scenario scenario = ScenarioUtils.loadScenario(config);
+	static void applyToScenario(Scenario scenario, boolean noCablecar, Double sample) {
 		if (sample != null) {
-			keepSample(scenario.getPopulation(), sample, config.global().getRandomSeed());
+			keepSample(scenario.getPopulation(), sample, scenario.getConfig().global().getRandomSeed());
 			scaleVehicleTypes(scenario, sample);
 		}
 		if (!noCablecar) {
 			CablecarSupplyBuilder.addCablecars(scenario);
 		}
-		return scenario;
 	}
 
 	/**
@@ -342,21 +422,5 @@ public final class RunCablecarSiouxFalls {
 
 	private static int scaled(int value, double f) {
 		return value == 0 ? 0 : Math.max(1, (int) Math.round(value * f));
-	}
-
-	public static void run(String output, int iterations) {
-		run(CONFIG.toString(), output, iterations);
-	}
-
-	public static void run(String configFile, String output, int iterations) {
-		run(new Options(configFile, null, false, null, null, output, null, iterations, List.of(), null));
-	}
-
-	public static void run(Options options) {
-		Config config = createConfig(options);
-		Scenario scenario = loadScenario(config, options.noCablecar(), options.sample());
-		Controler controler = new Controler(scenario);
-		Cablecar.install(controler);
-		controler.run();
 	}
 }
