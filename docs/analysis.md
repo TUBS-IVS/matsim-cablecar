@@ -34,6 +34,8 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 
 A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
 
+**Events out of order (K7).** The analysis expects the events in time order, as the events manager of a run delivers them. An event whose minute is already closed (the minute ends before the last event time minus the longest boarding window and one second) is counted as late and still handled: its queue entry, its service and its wait count in their own minutes, and no trip is left open. Only its change of the queue curve, if the curve is already integrated past its time, counts from the time the curve has reached, in that minute. Every iteration with such events logs one warning with the late events among all events, the queue changes counted later than their time, and the unmatched events. The grid test runs have none.
+
 ## `cablecar_stations.csv`
 
 One row per stop facility:

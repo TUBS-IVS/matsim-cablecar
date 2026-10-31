@@ -266,17 +266,65 @@ class CablecarEventsAnalysisTest {
 		assertThat(result.measures().get(1).meanOccupancyAtDeparture()).isNaN();
 	}
 
+	/**
+	 * K7 with M2: an event in a closed minute is counted as late and still handled, so nobody is left open. Here p1's
+	 * companions are not known yet, which holds the queue curve at p1's entry, so p3's entry still counts at its own time.
+	 */
 	@Test
-	void anEventForAnAlreadyClosedMinuteIsCountedAsLate() {
+	void anEventForAnAlreadyClosedMinuteIsCountedAsLateAndStillHandled() {
 		CablecarEventsAnalysis analysis = started();
 		EventsManager manager = eventsFor(analysis);
 		process(manager, waits(30, "p1"), waits(10000, "p2"));
 		assertThat(analysis.lateEvents()).isZero();
 		process(manager, waits(35, "p3")); // minute 0 closed long ago
 		assertThat(analysis.lateEvents()).isEqualTo(1);
+		assertThat(analysis.checkedEvents()).isEqualTo(3);
 		Result result = analysis.finish(10000);
-		// minute 0 is unchanged: only p1's queue entry
-		assertThat(result.measures().get(0).minutes().get(0).queueEntries()).isEqualTo(1);
+
+		assertThat(result.measures().get(0).minutes().get(0).queueEntries()).isEqualTo(2);
+		assertThat(row("p3").state()).isEqualTo(WAITING_AT_END);
+		assertThat(row("p3").waitTime()).isEqualTo(10000 - 35.0);
+		assertThat(waitingIntegral(result)).isEqualTo((10000 - 30) + (10000 - 35.0));
+		assertThat(analysis.shiftedChangePoints()).isZero();
+	}
+
+	/**
+	 * M2: once the queue curve is integrated past a late event's time, the event's change of the curve counts from the time
+	 * the curve has reached, in that minute; its queue entry and its wait keep their own time. p1 waits from 30 and boards from
+	 * 200 to 201, p2's entry at 10000 integrates the curve up to 201, then p3's entry at 35 arrives.
+	 */
+	@Test
+	void theQueueChangeOfALateEventCountsFromTheTimeTheCurveHasReached() {
+		CablecarEventsAnalysis analysis = started();
+		EventsManager manager = eventsFor(analysis);
+		process(manager, waits(30, "p1"), boarding(200, "p1", 200, 201), enters(201, "p1"), waits(10000, "p2"));
+		process(manager, waits(35, "p3"));
+		Result result = analysis.finish(10000);
+
+		assertThat(analysis.lateEvents()).isEqualTo(1);
+		assertThat(analysis.shiftedChangePoints()).isEqualTo(1);
+		List<MinuteStats> minutes = result.measures().get(0).minutes();
+		assertThat(minutes.get(0).queueEntries()).as("p1 and p3 entered in minute 0").isEqualTo(2);
+		assertThat(minutes.get(0).meanWaiting() * 60).as("only p1 waits in minute 0").isEqualTo(30.0);
+		assertThat(minutes.get(3).meanWaiting() * 60).as("p1 from 180 to 200, p3 from 201").isEqualTo(20.0 + 39.0);
+		assertThat(row("p3").waitTime()).isEqualTo(10000 - 35.0);
+		assertThat(row("p3").state()).isEqualTo(WAITING_AT_END);
+	}
+
+	/** M2: a late trip end still completes the trip, so the wait gets its grade instead of staying open. */
+	@Test
+	void aLateTripEndStillCompletesTheTrip() {
+		CablecarEventsAnalysis analysis = started();
+		EventsManager manager = eventsFor(analysis);
+		process(manager, activityEnd(0, "p1", "h"), waits(0, "p1"), boarding(10, "p1", 10, 11), enters(11, "p1"), departs(12),
+				waits(10000, "p2"));
+		process(manager, new ActivityStartEvent(100, Id.createPersonId("p1"), null, null, "w"));
+		Result result = analysis.finish(10000);
+
+		assertThat(analysis.lateEvents()).isEqualTo(1);
+		assertThat(row("p1").tripDuration()).isEqualTo(100.0);
+		assertThat(row("p1").los()).isEqualTo("A");
+		assertThat(result.measures().get(0).waitsOfOpenTrips()).isZero();
 	}
 
 	@Test
