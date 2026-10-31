@@ -92,8 +92,8 @@ public final class CostModule extends AbstractModule {
 				this.handler = injector.getInstance(PtFareHandler.class);
 			} else {
 				this.handler = null;
-				LOG.warn("the fare is on, but no FareModule binds the PtFareHandler as an event handler (install Cablecar.install or"
-						+ " FareModule): no fare is charged and the fare revenue of the cost files is 0");
+				LOG.warn("the fare is on, but no FareModule binds the PtFareHandler as an event handler (install CablecarModule or"
+						+ " Cablecar.install): no fare is charged and the fare revenue of the cost files is 0");
 			}
 		}
 

@@ -31,6 +31,7 @@ import org.matsim.api.core.v01.events.PersonMoneyEvent;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
@@ -110,6 +111,26 @@ class CablecarTest {
 		// Guice reports the provider's message when it creates the injector, before the first iteration
 		assertThatThrownBy(controler::run).hasMessageContaining("CablecarSupplyBuilder.addCablecars(scenario)")
 				.hasMessageContaining("cablecar.cablecarFile").hasMessageContaining("Cablecar.install");
+	}
+
+	/**
+	 * A config whose cablecar group was loaded without its class is checked too: the controller's consistency check runs before
+	 * the module materialises the group, so the module checks it itself.
+	 */
+	@Test
+	void theModuleChecksAGroupThatWasLoadedUntyped() {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-6seat.xml");
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CablecarConfigGroup typed = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		ConfigGroup untyped = new ConfigGroup(CablecarConfigGroup.GROUP_NAME);
+		untyped.addParam("cablecarFile", typed.getCablecarFile());
+		untyped.addParam("sampleSize", "0.0001");
+		config.removeModule(CablecarConfigGroup.GROUP_NAME);
+		config.addModule(untyped);
+		Controler controler = new Controler(scenario);
+		Cablecar.install(controler);
+
+		assertThatThrownBy(controler::run).hasMessageContaining("cablecar.sampleSize must lie in [0.001, 1], but is 1.0E-4");
 	}
 
 	/** Without a specification in the scenario no cable car module is installed, and the fare still works on the buses. */

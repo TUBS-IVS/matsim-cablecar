@@ -79,7 +79,7 @@ class CostModuleTest {
 		try (Capture ignored = new Capture(warnings)) {
 			SimulationRun.run(scenario, new CostModule(true));
 		}
-		assertThat(warnings).anyMatch(m -> m.contains("no FareModule binds the PtFareHandler"));
+		assertThat(warnings).anyMatch(m -> m.contains("no FareModule binds the PtFareHandler") && m.contains("(install CablecarModule or Cablecar.install)"));
 		List<String> lines = Files.readAllLines(Path.of(utils.getOutputDirectory(), "nofare", "ITERS/it.0/0.cablecar_costs.csv"));
 		List<String> header = List.of(lines.getFirst().split(";", -1));
 		assertThat(lines.stream().skip(1).mapToDouble(l -> Double.parseDouble(l.split(";", -1)[header.indexOf("fareRevenue")])).sum())
