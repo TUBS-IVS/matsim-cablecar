@@ -38,6 +38,8 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.SectionHour;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.EnergyInputs;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.EnergyParameters;
 import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.HourEnergy;
 import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.SectionHourLoad;
 import org.matsim.contrib.cablecar.costs.CostModel.CablecarInputs;
@@ -45,6 +47,7 @@ import org.matsim.contrib.cablecar.costs.CostModel.CablecarResult;
 import org.matsim.contrib.cablecar.costs.CostModel.EnergyRow;
 import org.matsim.contrib.cablecar.costs.CostModel.Entry;
 import org.matsim.contrib.cablecar.costs.CostModel.LineCosts;
+import org.matsim.contrib.cablecar.costs.CostModel.RouteService;
 import org.matsim.contrib.cablecar.costs.CostParameters.BusCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
 import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis.LineOperation;
@@ -113,7 +116,7 @@ class CostModelTest {
 					</cablecar>
 					<scenario cablecarPriceLevel="EU"/>
 				</costParameters>"""));
-		CablecarResult bonn = new CostModel(bonnCapex).cablecar(bonnInputs(), new LineOperation("cablecar", "Bonn", 0, 0, 95, 0, 0), 0);
+		CablecarResult bonn = new CostModel(bonnCapex).cablecar(bonnInputs(), 0);
 		LineCosts c = bonn.costs();
 		double operatingPerYear = (c.total() - c.capital()) * 365;
 
@@ -132,17 +135,80 @@ class CostModelTest {
 	void genericMdgCapexOnALineOfBonnsSize() throws IOException {
 		CostParameters eu = CostParametersReader.read(file("eu-generic.xml",
 				"<costParameters currency=\"USD\" priceYear=\"2025\"><scenario cablecarPriceLevel=\"EU\"/></costParameters>"));
-		LineCosts c = new CostModel(eu).cablecar(bonnInputs(), new LineOperation("cablecar", "Bonn", 0, 0, 95, 0, 0), 0).costs();
+		LineCosts c = new CostModel(eu).cablecar(bonnInputs(), 0).costs();
 
 		assertThat((c.total() - c.capital()) * 365).isCloseTo(2_898_338, within(1.0));
 	}
 
+	/**
+	 * The Bonn line runs 95 cabins: two directions of 760 s each at a headway of 16 s, (760 + 760) / 16 = 95, from 06:00 to
+	 * the last arrival at 23:00.
+	 */
 	private static CablecarInputs bonnInputs() {
 		List<SectionHourLoad> loads = new ArrayList<>();
 		for (int hour = 6; hour <= 22; hour++) {
 			loads.add(new SectionHourLoad("S", hour, 432, 432, 3800));
 		}
-		return new CablecarInputs("Bonn", "MDG", 3800, 5, 6 * 3600, 23 * 3600, 6.0, loads, Map.of("S", 0.0));
+		RouteService direction = new RouteService(6 * 3600, 23 * 3600 - 760, 760, 16);
+		return new CablecarInputs("Bonn", "MDG", 3800, 5, 6 * 3600, 23 * 3600, 6.0, List.of(direction, direction), loads,
+				Map.of("S", 0.0));
+	}
+
+	/**
+	 * Design sections 7.1 and 12.3: the cabins in service of a clock hour are the round-trip time over the headway of that
+	 * hour. Each route adds its travel time over its headway; a route that runs in only part of the line's operating hour
+	 * counts with that part. The fleet does not enter: the capital of a cable car is its capex per km.
+	 */
+	@Test
+	void cabinsInServiceAreTheRoundTripOverTheHeadwayOfTheHour() {
+		// the Sioux Falls reference line: two routes of 710 s at 12 s from 06:00 to 20:00, (710 + 710) / 12 cabins all day
+		RouteService sn = new RouteService(6 * 3600, 20 * 3600, 710, 12);
+		CablecarInputs reference = new CablecarInputs("L1", "MDG", 3847, 3, 6 * 3600, 20 * 3600 + 710, 6.0, List.of(sn, sn),
+				List.of(), Map.of());
+		for (int hour = 6; hour <= 20; hour++) {
+			assertThat(reference.cabinsInService(hour)).as("hour %d", hour).isCloseTo(1420 / 12.0, within(1e-9));
+		}
+		assertThat(reference.cabinsInService(5)).isZero();
+		assertThat(reference.cabinsInService(21)).isZero();
+
+		// a peak route every 10 s until 07:59 and an off-peak route every 20 s from 08:00 to 10:00, both 600 s long; the
+		// last peak cabin runs until 08:09, so 540 s of the hour 8 hold the peak's 60 cabins and all of it the 30 off-peak ones
+		CablecarInputs peak = new CablecarInputs("L", "MDG", 1000, 2, 7 * 3600, 10 * 3600 + 600, 6.0,
+				List.of(new RouteService(7 * 3600, 7 * 3600 + 3540, 600, 10), new RouteService(8 * 3600, 10 * 3600, 600, 20)),
+				List.of(), Map.of());
+		assertThat(peak.cabinsInService(7)).isCloseTo(60, within(1e-9));
+		assertThat(peak.cabinsInService(8)).isCloseTo(60 * 540 / 3600.0 + 30, within(1e-9));
+		assertThat(peak.cabinsInService(9)).isCloseTo(30, within(1e-9));
+		assertThat(peak.cabinsInService(10)).as("the last ten minutes").isCloseTo(30, within(1e-9));
+
+		// the energy follows the cabins: without passengers the hours 7 and 9 differ by 30 cabins of rolling mass
+		CostParameters costs = CostParametersReader.readDefaults();
+		CablecarCosts mdg = costs.cablecar("MDG");
+		List<HourEnergy> hours = new CostModel(costs).cablecar(peak, 0).energy();
+		double mu = mdg.rollingResistanceBase().value() + mdg.rollingResistancePerMps().value() * 6.0;
+		double thirtyCabins = mu * 9.81 * 30 * mdg.cabinMassKg().value() * 6.0 * (1 + mdg.airDragShareOfRolling().value()) / 1000;
+		assertThat(hours.get(0).pRollKw() - hours.get(2).pRollKw()).isCloseTo(thirtyCabins, within(1e-9));
+	}
+
+	/**
+	 * The cost model takes the cabins in service from the specification and the schedule, not from the events: route AB of
+	 * fixture-6seat arrives at its last stop 68 s after the cabin's arrival at the first (8 s rope coupling and 60 s travel)
+	 * and runs every 12 s, whatever peak of cabins the operation reports.
+	 */
+	@Test
+	void theCostModelTakesTheCabinsInServiceFromTheSchedule() throws IOException {
+		Scenario scenario = fixtureScenario("schedule", false);
+		CostModel model = costModel(scenario);
+		double lengthM = scenario.getNetwork().getLinks().get(Id.createLinkId("cc_AB_1")).getLength();
+		LineOperation reportedPeak = new LineOperation("cablecar", "cc_L1", 1, 1, 99, 0, 0);
+
+		HourEnergy h = model.compute(List.of(reportedPeak), Map.of(), List.of(), Map.of()).energy().getFirst().hour();
+
+		EnergyInputs expected = new EnergyInputs(lengthM, 2, 68 / 12.0, lengthM / 60, List.of(), Map.of(), 0, 0);
+		HourEnergy e = CablecarEnergyModel.perHour(expected, EnergyParameters.of(CostParametersReader.readDefaults(), "MDG")).getFirst();
+		assertThat(h.hour()).isZero();
+		assertThat(h.pRollKw()).isCloseTo(e.pRollKw(), within(1e-9));
+		assertThat(h.pElKw()).isCloseTo(e.pElKw(), within(1e-9));
 	}
 
 	private static final double BONN_OPERATING_PER_YEAR = 4_286_221;
@@ -186,7 +252,7 @@ class CostModelTest {
 		// station auxiliaries) rest on unsourced values, so does the overhead that is charged on the energy; staff,
 		// maintenance and insurance do not
 		CablecarResult line = new CostModel(defaults).cablecar(
-				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, List.of(), Map.of()), null, 0);
+				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, List.of(), List.of(), Map.of()), 0);
 		LineCosts l = line.costs();
 		assertThat(l.staff()).isPositive();
 		assertThat(l.unsourcedShare()).isCloseTo((l.capital() + l.energy() + l.overhead()) / l.total(), within(1e-12));
@@ -234,9 +300,9 @@ class CostModelTest {
 	void aPartlyUsedHourCountsWithItsFraction() {
 		CostParameters costs = CostParametersReader.readDefaults();
 		// 06:30 to 08:15: a half hour, a whole hour, a quarter hour
-		CablecarInputs in = new CablecarInputs("L", "MDG", 1000, 2, 6.5 * 3600, 8.25 * 3600, 6.0, List.of(), Map.of());
+		CablecarInputs in = new CablecarInputs("L", "MDG", 1000, 2, 6.5 * 3600, 8.25 * 3600, 6.0, List.of(), List.of(), Map.of());
 
-		List<HourEnergy> hours = new CostModel(costs).cablecar(in, null, 0).energy();
+		List<HourEnergy> hours = new CostModel(costs).cablecar(in, 0).energy();
 
 		assertThat(hours).extracting(HourEnergy::hour).containsExactly(6, 7, 8);
 		double p = hours.get(1).pElKw();
@@ -293,6 +359,10 @@ class CostModelTest {
 	}
 
 	private CostModel fixtureModel(String name, boolean heights) throws IOException {
+		return costModel(fixtureScenario(name, heights));
+	}
+
+	private Scenario fixtureScenario(String name, boolean heights) throws IOException {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
 		if (heights) {
 			Path file = Path.of(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFile());
@@ -301,7 +371,10 @@ class CostModelTest {
 			Files.writeString(file, text.replace("y=\"2000\"/>", "y=\"2000\" z=\"0\"/>").replace("y=\"2500\"/>", "y=\"2500\" z=\"100\"/>"),
 					StandardCharsets.UTF_8);
 		}
-		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		return CreateCablecarGridExample.createScenario(config);
+	}
+
+	private static CostModel costModel(Scenario scenario) {
 		CablecarSpecification spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
 		return new CostModel(CostParametersReader.readDefaults(), spec, scenario.getNetwork(), scenario.getTransitSchedule(),
 				scenario.getTransitVehicles(), 1.0);
