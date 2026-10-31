@@ -111,12 +111,19 @@ public final class CablecarModule extends AbstractModule {
 	public static void resolveModeShiftBaseline(Config config) {
 		CablecarConfigGroup.EvaluationParameterSet evaluation = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
 				.getEvaluationParameters();
+		String written = evaluation.getModeShiftBaselineTrips();
+		if (written == null || SCHEME.matcher(written).lookingAt()) {
+			return; // none, or a URL already: as written, so that nothing is set and logged on every run
+		}
 		URL trips = encoded(evaluation.getModeShiftBaselineTripsURL(config.getContext()));
 		if (trips != null && !trips.toString().equals(evaluation.getModeShiftBaselineTrips())) {
 			LOG.info("cablecar.evaluation.modeShiftBaselineTrips {} resolved to {}", evaluation.getModeShiftBaselineTrips(), trips);
 			evaluation.setModeShiftBaselineTrips(trips.toString());
 		}
 	}
+
+	/** A URL scheme of two or more characters; a single letter is a Windows drive. */
+	private static final java.util.regex.Pattern SCHEME = java.util.regex.Pattern.compile("[a-zA-Z][a-zA-Z0-9+.-]+:");
 
 	/**
 	 * The file URL with its path percent-encoded throughout: resolving a relative path against the config's URL appends it as

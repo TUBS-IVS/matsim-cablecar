@@ -735,7 +735,7 @@ public final class DashboardData {
 	/**
 	 * Copies the files of the last iteration that the views show as they are ({@link #ITERATION_FILES}) to {@code out},
 	 * under their names without the iteration number and the run id. The last iteration is the highest one that has its
-	 * station file ({@link RunFiles#lastIteration()}), which is the one a termination criterion ended the run in, if it did.
+	 * station file ({@link RunFiles#shownIteration()}), which is the one a termination criterion ended the run in, if it did.
 	 */
 	private void iterationFiles() throws IOException {
 		for (String name : ITERATION_FILES) {

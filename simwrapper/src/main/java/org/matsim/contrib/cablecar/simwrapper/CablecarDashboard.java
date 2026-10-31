@@ -148,7 +148,8 @@ public final class CablecarDashboard implements Dashboard {
 		String tab = TABS[0];
 		if (plan.analysis()) {
 			layout.row("overview-tiles", tab).el(Tile.class, (v, d) -> {
-				v.title = "Key figures of the last iteration";
+				v.title = plan.shownIteration().isPresent() ? "Key figures of iteration " + plan.shownIteration().getAsInt()
+					: "Key figures of the last iteration";
 				v.dataset = extra(d, DashboardData.KPI_TILES);
 			});
 			layout.row("overview-map", tab).el(MapPlot.class, (v, d) -> {

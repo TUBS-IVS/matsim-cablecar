@@ -293,6 +293,19 @@ class CablecarReanalysisTest {
 		baselineRoundTrip("spacey run", "reference trips");
 	}
 
+	/** A baseline that is a URL already stays as written: the config is not touched, and nothing is re-encoded. */
+	@Test
+	void aBaselineThatIsAUrlAlreadyIsLeftAsWritten() {
+		for (String written : List.of("file:/some/dir/with space/output_trips.csv.gz", "file:/some/dir/with%20space/output_trips.csv.gz")) {
+			Config config = ConfigUtils.createConfig();
+			CablecarConfigGroup.EvaluationParameterSet evaluation = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
+					.getEvaluationParameters();
+			evaluation.setModeShiftBaselineTrips(written);
+			CablecarModule.resolveModeShiftBaseline(config);
+			assertThat(evaluation.getModeShiftBaselineTrips()).isEqualTo(written);
+		}
+	}
+
 	private void baselineRoundTrip(String name, String referenceDirectory) throws IOException {
 		Path input = Files.createDirectories(Path.of(utils.getOutputDirectory(), name + "-input", referenceDirectory));
 		Path trips = input.resolve("output_trips.csv.gz");

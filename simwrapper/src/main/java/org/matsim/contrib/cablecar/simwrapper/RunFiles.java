@@ -117,14 +117,50 @@ public final class RunFiles {
 			dashboard = DashboardSettings.DEFAULTS;
 			return;
 		}
+		Path file = config.get();
 		try {
-			Config loaded = ConfigUtils.loadConfig(config.get().toString(), new CablecarConfigGroup());
+			Config loaded = load(file);
 			settings = AnalysisSettings.of(loaded);
 			dashboard = DashboardSettings.of(loaded);
+			return;
 		} catch (RuntimeException e) {
-			LOG.warn("the dashboard cannot read its settings from {}, it uses the defaults (fallback): {}", config.get(), e.toString());
-			settings = AnalysisSettings.DEFAULTS;
-			dashboard = DashboardSettings.DEFAULTS;
+			// a wrong value of one parameter set (the setters reject it while the file is read) must not cost the other its values
+			LOG.warn("the dashboard cannot read all settings from {}: {}; reading the parameter sets one by one", file, e.toString());
+		}
+		settings = readOne(file, CablecarConfigGroup.DashboardParameterSet.TYPE, "evaluation (the settings of the analysis)",
+			AnalysisSettings::of, AnalysisSettings.DEFAULTS);
+		dashboard = readOne(file, CablecarConfigGroup.EvaluationParameterSet.TYPE, "dashboard", DashboardSettings::of,
+			DashboardSettings.DEFAULTS);
+	}
+
+	private static Config load(Path file) {
+		return ConfigUtils.loadConfig(file.toString(), new CablecarConfigGroup());
+	}
+
+	/**
+	 * The settings {@code reader} makes from {@code file} with the parameter set {@code without} left out of it (the other set's
+	 * values must not matter), or {@code defaults} with a warning that names the set that fell back.
+	 */
+	private static <T> T readOne(Path file, String without, String what, java.util.function.Function<Config, T> reader, T defaults) {
+		Path copy = null;
+		try {
+			String text = Files.readString(file, java.nio.charset.StandardCharsets.UTF_8);
+			copy = Files.createTempFile("cablecar-config", ".xml");
+			Files.writeString(copy, text.replaceAll("(?s)<parameterset\\s+type=\"" + without + "\"[^>]*>.*?</parameterset>", ""),
+				java.nio.charset.StandardCharsets.UTF_8);
+			return reader.apply(load(copy));
+		} catch (IOException | RuntimeException e) {
+			LOG.warn("the dashboard cannot read the {} settings from {}, it uses the defaults of that set (fallback): {}", what, file,
+				e.toString());
+			return defaults;
+		} finally {
+			if (copy != null) {
+				try {
+					Files.deleteIfExists(copy);
+				} catch (IOException e) {
+					LOG.warn("cannot delete {}", copy);
+				}
+			}
 		}
 	}
 
@@ -133,31 +169,37 @@ public final class RunFiles {
 		return find(data, name, false);
 	}
 
-	/**
-	 * The iteration the dashboard shows: the one this object was made with if it has its station file, else (if none was given)
-	 * the highest iteration that has it; empty if there is none.
-	 */
+	/** The highest iteration that has its station file, or empty if there is none: the run's last, whatever iteration is shown. */
 	public Optional<Integer> lastIteration() {
 		int best = -1;
 		for (Path dir : iterationDirectories()) {
 			Matcher m = ITERATION.matcher(dir.getFileName().toString());
 			if (m.matches() && find(dir, "cablecar_stations.csv", false).isPresent()) {
-				int number = Integer.parseInt(m.group(1));
-				if (iteration.isPresent()) {
-					if (number == iteration.getAsInt()) {
-						return Optional.of(number);
-					}
-				} else {
-					best = Math.max(best, number);
-				}
+				best = Math.max(best, Integer.parseInt(m.group(1)));
 			}
 		}
 		return best < 0 ? Optional.empty() : Optional.of(best);
 	}
 
-	/** A file of the shown iteration ({@link #lastIteration()}), such as {@code cablecar_stations.csv}. */
+	/**
+	 * The iteration the dashboard shows: the one this object was made with if it has its station file, else (if none was given)
+	 * {@link #lastIteration()}; empty if there is none.
+	 */
+	public Optional<Integer> shownIteration() {
+		if (iteration.isEmpty()) {
+			return lastIteration();
+		}
+		for (Path dir : iterationDirectories()) {
+			if (dir.getFileName().toString().equals("it." + iteration.getAsInt()) && find(dir, "cablecar_stations.csv", false).isPresent()) {
+				return Optional.of(iteration.getAsInt());
+			}
+		}
+		return Optional.empty();
+	}
+
+	/** A file of the shown iteration ({@link #shownIteration()}), such as {@code cablecar_stations.csv}. */
 	public Optional<Path> iterationFile(String name) {
-		return lastIteration().flatMap(it -> iterationDirectories().stream()
+		return shownIteration().flatMap(it -> iterationDirectories().stream()
 			.filter(d -> d.getFileName().toString().equals("it." + it)).findFirst()
 			.flatMap(d -> find(d, name, false)));
 	}
