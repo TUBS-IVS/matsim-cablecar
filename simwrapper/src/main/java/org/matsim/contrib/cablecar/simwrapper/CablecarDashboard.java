@@ -266,16 +266,16 @@ public final class CablecarDashboard implements Dashboard {
 
 		layout.row("stations-waits", tab).el(Plotly.class, (v, d) -> {
 			String waits = extra(d, DashboardData.WAITS_TOTAL);
-			v.title = "Waits per 15 minutes against the LOS bands";
+			v.title = "Waits per " + plan.settings().binMinutes() + " minutes against the LOS bands";
 			v.description = "Mean wait of the people who boarded, and the highest 95th percentile of any station. The dotted lines are where grades B to F begin.";
 			v.layout = tech.tablesaw.plotly.components.Layout.builder()
 				.xAxis(tech.tablesaw.plotly.components.Axis.builder().title("Hour of day").build())
 				.yAxis(tech.tablesaw.plotly.components.Axis.builder().title("Wait (min)").build()).build();
 			lineTrace(v, waits, "hour of day", "mean wait (min)", "Mean wait", CYAN, false);
 			lineTrace(v, waits, "hour of day", "highest 95th percentile (min)", "Highest 95th percentile", MAGENTA, false);
-			for (int g = 0; g < DashboardData.LOS_FROM_MINUTES.length; g++) {
-				lineTrace(v, waits, "hour of day", DashboardData.losLimitColumn(g), DashboardData.losLimitColumn(g),
-					ChartStyle.losHex(g + 1), true);
+			for (int g = 0; g < plan.settings().waitBoundsMinutes().size(); g++) {
+				String column = DashboardData.losLimitColumn(plan.settings(), g);
+				lineTrace(v, waits, "hour of day", column, column, ChartStyle.losHex(g + 1), true);
 			}
 		});
 

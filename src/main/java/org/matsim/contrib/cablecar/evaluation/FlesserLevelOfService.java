@@ -19,9 +19,13 @@
 
 package org.matsim.contrib.cablecar.evaluation;
 
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
+
 /**
  * Flesser's level of service for waiting time (design section 7.2, Table 3 of the paper) and for the waiting area
- * per person (section 7.3). All classes are pure functions.
+ * per person (section 7.3). All classes are pure functions. The bounds of the grades come from the {@link AnalysisSettings}
+ * ({@code cablecar.evaluation.waitBoundsMinutes} and {@code areaBoundsSquareMeters}; the defaults are the paper's). The 20 min
+ * acceptance bound and the 60 min trip condition are fixed.
  */
 public final class FlesserLevelOfService {
 
@@ -30,55 +34,52 @@ public final class FlesserLevelOfService {
 		A, B, C, D, E, F
 	}
 
+	private static final Grade[] GRADES = Grade.values();
+
 	/** 20 min, the paper's acceptance bound (§7.2). */
 	public static final double ACCEPTABLE_WAIT_SECONDS = 1200;
 
 	/** The waiting-time classes apply to trips shorter than this (§7.2). */
 	public static final double MAX_TRIP_SECONDS = 3600;
 
-	private static final double REQUIRED_AREA_PER_PERSON = 0.30;
-
 	private FlesserLevelOfService() {
 	}
 
-	/** Grade of a waiting time in unrounded seconds: A below 5 min, B below 10, C below 15, D below 20, E below 30, else F. */
-	public static Grade waitingTime(double waitSeconds) {
-		if (waitSeconds < 300) {
-			return Grade.A;
-		} else if (waitSeconds < 600) {
-			return Grade.B;
-		} else if (waitSeconds < 900) {
-			return Grade.C;
-		} else if (waitSeconds < 1200) {
-			return Grade.D;
-		} else if (waitSeconds < 1800) {
-			return Grade.E;
+	/**
+	 * Grade of a waiting time in unrounded seconds: A below the first wait bound, B below the second and so on, F from the
+	 * fifth on; with the defaults A below 5 min, B below 10, C below 15, D below 20, E below 30, else F.
+	 */
+	public static Grade waitingTime(AnalysisSettings settings, double waitSeconds) {
+		for (int i = 0; i < AnalysisSettings.BOUNDS; i++) {
+			if (waitSeconds < settings.waitBoundSeconds(i)) {
+				return GRADES[i];
+			}
 		}
 		return Grade.F;
 	}
 
-	/** Required waiting area: 0.30 m² per person times the maximum number of waiting persons (§7.3). */
-	public static double requiredAreaSquareMeters(int maxWaiting) {
-		return REQUIRED_AREA_PER_PERSON * maxWaiting;
+	/**
+	 * Required waiting area: the LOS D bound of the area (default 0.30 m²) per person times the maximum number of waiting
+	 * persons (§7.3).
+	 */
+	public static double requiredAreaSquareMeters(AnalysisSettings settings, int maxWaiting) {
+		return settings.areaLimitSquareMetersPerPerson() * maxWaiting;
 	}
 
-	/** Number of persons that fit on an area at 0.30 m² per person, the border between the area classes D and E (§7.3). */
-	public static int personsAtAreaLimit(double squareMeters) {
-		return (int) Math.floor(squareMeters / REQUIRED_AREA_PER_PERSON + 1e-9);
+	/** Number of persons that fit on an area at {@code squareMetersPerPerson} each, rounded down (§7.3). */
+	public static int personsAtAreaLimit(double squareMeters, double squareMetersPerPerson) {
+		return (int) Math.floor(squareMeters / squareMetersPerPerson + 1e-9);
 	}
 
-	/** Grade of the area per waiting person; a value exactly on a bound belongs to the better class (§7.3). */
-	public static Grade areaPerPerson(double squareMetersPerPerson) {
-		if (squareMetersPerPerson >= 1.20) {
-			return Grade.A;
-		} else if (squareMetersPerPerson >= 0.90) {
-			return Grade.B;
-		} else if (squareMetersPerPerson >= 0.70) {
-			return Grade.C;
-		} else if (squareMetersPerPerson >= 0.30) {
-			return Grade.D;
-		} else if (squareMetersPerPerson >= 0.20) {
-			return Grade.E;
+	/**
+	 * Grade of the area per waiting person: A from the first area bound on, B from the second and so on, F below the fifth;
+	 * a value exactly on a bound belongs to the better class (§7.3).
+	 */
+	public static Grade areaPerPerson(AnalysisSettings settings, double squareMetersPerPerson) {
+		for (int i = 0; i < AnalysisSettings.BOUNDS; i++) {
+			if (squareMetersPerPerson >= settings.areaBoundsSquareMeters().get(i)) {
+				return GRADES[i];
+			}
 		}
 		return Grade.F;
 	}

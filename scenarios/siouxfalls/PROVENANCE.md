@@ -77,6 +77,7 @@ are start values for a recalibration (section 9.4), not calibrated ones.
 | car `constant` | -0.19211930109292855 | -0.246 (start value) |
 | pt `constant` | -0.04074454530231969 | 0.052 (start value) |
 | module `cablecar` | none (the runner set `cablecarFile`) | `cablecarFile` `cablecar.xml`, parameter set `fare` with `fare` 1.5 |
+| controller `writeEventsInterval`, `writePlansInterval` | 1000 | 50: the values `RunCablecarSiouxFalls` used to force over the file; the config file now wins over the runner |
 
 The table above keeps the calibrated constants of the section "Scoring constants" for the record. `RunCablecarSiouxFalls` sets the
 constants of a calibration run from a yaml file (`--yaml`) and does not touch the file.

@@ -156,6 +156,14 @@ public final class CablecarReader extends MatsimXmlParser {
 		return CablecarPresets.expand(readRaw(url));
 	}
 
+	/**
+	 * As {@link #read(URL)}, with {@code waitingAreaCapacity="auto"} resolved at {@code autoAreaPerPersonSquareMeters} per
+	 * person ({@code cablecar.autoAreaPerPersonSquareMeters}).
+	 */
+	public static CablecarSpecification read(URL url, double autoAreaPerPersonSquareMeters) {
+		return CablecarPresets.expand(readRaw(url), autoAreaPerPersonSquareMeters);
+	}
+
 	/** Reads the file as it stands, without applying technologies or the defaults of the v1 format. */
 	public static RawCablecarFile readRaw(URL url) {
 		CablecarReader reader = new CablecarReader();

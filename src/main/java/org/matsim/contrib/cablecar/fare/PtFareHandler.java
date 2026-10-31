@@ -69,7 +69,8 @@ import org.matsim.vehicles.Vehicle;
  * boarding of a transit vehicle of the trip, with the purpose {@code pt fare}, and the surcharge at the first boarding
  * of a cable car, with the purpose {@code cablecar surcharge}. Both carry the reference {@code "trip " + n}, where n
  * counts the trips of the person in the iteration from 1. The fare is the general fare, or that of the
- * {@code fareClass} whose age range holds the person attribute {@code age}. An amount of 0 emits no event. Trips
+ * {@code fareClass} whose age range holds the person attribute that {@code fare.classAttribute} names ({@code age} by
+ * default). An amount of 0 emits no event. Trips
  * without a transit vehicle (walk legs routed as pt) pay nothing, and so do the transit drivers.
  *
  * <p>The revenue of the fare is split over the rides of the trip by passenger-km, the surcharge goes to the line of the
@@ -90,7 +91,6 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 	public static final String PURPOSE_FARE = "pt fare";
 	/** The purpose of the surcharge's money event. */
 	public static final String PURPOSE_SURCHARGE = "cablecar surcharge";
-	private static final String AGE = "age";
 
 	private final Scenario scenario;
 	private final EventsManager events;
@@ -279,7 +279,7 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 
 	private Integer ageOf(Id<Person> personId) {
 		Person person = scenario.getPopulation().getPersons().get(personId);
-		Object age = person == null ? null : person.getAttributes().getAttribute(AGE);
+		Object age = person == null ? null : person.getAttributes().getAttribute(fare.getClassAttribute());
 		if (age instanceof Number number) {
 			return number.intValue();
 		}
@@ -288,7 +288,8 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 				return Integer.parseInt(age.toString().trim());
 			} catch (NumberFormatException e) {
 				if (unreadableAges++ == 0) {
-					LOG.warn("the age attribute '{}' of person {} is not a whole number; the general fare applies", age, personId);
+					LOG.warn("the attribute {} '{}' of person {} is not a whole number; the general fare applies", fare.getClassAttribute(),
+							age, personId);
 				}
 			}
 		}

@@ -30,6 +30,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.core.config.ConfigUtils;
+
 /**
  * Where the files of a finished run are: the run directory and the directory with the cable car analysis files (the run
  * itself, or the output of the re-analysis).
@@ -39,10 +45,14 @@ import java.util.stream.Stream;
  */
 public final class RunFiles {
 
+	private static final Logger LOG = LogManager.getLogger(RunFiles.class);
+
 	private static final Pattern ITERATION = Pattern.compile("it\\.(\\d+)");
 
 	private final Path run;
 	private final Path data;
+	/** Read when first asked, once. */
+	private AnalysisSettings settings;
 
 	/**
 	 * @param run the run directory (network, schedule, config)
@@ -56,6 +66,32 @@ public final class RunFiles {
 	/** The file of the run's own outputs, such as {@code output_network.xml}, with or without {@code .zst} or {@code .gz}. */
 	public Optional<Path> runFile(String base) {
 		return find(run, base, true);
+	}
+
+	/**
+	 * The settings of the analysis in the {@code output_config.xml} of the analysis files (a reanalysis writes its own), else
+	 * of the run (the parameter set {@code cablecar.evaluation} and the
+	 * output switches), or the defaults if the run has none. An output config that cannot be read also gives the defaults,
+	 * with a warning.
+	 */
+	public AnalysisSettings analysisSettings() {
+		if (settings == null) {
+			// a reanalysis writes its effective config next to its files: it wins over the run's
+			Optional<Path> config = find(data, "output_config.xml", false).or(() -> runFile("output_config.xml"));
+			if (config.isEmpty()) {
+				LOG.info("{} has no output_config.xml: the dashboard uses the default settings of the analysis", run);
+				settings = AnalysisSettings.DEFAULTS;
+			} else {
+				try {
+					settings = AnalysisSettings.of(ConfigUtils.loadConfig(config.get().toString(), new CablecarConfigGroup()));
+				} catch (RuntimeException e) {
+					LOG.warn("the dashboard cannot read the settings of the analysis from {}, it uses the defaults (fallback): {}",
+						config.get(), e.toString());
+					settings = AnalysisSettings.DEFAULTS;
+				}
+			}
+		}
+		return settings;
 	}
 
 	/** An over-iteration file of the analysis files, such as {@code cablecar_stats.csv}. */

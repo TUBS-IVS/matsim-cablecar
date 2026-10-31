@@ -43,6 +43,7 @@ import org.jfree.data.Range;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.SectionHour;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
 import org.matsim.contrib.cablecar.evaluation.CablecarKpis.IterationKpis;
 import org.matsim.contrib.cablecar.evaluation.CablecarKpis.LineStats;
@@ -67,7 +68,6 @@ public final class CablecarCharts {
 	private static final int DAY_HEIGHT = 768;
 	private static final int MAX_TRANSFER_CATEGORIES = 8;
 	private static final String[] GRADES = { "A", "B", "C", "D", "E", "F" };
-	private static final double[] LOS_BOUNDS_MINUTES = { 5, 10, 15, 20, 30 };
 
 	private CablecarCharts() {
 	}
@@ -79,7 +79,7 @@ public final class CablecarCharts {
 	 * @param outputFile maps a file name such as {@code cablecar_stats_rides_L1.png} to the path to write
 	 */
 	public static void writeStatsCharts(List<IterationKpis> history, CablecarSpecification spec,
-			Function<String, String> outputFile) {
+			Function<String, String> outputFile, AnalysisSettings settings) {
 		for (Line line : spec.lines()) {
 			String l = line.id();
 			List<LineStats> stats = new ArrayList<>();
@@ -101,7 +101,7 @@ public final class CablecarCharts {
 				series(chart, "mean", stats, s -> s.waitMean() / 60);
 				series(chart, "95th percentile", stats, s -> s.waitP95() / 60);
 				series(chart, "maximum", stats, s -> s.waitMax() / 60);
-				losMarkers(chart.getChart().getXYPlot());
+				losMarkers(chart.getChart().getXYPlot(), settings);
 				saveStats(chart, outputFile.apply(name("waits", l)));
 			});
 			draw(l, "los", outputFile, () -> {
@@ -118,7 +118,7 @@ public final class CablecarCharts {
 			draw(l, "queue", outputFile, () -> {
 				XYLineChart chart = new XYLineChart("Cable car " + l + ": longest queue", "iteration", "persons");
 				series(chart, "longest queue at any station", stats, s -> s.maxQueue());
-				areaMarker(chart.getChart().getXYPlot(), spec, l);
+				areaMarker(chart.getChart().getXYPlot(), spec, l, settings);
 				saveStats(chart, outputFile.apply(name("queue", l)));
 			});
 			draw(l, "transfers", outputFile, () -> {
@@ -146,14 +146,16 @@ public final class CablecarCharts {
 	 */
 	public static void writeDayCharts(int iteration, CablecarSpecification spec, List<StationEvaluation> evaluations,
 			CablecarRideAnalysis.Result rides, List<WaitBin> waits, CablecarOperationAnalysis.Result operation,
-			Function<String, String> iterationFile) {
+			Function<String, String> iterationFile, AnalysisSettings settings) {
 		String it = ", it." + iteration;
+		double binsPerHour = 60.0 / settings.binMinutes();
 		for (Line line : spec.lines()) {
 			String l = line.id();
 			List<Stop> stops = boardingStops(line);
 
 			drawDay("boardings", l, iterationFile, () -> {
-				XYLineChart chart = new XYLineChart("Cable car " + l + ": boardings per 15 min" + it, "time [h]", "boardings");
+				XYLineChart chart = new XYLineChart("Cable car " + l + ": boardings per " + settings.binMinutes() + " min" + it,
+						"time [h]", "boardings");
 				Set<String> used = new HashSet<>();
 				for (Stop stop : stops) {
 					TreeMap<Integer, Integer> bins = new TreeMap<>();
@@ -161,7 +163,7 @@ public final class CablecarCharts {
 							&& f.stationId().equals(stop.stationId()))
 							.forEach(f -> f.boardingsPerBin().forEach((bin, n) -> bins.merge(bin, n, Integer::sum)));
 					chart.addSeries(unique(used, stop.name(), stop.routeId()),
-							bins.keySet().stream().mapToDouble(b -> b / 4.0).toArray(),
+							bins.keySet().stream().mapToDouble(b -> b / binsPerHour).toArray(),
 							bins.values().stream().mapToDouble(n -> n).toArray());
 				}
 				ChartStyle.showShapes(chart.getChart());
@@ -190,7 +192,7 @@ public final class CablecarCharts {
 								minutes.stream().mapToDouble(MinuteStats::waitingOutside).toArray());
 					}
 				}
-				areaMarker(chart.getChart().getXYPlot(), spec, l);
+				areaMarker(chart.getChart().getXYPlot(), spec, l, settings);
 				saveDay(chart, iterationFile, "queue", l);
 			});
 			drawDay("waits", l, iterationFile, () -> {
@@ -202,10 +204,10 @@ public final class CablecarCharts {
 							&& w.stationId().equals(stop.stationId()) && !Double.isNaN(w.waitMean()))
 							.sorted(Comparator.comparingInt(WaitBin::bin)).toList();
 					chart.addSeries(unique(used, stop.name(), stop.routeId()),
-							bins.stream().mapToDouble(b -> b.bin() / 4.0).toArray(),
+							bins.stream().mapToDouble(b -> b.bin() / binsPerHour).toArray(),
 							bins.stream().mapToDouble(b -> b.waitMean() / 60).toArray());
 				}
-				losMarkers(chart.getChart().getXYPlot());
+				losMarkers(chart.getChart().getXYPlot(), settings);
 				ChartStyle.showShapes(chart.getChart());
 				saveDay(chart, iterationFile, "waits", l);
 			});
@@ -398,19 +400,19 @@ public final class CablecarCharts {
 				stats.stream().mapToDouble(value).toArray());
 	}
 
-	/** The classes B to F of the waiting time as dashed lines at 5, 10, 15, 20 and 30 minutes. */
-	private static void losMarkers(XYPlot plot) {
-		for (int i = 0; i < LOS_BOUNDS_MINUTES.length; i++) {
-			ChartStyle.marker(plot, LOS_BOUNDS_MINUTES[i],
-					"LOS " + GRADES[i + 1] + " from " + (int) LOS_BOUNDS_MINUTES[i] + " min");
+	/** The classes B to F of the waiting time as dashed lines at the wait bounds (default 5, 10, 15, 20 and 30 minutes). */
+	private static void losMarkers(XYPlot plot, AnalysisSettings settings) {
+		List<Double> bounds = settings.waitBoundsMinutes();
+		for (int i = 0; i < bounds.size(); i++) {
+			ChartStyle.marker(plot, bounds.get(i), "LOS " + GRADES[i + 1] + " from " + number(bounds.get(i)) + " min");
 		}
 	}
 
 	/**
-	 * The queue length at which the smallest waiting area of the line drops to 0.30 m² per person, the border between
-	 * the area classes D and E. Nothing is drawn if no stop of the line has an area.
+	 * The queue length at which the smallest waiting area of the line drops to the LOS D bound per person (default 0.30 m²),
+	 * the border between the area classes D and E. Nothing is drawn if no stop of the line has an area.
 	 */
-	private static void areaMarker(XYPlot plot, CablecarSpecification spec, String lineId) {
+	private static void areaMarker(XYPlot plot, CablecarSpecification spec, String lineId, AnalysisSettings settings) {
 		OptionalDouble smallest = spec.lines().stream().filter(line -> line.id().equals(lineId))
 				.flatMap(line -> line.routes().stream()).map(Route::stops).flatMap(List::stream)
 				.map(RouteStop::waitingAreaSquareMeters).filter(OptionalDouble::isPresent)
@@ -419,7 +421,7 @@ public final class CablecarCharts {
 			return;
 		}
 		double area = smallest.getAsDouble();
-		int persons = FlesserLevelOfService.personsAtAreaLimit(area);
+		int persons = FlesserLevelOfService.personsAtAreaLimit(area, settings.areaLimitSquareMetersPerPerson());
 		String areaText = area == Math.rint(area) ? String.valueOf((long) area) : String.valueOf(area);
 		ChartStyle.marker(plot, persons, persons + " waiting on " + areaText + " m²: LOS D/E limit");
 		// the marker only shows if the axis reaches it

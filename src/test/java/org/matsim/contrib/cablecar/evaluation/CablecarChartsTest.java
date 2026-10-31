@@ -38,6 +38,7 @@ import org.jfree.chart.plot.XYPlot;
 import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.RouteOperation;
@@ -78,7 +79,7 @@ class CablecarChartsTest {
 						nobody(1)), List.of()));
 		String dir = utils.getOutputDirectory();
 
-		CablecarCharts.writeStatsCharts(history, spec, name -> dir + name);
+		CablecarCharts.writeStatsCharts(history, spec, name -> dir + name, AnalysisSettings.DEFAULTS);
 
 		for (String line : List.of("L1", "L2")) {
 			for (String kpi : List.of("rides", "waits", "los", "queue", "transfers", "load")) {
@@ -106,7 +107,7 @@ class CablecarChartsTest {
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(List.of(
 				measures("A", "AC", new double[] {60, 200, 400}, 5, 24, 26),
 				measures("B", "AC", new double[] {30}, 2, 25),
-				measures("C", "CA", new double[] {700, 1300}, 80, 25, 26)), spec);
+				measures("C", "CA", new double[] {700, 1300}, 80, 25, 26)), spec, AnalysisSettings.DEFAULTS);
 		CablecarRideAnalysis.Result rides = new CablecarRideAnalysis.Result(1, List.of(), List.of(
 				rides("cc_AC_A", "A", Map.of(), Map.of("feeder", 2, "walk", 3), Map.of(24, 3, 26, 1)),
 				rides("cc_AC_C", "C", Map.of("walk", 5, "bike", 1), Map.of(), Map.of())), List.of());
@@ -119,7 +120,7 @@ class CablecarChartsTest {
 						new SectionHour("L1", "AC", "AB", "A", "B", 8, 300, 40, 400, 3000.0)));
 		String dir = utils.getOutputDirectory();
 
-		CablecarCharts.writeDayCharts(3, spec, evaluations, rides, waitBins, operation, name -> dir + "3." + name);
+		CablecarCharts.writeDayCharts(3, spec, evaluations, rides, waitBins, operation, name -> dir + "3." + name, AnalysisSettings.DEFAULTS);
 
 		for (String line : List.of("L1", "L2")) {
 			for (String kpi : List.of("boardings", "queue", "waits", "section_loads", "transfers", "los")) {

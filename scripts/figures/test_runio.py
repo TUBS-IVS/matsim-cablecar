@@ -142,6 +142,41 @@ def test_locate_run_reads_the_run_id_and_the_delimiter_from_the_output_config(tm
         run.param("global", "randomSeed")
 
 
+ANALYSIS_CONFIG = """<?xml version="1.0" encoding="UTF-8"?>
+<config>
+	<module name="global">
+		<param name="defaultDelimiter" value=";" />
+	</module>
+	<module name="cablecar">
+		<param name="analysis" value="true" />
+		<parameterset type="evaluation">
+			<param name="waitBoundsMinutes" value="4,8,12.5,16,24" />
+			<param name="binMinutes" value="30" />
+		</parameterset>
+	</module>
+</config>
+"""
+
+
+def test_the_analysis_settings_come_from_the_output_config(tmp_path):
+    (tmp_path / "r.output_config.xml").write_text(ANALYSIS_CONFIG)
+    settings = runio.analysis_settings(tmp_path)
+    assert settings.wait_bounds_min == (4, 8, 12.5, 16, 24)
+    assert settings.area_bounds_m2 == runio.AnalysisSettings().area_bounds_m2  # not in the file: the default
+    assert settings.bin_minutes == 30
+    assert runio.analysis_settings(runio.locate_run(tmp_path)) == settings
+    # the analysis switch of the group is a parameter, not the set; read_config keeps it apart
+    assert runio.read_config(tmp_path / "r.output_config.xml")[("cablecar", "analysis")] == "true"
+
+
+def test_without_an_output_config_the_analysis_settings_are_the_defaults(tmp_path):
+    settings = runio.analysis_settings(tmp_path)
+    assert settings == runio.AnalysisSettings()
+    assert settings.wait_bounds_min == (5, 10, 15, 20, 30)
+    assert settings.area_bounds_m2 == (1.2, 0.9, 0.7, 0.3, 0.2)
+    assert settings.bin_minutes == 15
+
+
 def test_a_run_without_run_id_has_no_prefix_and_is_labelled_by_its_directory(tmp_path):
     (tmp_path / "output_config.xml").write_text(CONFIG.format(run_id="null", delimiter=";"))
     run = runio.locate_run(tmp_path)

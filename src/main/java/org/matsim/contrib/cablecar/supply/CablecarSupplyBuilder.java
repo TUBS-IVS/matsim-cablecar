@@ -89,7 +89,7 @@ public final class CablecarSupplyBuilder {
 	public static void addCablecars(Scenario scenario) {
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(scenario.getConfig(), CablecarConfigGroup.class);
 		URL url = group.getCablecarFileURL(scenario.getConfig().getContext());
-		CablecarSpecification spec = CablecarReader.read(url);
+		CablecarSpecification spec = CablecarReader.read(url, group.getAutoAreaPerPersonSquareMeters());
 		CablecarScenarioValidator.requireValid(CablecarScenarioValidator.validate(scenario.getConfig(), spec));
 		CablecarScenarioValidator.warnings(spec).forEach(w -> LOG.warn("warning in the cable car specification, {}", w));
 		CablecarScenarioValidator.fareWarnings(scenario.getConfig()).forEach(w -> LOG.warn("warning in the fare settings, {}", w));

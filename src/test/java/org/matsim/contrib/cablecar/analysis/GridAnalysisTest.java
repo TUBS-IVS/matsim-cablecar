@@ -41,6 +41,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.PersonStuckEvent;
 import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
@@ -302,7 +303,7 @@ class GridAnalysisTest {
 			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME), scenario.getTransitSchedule());
 		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
 
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index, AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0, row -> {
 		});
 		EventsManager manager = EventsUtils.createEventsManager();

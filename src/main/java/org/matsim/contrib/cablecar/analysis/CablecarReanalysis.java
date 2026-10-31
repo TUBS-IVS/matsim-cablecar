@@ -32,6 +32,8 @@ import java.util.stream.Stream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.costs.CostAnalysis;
 import org.matsim.contrib.cablecar.costs.CostModel;
@@ -48,6 +50,7 @@ import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.ConfigWriter;
 import org.matsim.core.events.EventsUtils;
 import org.matsim.core.events.MatsimEventsReader;
 import org.matsim.core.network.io.MatsimNetworkReader;
@@ -66,18 +69,34 @@ import org.matsim.vehicles.MatsimVehicleReader;
  * Every iteration asked for writes its per-iteration files into {@code it.N} of the output directory, and the
  * over-iteration files of the iterations asked for go into its root. Every iteration asked for gets its full files,
  * whatever {@code writeAnalysisInterval} of the run was. The iterations must be strictly ascending. The history starts
- * at the first iteration given, which is also the baseline of the mode before. The charts follow
+ * at the first iteration given, which is also the baseline of the mode before, unless
+ * {@code cablecar.evaluation.modeShiftBaselineTrips} names the trips of a reference run. The charts follow
  * {@code controller.createGraphsInterval} of the run, with the last iteration given as the last one.
  *
  * <p>
- * Command line: {@code --run <dir> --iterations 0,50,100 [--out <dir>]}; the default output directory is
- * {@code <run>/cablecar-reanalysis}.
+ * The settings of the analysis ({@link AnalysisSettings}: the parameter set {@code cablecar.evaluation}, the output switches
+ * {@code cablecar.writePassengerFile}, {@code writeTrajectories} and {@code writeVehicleAnimation}, and
+ * {@code cablecar.autoAreaPerPersonSquareMeters} for a v1 {@code cablecar.xml}) are those of the run's output config, unless
+ * a {@code --config:<module>.<param>=<value>} argument overrides one, as for the runner; for example
+ * {@code --config:cablecar.evaluation[*=*].binMinutes=30}. A relative {@code modeShiftBaselineTrips} of the output config is
+ * resolved against the run directory. The effective config, overrides included, goes into the output directory as
+ * {@code [runId.]output_config.xml}.
+ *
+ * <p>
+ * Command line: {@code --run <dir> --iterations 0,50,100 [--out <dir>] [--config:<module>.<param>=<value> ...]}; the default
+ * output directory is {@code <run>/cablecar-reanalysis}.
  */
 public final class CablecarReanalysis {
 
 	private static final Logger LOG = LogManager.getLogger(CablecarReanalysis.class);
 
 	public static final String DEFAULT_OUTPUT = "cablecar-reanalysis";
+	/** The effective config of the reanalysis, the run's output config with the overrides, in the output directory. */
+	public static final String OUTPUT_CONFIG = "output_config.xml";
+
+	private static final String OVERRIDE_PREFIX = "--config:";
+	private static final String USAGE = "usage: --run <dir> --iterations 0,50,100 [--out <dir>]"
+			+ " [--config:<module>.<param>=<value> ...]";
 
 	private CablecarReanalysis() {
 	}
@@ -86,10 +105,15 @@ public final class CablecarReanalysis {
 		Path run = null;
 		Path out = null;
 		List<Integer> iterations = null;
+		List<String> overrides = new ArrayList<>();
 		for (int i = 0; i < args.length; i++) {
 			String name = args[i];
+			if (name.startsWith(OVERRIDE_PREFIX)) {
+				overrides.add(name);
+				continue;
+			}
 			if (!List.of("--run", "--iterations", "--out").contains(name) || i + 1 >= args.length) {
-				throw new IllegalArgumentException("usage: --run <dir> --iterations 0,50,100 [--out <dir>]; got " + name);
+				throw new IllegalArgumentException(USAGE + "; got " + name);
 			}
 			String value = args[++i];
 			switch (name) {
@@ -99,9 +123,9 @@ public final class CablecarReanalysis {
 			}
 		}
 		if (run == null || iterations == null) {
-			throw new IllegalArgumentException("usage: --run <dir> --iterations 0,50,100 [--out <dir>]");
+			throw new IllegalArgumentException(USAGE);
 		}
-		reanalyse(run, iterations, out != null ? out : run.resolve(DEFAULT_OUTPUT));
+		reanalyse(run, iterations, out != null ? out : run.resolve(DEFAULT_OUTPUT), overrides);
 	}
 
 	private static List<Integer> parseIterations(String value) {
@@ -118,6 +142,14 @@ public final class CablecarReanalysis {
 	 * {@code writeAnalysisInterval} of the run was. All events files are looked up before anything is written.
 	 */
 	public static void reanalyse(Path runDirectory, List<Integer> iterations, Path outputDirectory) {
+		reanalyse(runDirectory, iterations, outputDirectory, List.of());
+	}
+
+	/**
+	 * As {@link #reanalyse(Path, List, Path)}, with {@code overrides} ({@code --config:<module>.<param>=<value>}) applied to the
+	 * run's output config before the settings of the analysis are read from it.
+	 */
+	public static void reanalyse(Path runDirectory, List<Integer> iterations, Path outputDirectory, List<String> overrides) {
 		if (iterations.isEmpty()) {
 			throw new IllegalArgumentException("no iterations given");
 		}
@@ -127,7 +159,14 @@ public final class CablecarReanalysis {
 						+ iterations);
 			}
 		}
-		Config config = ConfigUtils.loadConfig(findConfig(runDirectory).toString());
+		Config config = ConfigUtils.loadConfig(findConfig(runDirectory).toString(), new CablecarConfigGroup());
+		if (!overrides.isEmpty()) {
+			ConfigUtils.applyCommandline(config, overrides.toArray(String[]::new));
+			LOG.info("the output config of the run with the overrides {}", overrides);
+		}
+		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		CablecarModule.resolveModeShiftBaseline(config);
+		AnalysisSettings settings = AnalysisSettings.of(config);
 		String prefix = config.controller().getRunId() == null ? "" : config.controller().getRunId() + ".";
 		Scenario scenario = ScenarioUtils.createScenario(config);
 		new MatsimNetworkReader(scenario.getNetwork()).readFile(find(runDirectory, prefix + "output_network.xml", ".zst", ".gz", "").toString());
@@ -135,7 +174,7 @@ public final class CablecarReanalysis {
 		new MatsimVehicleReader(scenario.getTransitVehicles())
 				.readFile(find(runDirectory, prefix + "output_transitVehicles.xml", ".zst", ".gz", "").toString());
 		Path specFile = findSpecification(runDirectory, prefix);
-		CablecarSpecification spec = CablecarReader.read(toUrl(specFile));
+		CablecarSpecification spec = CablecarReader.read(toUrl(specFile), group.getAutoAreaPerPersonSquareMeters());
 		scenario.addScenarioElement(CablecarSpecification.ELEMENT_NAME, spec);
 		List<Path> eventsFiles = new ArrayList<>();
 		for (int iteration : iterations) {
@@ -143,14 +182,24 @@ public final class CablecarReanalysis {
 					prefix + iteration + ".events.xml", ".zst", ".gz", ""));
 		}
 		LOG.info("re-analysing iterations {} of {} with the specification {}", iterations, runDirectory, specFile);
+		// the effective config, overrides included, so that the dashboard of the reanalysis shows the settings it used
+		try {
+			Files.createDirectories(outputDirectory);
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot create " + outputDirectory, e);
+		}
+		if (outputDirectory.toAbsolutePath().normalize().equals(runDirectory.toAbsolutePath().normalize())) {
+			LOG.warn("the reanalysis writes into the run directory: the run's {} stays as it is", OUTPUT_CONFIG);
+		} else {
+			new ConfigWriter(config).write(outputDirectory.resolve(prefix + OUTPUT_CONFIG).toString());
+		}
 
 		CablecarServiceIndex index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
-		CablecarRideAnalysis rides = new CablecarRideAnalysis(index, scenario);
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index, settings);
+		CablecarRideAnalysis rides = new CablecarRideAnalysis(index, scenario, settings);
 		CablecarOperationAnalysis operation = new CablecarOperationAnalysis(index, spec, scenario.getNetwork());
 		CablecarTrajectoryExporter trajectories = new CablecarTrajectoryExporter(index, spec, config);
 		// the costs: the run's cost file, the fare revenue from a fare handler whose money events go nowhere
-		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
 		CostParameters costParameters = readCostParameters(runDirectory, prefix);
 		TransitOperationAnalysis transit = new TransitOperationAnalysis(scenario);
 		CostModel costModel = new CostModel(costParameters, spec, scenario.getNetwork(), scenario.getTransitSchedule(),
@@ -177,7 +226,7 @@ public final class CablecarReanalysis {
 					public String iteration(int iteration, String name) {
 						return outputDirectory.resolve("it." + iteration).resolve(prefix + iteration + "." + name).toString();
 					}
-				});
+				}, settings);
 
 		int graphsInterval = config.controller().getCreateGraphsInterval();
 		for (int k = 0; k < iterations.size(); k++) {

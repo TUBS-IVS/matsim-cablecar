@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -41,6 +42,7 @@ import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
+import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 
 class RunCablecarSiouxFallsTest {
 
@@ -112,6 +114,36 @@ class RunCablecarSiouxFallsTest {
 
 		assertThat(config.global().getNumberOfThreads()).isEqualTo(8);
 		assertThat(config.qsim().getNumberOfThreads()).isEqualTo(1);
+	}
+
+	/** Item 8: the runner's output settings are defaults below the config file; a value the file sets wins. */
+	@Test
+	void theConfigFileWinsOverTheRunnersOutputSettings() throws IOException {
+		Path file = tmp.resolve("own-config.xml");
+		Files.writeString(file, String.join("\n", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+			"<!DOCTYPE config SYSTEM \"http://www.matsim.org/files/dtd/config_v2.dtd\">", "<config>",
+			"\t<module name=\"controller\">", "\t\t<param name=\"writeEventsInterval\" value=\"7\" />",
+			"\t\t<param name=\"compressionType\" value=\"zst\" />",
+			"\t\t<param name=\"overwriteFiles\" value=\"failIfDirectoryExists\" />", "\t</module>",
+			"\t<module name=\"cablecar\">", "\t\t<param name=\"writeAnalysisInterval\" value=\"3\" />", "\t</module>", "</config>", ""));
+		Config own = RunCablecarSiouxFalls.createConfig(new RunCablecarSiouxFalls.Options(file.toString(), null, false, null, null,
+			tmp.resolve("out").toString(), null, 2, List.of(), null));
+
+		assertThat(own.controller().getWriteEventsInterval()).isEqualTo(7);
+		assertThat(own.controller().getCompressionType()).isEqualTo(CompressionType.zst);
+		assertThat(own.controller().getOverwriteFileSetting()).isEqualTo(OverwriteFileSetting.failIfDirectoryExists);
+		assertThat(ConfigUtils.addOrGetModule(own, CablecarConfigGroup.class).getWriteAnalysisInterval()).isEqualTo(3);
+		// what the file leaves out, the runner sets
+		assertThat(own.controller().getWritePlansInterval()).isEqualTo(50);
+		assertThat(own.controller().getLastIteration()).isEqualTo(2);
+		assertThat(own.getContext().toString()).endsWith("own-config.xml");
+
+		Config siouxFalls = RunCablecarSiouxFalls.createConfig(tmp.resolve("out").toString(), 0);
+		assertThat(siouxFalls.controller().getWriteEventsInterval()).isEqualTo(50);
+		assertThat(siouxFalls.controller().getWritePlansInterval()).isEqualTo(50);
+		assertThat(ConfigUtils.addOrGetModule(siouxFalls, CablecarConfigGroup.class).getWriteAnalysisInterval()).isEqualTo(10);
+		assertThat(siouxFalls.controller().getOverwriteFileSetting()).isEqualTo(OverwriteFileSetting.deleteDirectoryIfExists);
+		assertThat(siouxFalls.controller().getCompressionType()).isEqualTo(CompressionType.gzip);
 	}
 
 	@Test

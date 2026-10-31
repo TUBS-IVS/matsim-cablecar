@@ -25,6 +25,7 @@ import java.util.OptionalInt;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Coord;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.io.CablecarReader;
@@ -58,13 +59,14 @@ public abstract class DashboardPlan {
 
 	/**
 	 * The plan of a run that is starting (the provider path): every per-iteration file will be there if the cable car
-	 * analysis is on. The last iteration always writes its files, whatever the analysis interval is, also when a
-	 * termination criterion ends the run early.
+	 * analysis is on, but the cabin animation only with {@code cablecar.writeVehicleAnimation} on. The last iteration always
+	 * writes its files, whatever the analysis interval is, also when a termination criterion ends the run early.
 	 */
 	public static DashboardPlan live(Config config) {
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
 		boolean analysis = group.isAnalysis() && group.getWriteAnalysisInterval() > 0;
 		int iteration = config.controller().getLastIteration();
+		AnalysisSettings settings = AnalysisSettings.of(config);
 		return new DashboardPlan("") {
 			private Stations stations; // read when first asked, once
 
@@ -80,7 +82,12 @@ public abstract class DashboardPlan {
 
 			@Override
 			public boolean hasIterationFile(String name) {
-				return analysis;
+				return analysis && (!name.equals(DashboardData.VEHICLES) || settings.writeVehicleAnimation());
+			}
+
+			@Override
+			public AnalysisSettings settings() {
+				return settings;
 			}
 
 			@Override
@@ -108,7 +115,8 @@ public abstract class DashboardPlan {
 	 */
 	private static Stations readStations(Config config, CablecarConfigGroup group) {
 		try {
-			CablecarSpecification spec = CablecarReader.read(group.getCablecarFileURL(config.getContext()));
+			CablecarSpecification spec = CablecarReader.read(group.getCablecarFileURL(config.getContext()),
+				group.getAutoAreaPerPersonSquareMeters());
 			int stops = spec.lines().stream().flatMap(line -> line.routes().stream()).mapToInt(route -> route.stops().size())
 				.sum();
 			return new Stations(center(config, spec), OptionalInt.of(stops));
@@ -164,6 +172,11 @@ public abstract class DashboardPlan {
 			}
 
 			@Override
+			public AnalysisSettings settings() {
+				return files.analysisSettings();
+			}
+
+			@Override
 			public Optional<double[]> stationCenter() {
 				return DashboardData.stationCenter(files);
 			}
@@ -186,6 +199,12 @@ public abstract class DashboardPlan {
 	 * A view whose file the run cannot make is replaced by a text block.
 	 */
 	public abstract boolean hasIterationFile(String name);
+
+	/**
+	 * The settings of the analysis: of the config for a run that is starting, of its output config for a finished run. The
+	 * views take the wait bounds and the bin from them.
+	 */
+	public abstract AnalysisSettings settings();
 
 	/**
 	 * The mean position of the stations as {@code [lon, lat]} in WGS 84, if the plan knows it: a run that is starting reads

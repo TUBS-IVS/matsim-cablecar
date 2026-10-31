@@ -37,6 +37,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.SectionHou
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.FacilityRides;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.OdRides;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.events.CloseReason;
 import org.matsim.contrib.cablecar.evaluation.WaitBins.WaitBin;
 
@@ -76,10 +77,12 @@ public final class CablecarDayWriter {
 	}
 
 	/**
-	 * Writes one row per facility and 15-minute bin of its line's range, from the line's first to its last non-empty bin.
+	 * Writes one row per facility and bin ({@code cablecar.evaluation.binMinutes}, default 15 min) of its line's range, from the line's first to its last non-empty bin.
 	 * A bin is non-empty if a facility of the line had boardings or alightings in it.
 	 */
-	public static void writeBoardings(CablecarRideAnalysis.Result rides, String file, String delimiter) {
+	public static void writeBoardings(CablecarRideAnalysis.Result rides, String file, String delimiter,
+			AnalysisSettings settings) {
+		double binSeconds = settings.binSeconds();
 		Map<String, IntSummaryStatistics> rangeByLine = new HashMap<>();
 		for (FacilityRides f : rides.facilities()) {
 			IntSummaryStatistics range = rangeByLine.computeIfAbsent(f.lineId(), id -> new IntSummaryStatistics());
@@ -95,7 +98,7 @@ public final class CablecarDayWriter {
 				}
 				for (int bin = range.getMin(); bin <= range.getMax(); bin++) {
 					out.printRecord(f.lineId(), f.routeId(), f.stationId(), f.facilityId().toString(),
-							Csv.time(bin * (double) WaitBins.BIN_SECONDS), f.boardingsPerBin().getOrDefault(bin, 0),
+							Csv.time(bin * binSeconds), f.boardingsPerBin().getOrDefault(bin, 0),
 							f.alightingsPerBin().getOrDefault(bin, 0));
 				}
 			}
@@ -105,10 +108,11 @@ public final class CablecarDayWriter {
 	}
 
 	/**
-	 * Writes one row per 15-minute bin of queue entry for every facility with a wait bin, from its line's first to its
+	 * Writes one row per bin of queue entry ({@code cablecar.evaluation.binMinutes}) for every facility with a wait bin, from its line's first to its
 	 * last wait bin. A gap has zero counts and empty waits.
 	 */
-	public static void writeWaits(List<WaitBin> bins, String file, String delimiter) {
+	public static void writeWaits(List<WaitBin> bins, String file, String delimiter, AnalysisSettings settings) {
+		double binSeconds = settings.binSeconds();
 		Map<String, IntSummaryStatistics> rangeByLine = new HashMap<>();
 		Map<StopKey, Map<Integer, WaitBin>> binsByStop = new LinkedHashMap<>();
 		for (WaitBin b : bins) {
@@ -124,10 +128,10 @@ public final class CablecarDayWriter {
 					WaitBin b = byBin.get(bin);
 					if (b == null) {
 						out.printRecord(first.lineId(), first.routeId(), first.stationId(), first.stopFacility(),
-								Csv.time(bin * (double) WaitBins.BIN_SECONDS), 0, 0, "", "", "", 0);
+								Csv.time(bin * binSeconds), 0, 0, "", "", "", 0);
 					} else {
 						out.printRecord(b.lineId(), b.routeId(), b.stationId(), b.stopFacility(),
-								Csv.time(bin * (double) WaitBins.BIN_SECONDS), b.queueEntries(), b.boarded(),
+								Csv.time(bin * binSeconds), b.queueEntries(), b.boarded(),
 								Csv.number(b.waitMean()), Csv.number(b.waitP95()), Csv.number(b.waitMax()),
 								b.waitsAtLeast20Min());
 					}

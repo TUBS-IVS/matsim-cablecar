@@ -559,6 +559,85 @@ class CablecarDashboardTest {
 		assertThat(row).containsEntry("12:00", "0.0");
 	}
 
+	/**
+	 * The wait bounds and the bin of the dashboard are those of the run's output config (cablecar.evaluation), and the defaults
+	 * without one.
+	 */
+	@Test
+	void theWaitBoundsAndTheBinComeFromTheOutputConfig() throws IOException {
+		Path plain = lateRun("bounds-default");
+		assertThat(DashboardData.read(plain.resolve("analysis/cablecar/cablecar_waits_total.csv")).getFirst())
+			.containsEntry("LOS B from 5 min", "5").containsEntry("LOS F from 30 min", "30");
+
+		Path run = Path.of(utils.getOutputDirectory(), "bounds-config");
+		Files.createDirectories(run);
+		Files.writeString(run.resolve("output_config.xml"), String.join("\n", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+			"<!DOCTYPE config SYSTEM \"http://www.matsim.org/files/dtd/config_v2.dtd\">", "<config>",
+			"\t<module name=\"cablecar\">", "\t\t<parameterset type=\"evaluation\">",
+			"\t\t\t<param name=\"waitBoundsMinutes\" value=\"4,8,12.5,16,24\" />", "\t\t\t<param name=\"binMinutes\" value=\"30\" />",
+			"\t\t</parameterset>", "\t</module>", "</config>", ""));
+		lateRun("bounds-config");
+		assertThat(DashboardData.read(run.resolve("analysis/cablecar/cablecar_waits_total.csv")).getFirst())
+			.containsEntry("LOS B from 4 min", "4").containsEntry("LOS D from 12.5 min", "12.5")
+			.containsEntry("LOS F from 24 min", "24").doesNotContainKey("LOS B from 5 min");
+
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		simWrapper.addDashboard(new CablecarDashboard(DashboardPlan.finished(new RunFiles(run, run), "")));
+		Path out = Files.createDirectories(run.resolve("yaml"));
+		simWrapper.generate(out);
+		assertThat(Files.readString(singleYaml(out))).contains("Waits per 30 minutes", "LOS B from 4 min")
+			.doesNotContain("LOS B from 5 min");
+	}
+
+	/** A run that starts with writeVehicleAnimation off gets a text block for the cabin animation; its bin names the wait chart. */
+	@Test
+	void aRunThatStartsWithoutTheAnimationNamesNoAnimation() throws IOException {
+		Path out = Path.of(utils.getOutputDirectory(), "startup-no-animation");
+		Files.createDirectories(out);
+		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
+		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		group.setWriteVehicleAnimation(false);
+		group.getEvaluationParameters().setBinMinutes(20);
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		new CablecarDashboardProvider().getDashboards(config, null).forEach(simWrapper::addDashboard);
+		simWrapper.generate(out);
+
+		String yaml = Files.readString(singleYaml(out));
+		assertThat(yaml).doesNotContain("analysis/cablecar/cablecar_vehicles.json.gz").contains("Waits per 20 minutes",
+			"Cabins over the day is not available for this run",
+			"analysis/cablecar/cablecar_costs.csv");
+	}
+
+	/**
+	 * A run whose config switched the animation off keeps its own analysis files: no reanalysis, and the Live view shows its
+	 * text block. A reanalysis of it writes its effective config, and the dashboard reads the settings from there.
+	 */
+	@Test
+	void theCliKeepsARunWrittenWithoutTheAnimation() throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "no-animation", "fixture-6seat.xml");
+		config.controller().setWriteEventsInterval(1);
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteVehicleAnimation(false);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 8, 0.0, 0.0, "fixed_");
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), "no-animation");
+		assertThat(run.resolve("ITERS/it.0/0.cablecar_stations.csv")).exists();
+		assertThat(run.resolve("ITERS/it.0/0.cablecar_vehicles.json.gz")).doesNotExist();
+		assertThat(CablecarDashboardCli.hasAnalysisFiles(run)).isTrue();
+
+		Path yaml = CablecarDashboardCli.write(run, run);
+
+		assertThat(run.resolve(CablecarReanalysis.DEFAULT_OUTPUT)).doesNotExist();
+		assertThat(Files.readString(yaml)).contains("Cabins over the day is not available for this run")
+			.doesNotContain("analysis/cablecar/cablecar_vehicles.json.gz");
+		assertDashboard(yaml);
+
+		Path re = Path.of(utils.getOutputDirectory(), "no-animation-re");
+		CablecarReanalysis.reanalyse(run, List.of(0), re, List.of("--config:cablecar.evaluation[*=*].binMinutes=60"));
+		assertThat(new RunFiles(run, re).analysisSettings().binMinutes()).isEqualTo(60);
+		assertThat(new RunFiles(run, run).analysisSettings().binMinutes()).isEqualTo(15);
+	}
+
 	/** The wait chart's axis is the hour of the day as a number; it runs on past 24 where the run does, nothing is dropped (M5). */
 	@Test
 	void theWaitChartKeepsTheHoursAfterMidnight() throws IOException {

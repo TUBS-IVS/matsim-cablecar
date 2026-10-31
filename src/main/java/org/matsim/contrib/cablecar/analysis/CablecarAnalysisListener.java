@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.analysis;
 
 import com.google.inject.Inject;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.costs.CostAnalysis;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -63,7 +64,8 @@ public final class CablecarAnalysisListener implements IterationStartsListener, 
 	@Inject
 	CablecarAnalysisListener(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
 			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
-			CostAnalysis costs, OutputDirectoryHierarchy io, Config config, MobsimEndTime mobsimEndTime) {
+			CostAnalysis costs, OutputDirectoryHierarchy io, Config config, MobsimEndTime mobsimEndTime,
+			AnalysisSettings settings) {
 		this.mobsimEndTime = mobsimEndTime;
 		this.io = io;
 		this.config = config;
@@ -78,7 +80,7 @@ public final class CablecarAnalysisListener implements IterationStartsListener, 
 					public String iteration(int iteration, String name) {
 						return io.getIterationFilename(iteration, name);
 					}
-				});
+				}, settings);
 	}
 
 	@Override

@@ -45,6 +45,7 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.core.utils.io.IOUtils;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -111,15 +112,15 @@ public final class DashboardData {
 	/** The grades of the levels of service, A to F. */
 	static final String[] LOS = { "A", "B", "C", "D", "E", "F" };
 
-	/** The waits in minutes at which the grades B to F begin (see {@code FlesserLevelOfService.waitingTime}). */
-	static final int[] LOS_FROM_MINUTES = { 5, 10, 15, 20, 30 };
-
 	private final RunFiles files;
 	private final Path out;
+	/** The settings of the run's analysis: the waits at which the grades B to F begin, and the bin. */
+	private final AnalysisSettings settings;
 
 	private DashboardData(RunFiles files, Path out) {
 		this.files = files;
 		this.out = out;
+		this.settings = files.analysisSettings();
 	}
 
 	/** The names of all the files {@link #write} can write, which the dashboard command declares as its outputs. */
@@ -564,8 +565,9 @@ public final class DashboardData {
 	}
 
 	/**
-	 * Mean wait (weighted by the people who boarded) and the highest 95th percentile of the stations, per 15 minutes, in
-	 * minutes. The hour of day is a number that runs on past 24 where the run does: 25.25 is 01:15 of the next day.
+	 * Mean wait (weighted by the people who boarded) and the highest 95th percentile of the stations, per bin of
+	 * {@code cablecar_waits.csv} ({@code cablecar.evaluation.binMinutes}, 15 min by default), in minutes, with the waits at
+	 * which the grades B to F begin ({@code cablecar.evaluation.waitBoundsMinutes}). The hour of day is a number that runs on past 24 where the run does: 25.25 is 01:15 of the next day.
 	 */
 	private void waitsTotal() throws IOException {
 		Optional<Path> waits = files.iterationFile("cablecar_waits.csv");
@@ -588,22 +590,28 @@ public final class DashboardData {
 		}
 		List<List<String>> rows = new ArrayList<>();
 		List<String> header = new ArrayList<>(List.of("hour of day", "mean wait (min)", "highest 95th percentile (min)"));
-		for (int g = 0; g < LOS_FROM_MINUTES.length; g++) {
-			header.add(losLimitColumn(g));
+		List<Double> bounds = settings.waitBoundsMinutes();
+		for (int g = 0; g < bounds.size(); g++) {
+			header.add(losLimitColumn(settings, g));
 		}
 		byTime.forEach((time, v) -> {
 			List<String> cells = new ArrayList<>(List.of(Double.toString(Double.parseDouble(time)), two(v[0] / v[1] / 60), two(v[2] / 60)));
-			for (int minutes : LOS_FROM_MINUTES) {
-				cells.add(Integer.toString(minutes));
+			for (double minutes : bounds) {
+				cells.add(minutes(minutes));
 			}
 			rows.add(cells);
 		});
 		write(WAITS_TOTAL, header, rows);
 	}
 
-	/** The column of {@link #WAITS_TOTAL} that holds the start of grade {@code LOS[g + 1]}. */
-	static String losLimitColumn(int g) {
-		return "LOS " + LOS[g + 1] + " from " + LOS_FROM_MINUTES[g] + " min";
+	/** The column of {@link #WAITS_TOTAL} that holds the start of grade {@code LOS[g + 1]}, with the wait bounds of {@code settings}. */
+	static String losLimitColumn(AnalysisSettings settings, int g) {
+		return "LOS " + LOS[g + 1] + " from " + minutes(settings.waitBoundsMinutes().get(g)) + " min";
+	}
+
+	/** A number of minutes as the dashboard writes it: a whole number without decimals. */
+	static String minutes(double minutes) {
+		return minutes == Math.rint(minutes) ? Long.toString((long) minutes) : Double.toString(minutes);
 	}
 
 	/** One row per station and route: boardings, LOS shares, area grade, and the arrival rate against the service rate. */

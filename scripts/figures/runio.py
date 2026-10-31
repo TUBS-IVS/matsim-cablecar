@@ -17,7 +17,7 @@ import math
 import re
 import xml.etree.ElementTree as ET
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -59,6 +59,46 @@ def read_config(path: Path) -> dict[tuple[str, str], str]:
     """The parameters of an output_config.xml by (module, name); parameter sets are not included."""
     root = ET.parse(path).getroot()
     return {(m.get("name"), p.get("name")): p.get("value") for m in root.iter("module") for p in m.findall("param")}
+
+
+def _number(text: str) -> int | float:
+    value = float(text)
+    return int(value) if value.is_integer() else value
+
+
+@dataclass(frozen=True)
+class AnalysisSettings:
+    """The settings of the cable car analysis that the figures share with it: the parameter set cablecar.evaluation of the
+    run's output config (waitBoundsMinutes, areaBoundsSquareMeters, peakWindowMinutes, binMinutes). The defaults are those of the Java
+    AnalysisSettings.DEFAULTS, the values of the analysis before it had settings: the waits in minutes at which the grades
+    B to F begin, the m² per person down to which the area grades A to E reach, the length of the peak window and the width
+    of the bins in minutes.
+    """
+    wait_bounds_min: tuple = (5, 10, 15, 20, 30)
+    area_bounds_m2: tuple = (1.2, 0.9, 0.7, 0.3, 0.2)
+    bin_minutes: int = 15
+    peak_window_minutes: int = 60
+
+
+def read_analysis_settings(path: Path) -> AnalysisSettings:
+    """The parameter set cablecar.analysis of an output_config.xml; what it does not give keeps its default."""
+    values = {}
+    for module in ET.parse(path).getroot().iter("module"):
+        if module.get("name") != "cablecar":
+            continue
+        for parameter_set in module.findall("parameterset"):
+            if parameter_set.get("type") == "evaluation":
+                values.update({p.get("name"): p.get("value") for p in parameter_set.findall("param")})
+    settings = AnalysisSettings()
+    if "waitBoundsMinutes" in values:
+        settings = replace(settings, wait_bounds_min=tuple(_number(v) for v in values["waitBoundsMinutes"].split(",")))
+    if "areaBoundsSquareMeters" in values:
+        settings = replace(settings, area_bounds_m2=tuple(_number(v) for v in values["areaBoundsSquareMeters"].split(",")))
+    if "binMinutes" in values:
+        settings = replace(settings, bin_minutes=int(values["binMinutes"]))
+    if "peakWindowMinutes" in values:
+        settings = replace(settings, peak_window_minutes=int(values["peakWindowMinutes"]))
+    return settings
 
 
 @dataclass(frozen=True)
@@ -132,6 +172,15 @@ def locate_run(path: Path) -> RunDir:
     except KeyError:
         raise RunError(f"{configs[0]}: the output config has no global.defaultDelimiter") from None
     return RunDir(path, configs[0].name[:-len("output_config.xml")], delimiter, config)
+
+
+def analysis_settings(run: Path | RunDir) -> AnalysisSettings:
+    """The analysis settings of a run: those of its output config (output_config.xml, or <runId>.output_config.xml if it is
+    the only one), or the defaults if it has none."""
+    path = as_run(run).path
+    configs = [p for p in path.glob("*output_config.xml")
+               if p.name == "output_config.xml" or p.name.endswith(".output_config.xml")]
+    return read_analysis_settings(configs[0]) if len(configs) == 1 else AnalysisSettings()
 
 
 def iteration_dir(run: Path | RunDir, iteration: int) -> Path:
