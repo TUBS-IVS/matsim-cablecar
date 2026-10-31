@@ -37,22 +37,25 @@ import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
  * The hourly electric energy of a cable car line (design section 12.3).
  *
  * <p>
- * The physics mode is the steady-state model of Szlosarek et al. (2019), per clock hour {@code h}:
+ * The physics mode is the steady-state model of Szlosarek et al. (2019), per clock hour {@code h}, over the operating
+ * seconds {@code t(h)} of the hour (3,600 in a whole hour of operation):
  *
  * <pre>
- * m_mov(h)  = ropeMass * 2L + cabinsInService * (cabinMass + passengersPerCabin(h) * paxMass)
+ * m_mov(h)  = ropeMass * 2L + cabinsInService(h) * (cabinMass + passengersPerCabin(h) * paxMass)
  * mu(v)     = rollingResistanceBase + rollingResistancePerMps * v
  * P_roll(h) = mu(v) * g * m_mov(h) * v * (1 + airDragShareOfRolling)
- * P_grav(h) = g * paxMass * sum over sections of dh_s * (upFlow_s(h) - downFlow_s(h)) / 3600
+ * P_grav(h) = g * paxMass * sum over sections of dh_s * (up_s(h) - down_s(h)) / t(h)
  * P_el(h)   = (max(calibrationFactor * P_roll + P_grav, 0) + stations * stationAux) / driveEfficiency
  *             - regenEnabled * regenEfficiency * max(-(calibrationFactor * P_roll + P_grav), 0)
+ * kWh(h)    = P_el(h) * t(h) / 3600
  * </pre>
  *
  * The calibration factor scales the rolling term only (coordinator's call, 2026-10-30). {@code P_el} is signed: a
- * negative hour is a net feed-in.
+ * negative hour is a net feed-in. The powers are averages over the operating part of the hour, and the energy is that
+ * power times the operating time, so in an hour the line runs only partly the passengers of the hour count once.
  *
- * The passengers per cabin are the passengers on the line at one time (the flows times the section length over the
- * rope speed) divided by the cabins in service. The other two modes are quick estimates: {@link Mode#PER_CABIN_HOUR}
+ * The passengers per cabin are the passengers on the line at one time (the persons of the hour times the section length
+ * over the rope speed, over {@code t(h)}) divided by the cabins in service. The other two modes are quick estimates: {@link Mode#PER_CABIN_HOUR}
  * (a rate times the cabins in service) and {@link Mode#KW_PER_KM} (a rate times the line length). The cost file selects
  * the mode and the regeneration per technology ({@code energyMode} and {@code regeneration} of a {@code cablecar} block);
  * the defaults are the physics mode without regeneration.
@@ -62,6 +65,7 @@ public final class CablecarEnergyModel {
 	private static final Logger LOG = LogManager.getLogger(CablecarEnergyModel.class);
 
 	private static final double G = 9.81;
+	private static final double SECONDS_PER_HOUR = 3600.0;
 
 	private CablecarEnergyModel() {
 	}
@@ -115,8 +119,10 @@ public final class CablecarEnergyModel {
 	 *
 	 * @param lineLengthM the length of the line in metres (one direction)
 	 * @param stations the number of stations
-	 * @param cabinsInService the cabins in service by clock hour, the round-trip time over the headway of the hour (an
-	 *            average, so not a whole number in general); an hour without an entry has none
+	 * @param cabinsInService the cabins in service by clock hour, the average over the operating part of the hour (not a
+	 *            whole number in general); an hour without an entry has none
+	 * @param operatingSeconds the seconds of each clock hour in which the line runs, at most 3,600; an hour without an entry
+	 *            runs the whole hour
 	 * @param ropeSpeedMps the rope speed in m/s
 	 * @param loads the section loads of the hours; an hour without a load has no passengers
 	 * @param sectionHeightDifferenceM the height difference of a section in metres, positive when the "up" end is higher;
@@ -124,8 +130,9 @@ public final class CablecarEnergyModel {
 	 * @param firstHour the first clock hour of operation
 	 * @param lastHour the last clock hour of operation, inclusive
 	 */
-	public record EnergyInputs(double lineLengthM, int stations, Map<Integer, Double> cabinsInService, double ropeSpeedMps,
-			List<SectionHourLoad> loads, Map<String, Double> sectionHeightDifferenceM, int firstHour, int lastHour) {
+	public record EnergyInputs(double lineLengthM, int stations, Map<Integer, Double> cabinsInService,
+			Map<Integer, Double> operatingSeconds, double ropeSpeedMps, List<SectionHourLoad> loads,
+			Map<String, Double> sectionHeightDifferenceM, int firstHour, int lastHour) {
 
 		public EnergyInputs {
 			if (!(ropeSpeedMps > 0)) {
@@ -140,21 +147,33 @@ public final class CablecarEnergyModel {
 							+ cabins);
 				}
 			});
+			operatingSeconds.forEach((hour, seconds) -> {
+				if (!(seconds >= 0 && seconds <= SECONDS_PER_HOUR)) {
+					throw new IllegalArgumentException("the operating seconds of hour " + hour + " must lie in [0, 3600], but are "
+							+ seconds);
+				}
+			});
 			cabinsInService = Map.copyOf(cabinsInService);
+			operatingSeconds = Map.copyOf(operatingSeconds);
 			loads = List.copyOf(loads);
 			sectionHeightDifferenceM = Map.copyOf(sectionHeightDifferenceM);
 		}
 
-		/** The same cabins in service in every hour from the first to the last. */
+		/** The same cabins in service in every hour from the first to the last, each hour run in full. */
 		public EnergyInputs(double lineLengthM, int stations, double cabinsInService, double ropeSpeedMps, List<SectionHourLoad> loads,
 				Map<String, Double> sectionHeightDifferenceM, int firstHour, int lastHour) {
-			this(lineLengthM, stations, everyHour(cabinsInService, firstHour, lastHour), ropeSpeedMps, loads, sectionHeightDifferenceM,
-					firstHour, lastHour);
+			this(lineLengthM, stations, everyHour(cabinsInService, firstHour, lastHour), Map.of(), ropeSpeedMps, loads,
+					sectionHeightDifferenceM, firstHour, lastHour);
 		}
 
 		/** The cabins in service in the clock hour; 0 for an hour without an entry. */
 		public double cabinsInService(int hour) {
 			return cabinsInService.getOrDefault(hour, 0.0);
+		}
+
+		/** The seconds of the clock hour in which the line runs; 3,600 for an hour without an entry. */
+		public double operatingSeconds(int hour) {
+			return operatingSeconds.getOrDefault(hour, SECONDS_PER_HOUR);
 		}
 
 		private static Map<Integer, Double> everyHour(double cabins, int firstHour, int lastHour) {
@@ -233,7 +252,8 @@ public final class CablecarEnergyModel {
 	}
 
 	/**
-	 * The energy of one clock hour. In the empirical modes only {@code pElKw} and {@code kWh} are set.
+	 * The energy of one clock hour. In the empirical modes only {@code pElKw} and {@code kWh} are set. The powers are
+	 * averages over the operating part of the hour.
 	 *
 	 * @param hour the clock hour
 	 * @param pRollKw the rolling and air resistance power, before calibration (the factor is applied inside {@code pElKw})
@@ -241,7 +261,7 @@ public final class CablecarEnergyModel {
 	 * @param pAuxKw the auxiliary power of the stations
 	 * @param pElKw the electric power of the hour, after calibration and regeneration; signed, negative is net feed-in
 	 * @param regeneratedKw the power fed back, zero when regeneration is off
-	 * @param kWh the energy of the hour, {@code pElKw} over one hour
+	 * @param kWh the energy of the hour, {@code pElKw} over the operating seconds of the hour
 	 */
 	public record HourEnergy(int hour, double pRollKw, double pGravKw, double pAuxKw, double pElKw, double regeneratedKw, double kWh) {
 	}
@@ -255,10 +275,16 @@ public final class CablecarEnergyModel {
 		}
 		List<HourEnergy> result = new ArrayList<>();
 		for (int hour = inputs.firstHour(); hour <= inputs.lastHour(); hour++) {
+			double seconds = inputs.operatingSeconds(hour);
+			if (!(seconds > 0)) {
+				// the line does not run in this hour: no power and no energy
+				result.add(new HourEnergy(hour, 0, 0, 0, 0, 0, 0));
+				continue;
+			}
 			result.add(switch (parameters.mode()) {
-				case PHYSICS -> physics(hour, byHour.getOrDefault(hour, List.of()), inputs, parameters);
-				case PER_CABIN_HOUR -> empirical(hour, parameters.kwhPerCabinHour() * inputs.cabinsInService(hour));
-				case KW_PER_KM -> empirical(hour, parameters.kwPerKmOfLine() * inputs.lineLengthM() / 1000.0);
+				case PHYSICS -> physics(hour, seconds, byHour.getOrDefault(hour, List.of()), inputs, parameters);
+				case PER_CABIN_HOUR -> empirical(hour, seconds, parameters.kwhPerCabinHour() * inputs.cabinsInService(hour));
+				case KW_PER_KM -> empirical(hour, seconds, parameters.kwPerKmOfLine() * inputs.lineLengthM() / 1000.0);
 			});
 		}
 		return result;
@@ -284,16 +310,21 @@ public final class CablecarEnergyModel {
 		}
 	}
 
-	private static HourEnergy empirical(int hour, double kw) {
-		return new HourEnergy(hour, 0, 0, 0, kw, 0, kw);
+	/** A power of the operating part of the hour and its energy over the {@code seconds} the line runs. */
+	private static HourEnergy empirical(int hour, double seconds, double kw) {
+		return new HourEnergy(hour, 0, 0, 0, kw, 0, kw * (seconds / SECONDS_PER_HOUR));
 	}
 
-	private static HourEnergy physics(int hour, List<SectionHourLoad> loads, EnergyInputs in, EnergyParameters p) {
+	/**
+	 * The powers averaged over the {@code seconds} the line runs in the hour: the persons of the hour ride and climb within
+	 * them, so their share of the energy does not depend on how much of the hour the line runs.
+	 */
+	private static HourEnergy physics(int hour, double seconds, List<SectionHourLoad> loads, EnergyInputs in, EnergyParameters p) {
 		double v = in.ropeSpeedMps();
 		double passengersOnLine = 0;
 		double netUpMetres = 0;
 		for (SectionHourLoad l : loads) {
-			passengersOnLine += (l.upPassengers() + l.downPassengers()) / 3600.0 * l.lengthM() / v;
+			passengersOnLine += (l.upPassengers() + l.downPassengers()) / seconds * l.lengthM() / v;
 			netUpMetres += (l.upPassengers() - l.downPassengers()) * in.sectionHeightDifferenceM().getOrDefault(l.sectionId(), 0.0);
 		}
 		double cabins = in.cabinsInService(hour);
@@ -301,11 +332,11 @@ public final class CablecarEnergyModel {
 		double massKg = p.ropeMassKgPerM() * 2 * in.lineLengthM() + cabins * (p.cabinMassKg() + passengersPerCabin * p.paxMassKg());
 		double mu = p.rollingResistanceBase() + p.rollingResistancePerMps() * v;
 		double pRollKw = mu * G * massKg * v * (1 + p.airDragShareOfRolling()) / 1000.0;
-		double pGravKw = G * p.paxMassKg() * netUpMetres / 3600.0 / 1000.0;
+		double pGravKw = G * p.paxMassKg() * netUpMetres / seconds / 1000.0;
 		double pAuxKw = in.stations() * p.stationAuxKw();
 		double mechanical = p.calibrationFactor() * pRollKw + pGravKw;
 		double regeneratedKw = p.regenEnabled() ? p.regenEfficiency() * Math.max(-mechanical, 0) : 0;
 		double pElKw = (Math.max(mechanical, 0) + pAuxKw) / p.driveEfficiency() - regeneratedKw;
-		return new HourEnergy(hour, pRollKw, pGravKw, pAuxKw, pElKw, regeneratedKw, pElKw);
+		return new HourEnergy(hour, pRollKw, pGravKw, pAuxKw, pElKw, regeneratedKw, pElKw * (seconds / SECONDS_PER_HOUR));
 	}
 }

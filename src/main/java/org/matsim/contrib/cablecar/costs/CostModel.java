@@ -76,9 +76,12 @@ import org.matsim.vehicles.Vehicles;
  * insurance are their share of the capex per year over the days. Energy is the signed kWh of the day (a negative hour is net
  * feed-in and a credit) times the electricity price. Overhead is its share of staff, maintenance, insurance and energy. The
  * operating hours are those of the specification: the first departure of the first route to the last departure plus the
- * travel time, over all routes of the line. The hours of the energy model are the clock hours of that span; the kWh of a clock hour that
- * the span covers only partly count with the covered fraction. The cabins in service of a clock hour are the round-trip time over
- * the headway of that hour (design sections 7.1 and 12.3), see {@link CablecarInputs#cabinsInService(int)}.
+ * travel time, over all routes of the line. The hours of the energy model are the clock hours of that span, each over its
+ * operating part: an hour that the span covers only partly gets the powers of that part and their energy over that time.
+ * The cabins in service of a clock hour are their average over the operating part, from every run of the routes (design
+ * sections 7.1 and 12.3), see {@link CablecarInputs#cabinsInService(int)}. An assumption, which the design leaves open: the
+ * line runs through its whole span, so in an hour of the span in which no route runs the rope turns without cabins and the
+ * stations keep their auxiliaries and their staff.
  *
  * <p><b>Bus line.</b> Fleet is the peak number of vehicles. Capital is fleet x (1 + spare ratio) x (price + charging
  * infrastructure) x AF(i, life) / days; the column "staff" holds the vehicle operations, vehicle-hours x the rate per revenue
@@ -102,6 +105,8 @@ public final class CostModel {
 	public static final double KM_PER_MILE = 1.609344;
 
 	private static final double SECONDS_PER_HOUR = 3600.0;
+	/** The supply builder's tolerance on the last departure: a departure up to this much after it still runs. */
+	private static final double DEPARTURE_TOLERANCE = 1e-9;
 
 	/**
 	 * The costs of one line and day.
@@ -169,27 +174,48 @@ public final class CostModel {
 			return (endSeconds - startSeconds) / SECONDS_PER_HOUR;
 		}
 
+		/** The seconds of the clock hour within the operation, from the start to the end of operation; 0 outside it. */
+		public double operatingSeconds(int hour) {
+			return Math.max(0, Math.min(endSeconds, (hour + 1) * SECONDS_PER_HOUR) - Math.max(startSeconds, hour * SECONDS_PER_HOUR));
+		}
+
 		/**
-		 * The cabins in service in the clock hour: the round-trip time over the headway of that hour (design sections 7.1 and
-		 * 12.3). Every route adds its travel time over its headway, so the two directions of a line at one headway give the
-		 * round trip, the sum of their travel times, over that headway. A route runs from its first departure to its last
-		 * departure plus its travel time; if it runs in only part of the line's operating time within the hour, it counts with
-		 * that part. The result is an average over the hour, not a whole number in general; 0 outside the operation.
+		 * The cabins in service in the clock hour: the average number of cabins on the line during the operating part of the
+		 * hour (design sections 7.1 and 12.3), {@link #cabinSeconds} over {@link #operatingSeconds}. In a steady hour, with a
+		 * departure every headway through the hour and for one travel time before it, a route adds its travel time over its
+		 * headway, so the two directions of a line at one headway give the round trip over the headway. The hour in which the
+		 * line starts fills up and the time after the last departure empties, so the cabins times the operating time add up to
+		 * the departures times the travel time. Not a whole number in general; 0 outside the operation.
 		 */
 		public double cabinsInService(int hour) {
+			double operating = operatingSeconds(hour);
+			return operating > 0 ? cabinSeconds(hour) / operating : 0;
+		}
+
+		/**
+		 * The time all runs of the line spend in the operating part of the clock hour, in seconds. A route departs as the
+		 * supply builder departs it, at its first departure and then every headway up to its last departure, and each run
+		 * lasts from its departure d to d + travel. A route without a positive headway or travel time runs no cabins.
+		 */
+		public double cabinSeconds(int hour) {
 			double from = Math.max(startSeconds, hour * SECONDS_PER_HOUR);
 			double to = Math.min(endSeconds, (hour + 1) * SECONDS_PER_HOUR);
-			if (!(to > from)) {
-				return 0;
-			}
-			double cabins = 0;
+			double seconds = 0;
 			for (RouteService r : routes) {
-				double runs = Math.min(to, r.lastDeparture() + r.travelSeconds()) - Math.max(from, r.firstDeparture());
-				if (runs > 0 && r.headwaySeconds() > 0) {
-					cabins += r.travelSeconds() / r.headwaySeconds() * runs / (to - from);
+				double headway = r.headwaySeconds();
+				double travel = r.travelSeconds();
+				if (!(to > from) || !(headway > 0) || !(travel > 0)) {
+					continue;
+				}
+				long lastIndex = (long) Math.floor((r.lastDeparture() + DEPARTURE_TOLERANCE - r.firstDeparture()) / headway);
+				long lowest = Math.max(0, (long) Math.floor((from - travel - r.firstDeparture()) / headway));
+				long highest = Math.min(lastIndex, (long) Math.ceil((to - r.firstDeparture()) / headway));
+				for (long k = lowest; k <= highest; k++) {
+					double departure = r.firstDeparture() + k * headway;
+					seconds += Math.max(0, Math.min(to, departure + travel) - Math.max(from, departure));
 				}
 			}
-			return cabins;
+			return seconds;
 		}
 
 		/** The clock hour of the start. */
@@ -335,19 +361,15 @@ public final class CostModel {
 		double insurance = c.insuranceShareOfCapexPerYear().value() * capex / days;
 
 		EnergyParameters energyParameters = EnergyParameters.of(costs, in.technology());
+		// an hour that the operation covers only partly gets the powers of its operating part, and the energy of that time
 		Map<Integer, Double> cabins = new HashMap<>();
+		Map<Integer, Double> operating = new HashMap<>();
 		for (int hour = in.firstHour(); hour <= in.lastHour(); hour++) {
 			cabins.put(hour, in.cabinsInService(hour));
+			operating.put(hour, in.operatingSeconds(hour));
 		}
-		List<HourEnergy> hours = new ArrayList<>();
-		for (HourEnergy h : CablecarEnergyModel.perHour(new EnergyInputs(in.lineLengthM(), in.stations(), cabins,
-				in.ropeSpeedMps(), in.loads(), in.heights(), in.firstHour(), in.lastHour()), energyParameters)) {
-			// an hour that the operation only partly covers counts with the covered fraction; the powers stay powers
-			double covered = Math.min(in.endSeconds(), (h.hour() + 1) * SECONDS_PER_HOUR)
-					- Math.max(in.startSeconds(), h.hour() * SECONDS_PER_HOUR);
-			double fraction = Math.max(0, Math.min(1, covered / SECONDS_PER_HOUR));
-			hours.add(new HourEnergy(h.hour(), h.pRollKw(), h.pGravKw(), h.pAuxKw(), h.pElKw(), h.regeneratedKw(), h.kWh() * fraction));
-		}
+		List<HourEnergy> hours = CablecarEnergyModel.perHour(new EnergyInputs(in.lineLengthM(), in.stations(), cabins, operating,
+				in.ropeSpeedMps(), in.loads(), in.heights(), in.firstHour(), in.lastHour()), energyParameters);
 		double kWh = hours.stream().mapToDouble(HourEnergy::kWh).sum();
 		double energy = kWh * c.electricityPricePerKWh().value();
 		double overhead = c.overheadShareOfDirectCosts().value() * (staff + maintenance + insurance + energy);

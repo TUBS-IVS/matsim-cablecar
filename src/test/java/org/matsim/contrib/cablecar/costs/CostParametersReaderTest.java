@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.costs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
 import java.net.URL;
@@ -391,7 +392,8 @@ class CostParametersReaderTest {
 
 		CostModel.LineCosts c = new CostModel(costs).cablecar(line, 0).costs();
 
-		assertThat(c.kWh()).isEqualTo(9.0 * 400 / 20 * 2);
+		// 9 kWh per cabin-hour: 341 departures from 08:00 to 09:53:20, each 400 s on the line
+		assertThat(c.kWh()).isCloseTo(9.0 * 341 * 400 / 3600, within(1e-9));
 		// the energy rests on the price and the rate, both derived: only the capital (the unsourced split) is unsourced
 		assertThat(c.unsourcedShare()).isEqualTo(c.capital() / c.total());
 	}

@@ -142,17 +142,28 @@ class CostModelTest {
 	}
 
 	/**
-	 * The Bonn line runs 95 cabins: two directions of 760 s each at a headway of 16 s, (760 + 760) / 16 = 95, from 06:00 to
-	 * the last arrival at 23:00.
+	 * The Bonn line runs 95 cabins in each of its 17 hours, as the calibration anchor assumes. The routes are constructed, not
+	 * Bonn data (Bonn's own headway is about 13 s): two directions of 760 s at a headway of 16 s, 2 x 760 / 16 = 95. Their runs
+	 * start one travel time before the opening at 06:00 and depart until the closing at 23:00, so that every hour of the
+	 * operation is steady.
 	 */
 	private static CablecarInputs bonnInputs() {
 		List<SectionHourLoad> loads = new ArrayList<>();
 		for (int hour = 6; hour <= 22; hour++) {
 			loads.add(new SectionHourLoad("S", hour, 432, 432, 3800));
 		}
-		RouteService direction = new RouteService(6 * 3600, 23 * 3600 - 760, 760, 16);
+		RouteService direction = new RouteService(6 * 3600 - 760, 23 * 3600, 760, 16);
 		return new CablecarInputs("Bonn", "MDG", 3800, 5, 6 * 3600, 23 * 3600, 6.0, List.of(direction, direction), loads,
 				Map.of("S", 0.0));
+	}
+
+	/** The cabin-hours of the clock hours {@code from} to {@code to}: the cabins in service times the operating time. */
+	private static double cabinHours(CablecarInputs in, int from, int to) {
+		double cabinSeconds = 0;
+		for (int hour = from; hour <= to; hour++) {
+			cabinSeconds += in.cabinsInService(hour) * in.operatingSeconds(hour);
+		}
+		return cabinSeconds / 3600;
 	}
 
 	/**
@@ -239,45 +250,114 @@ class CostModelTest {
 	}
 
 	/**
-	 * Design sections 7.1 and 12.3: the cabins in service of a clock hour are the round-trip time over the headway of that
-	 * hour. Each route adds its travel time over its headway; a route that runs in only part of the line's operating hour
-	 * counts with that part. The fleet does not enter: the capital of a cable car is its capex per km.
+	 * Design sections 7.1 and 12.3, integrated over the runs: the cabins in service of a clock hour are the time all runs
+	 * [departure, departure + travel] spend in the hour over the operating seconds of the hour. A steady hour gives the round
+	 * trip over the headway of that hour; the first hour fills up and the time after the last departure empties, so the
+	 * cabin-hours of a day are exactly the departures times the travel time. The fleet does not enter: the capital of a cable
+	 * car is its capex per km.
 	 */
 	@Test
-	void cabinsInServiceAreTheRoundTripOverTheHeadwayOfTheHour() {
-		// the Sioux Falls reference line: two routes of 710 s at 12 s from 06:00 to 20:00, (710 + 710) / 12 cabins all day
+	void cabinsInServiceAverageTheRunsOverTheOperatingPartOfTheHour() {
+		// the Sioux Falls reference line: two routes of 710 s every 12 s from 06:00 to 20:00, 4,201 departures each
 		RouteService sn = new RouteService(6 * 3600, 20 * 3600, 710, 12);
 		CablecarInputs reference = new CablecarInputs("L1", "MDG", 3847, 3, 6 * 3600, 20 * 3600 + 710, 6.0, List.of(sn, sn),
 				List.of(), Map.of());
-		for (int hour = 6; hour <= 20; hour++) {
-			assertThat(reference.cabinsInService(hour)).as("hour %d", hour).isCloseTo(1420 / 12.0, within(1e-9));
+		for (int hour = 7; hour <= 19; hour++) {
+			assertThat(reference.cabinsInService(hour)).as("hour %d is steady", hour).isCloseTo(1420 / 12.0, within(1e-9));
 		}
+		// 06:00 to 07:00 fills up: per route 241 runs of 710 s, and 59 runs cut at 07:00 (708, 696, ..., 12 s, together 21,240)
+		assertThat(reference.cabinsInService(6)).isCloseTo(2 * (241 * 710 + 21_240) / 3600.0, within(1e-9));
+		// the 710 s after the last departure at 20:00 empty: the run of 20:00 and the rest of the 59 runs before it (20,650)
+		assertThat(reference.operatingSeconds(20)).isEqualTo(710.0);
+		assertThat(reference.cabinsInService(20)).isCloseTo(2 * (710 + 20_650) / 710.0, within(1e-9));
 		assertThat(reference.cabinsInService(5)).isZero();
 		assertThat(reference.cabinsInService(21)).isZero();
+		assertThat(cabinHours(reference, 5, 21)).isCloseTo(2 * 4201 * 710 / 3600.0, within(1e-6));
 
-		// a peak route every 10 s until 07:59 and an off-peak route every 20 s from 08:00 to 10:00, both 600 s long; the
-		// last peak cabin runs until 08:09, so 540 s of the hour 8 hold the peak's 60 cabins and all of it the 30 off-peak ones
+		// a peak route every 10 s from 07:00 to 07:59 (355 departures) and an off-peak route every 20 s from 08:00 to 10:00
+		// (361 departures), both 600 s long
 		CablecarInputs peak = new CablecarInputs("L", "MDG", 1000, 2, 7 * 3600, 10 * 3600 + 600, 6.0,
 				List.of(new RouteService(7 * 3600, 7 * 3600 + 3540, 600, 10), new RouteService(8 * 3600, 10 * 3600, 600, 20)),
 				List.of(), Map.of());
-		assertThat(peak.cabinsInService(7)).isCloseTo(60, within(1e-9));
-		assertThat(peak.cabinsInService(8)).isCloseTo(60 * 540 / 3600.0 + 30, within(1e-9));
-		assertThat(peak.cabinsInService(9)).isCloseTo(30, within(1e-9));
-		assertThat(peak.cabinsInService(10)).as("the last ten minutes").isCloseTo(30, within(1e-9));
+		assertThat(peak.cabinsInService(7)).as("fills up from 07:00").isCloseTo(198_150 / 3600.0, within(1e-9));
+		assertThat(peak.cabinsInService(8)).as("the peak runs out by 08:09 while the off-peak fills up")
+				.isCloseTo((14_850 + 99_300) / 3600.0, within(1e-9));
+		assertThat(peak.cabinsInService(9)).as("steady: 600 / 20").isCloseTo(30, within(1e-9));
+		assertThat(peak.cabinsInService(10)).as("the last ten minutes").isCloseTo(9_300 / 600.0, within(1e-9));
+		assertThat(cabinHours(peak, 7, 10)).isCloseTo((355 + 361) * 600 / 3600.0, within(1e-6));
 
-		// the energy follows the cabins: without passengers the hours 7 and 9 differ by 30 cabins of rolling mass
+		// the energy follows the cabins: without passengers the rolling power of two hours differs by their cabins' mass
 		CostParameters costs = CostParametersReader.readDefaults();
 		CablecarCosts mdg = costs.cablecar("MDG");
 		List<HourEnergy> hours = new CostModel(costs).cablecar(peak, 0).energy();
 		double mu = mdg.rollingResistanceBase().value() + mdg.rollingResistancePerMps().value() * 6.0;
-		double thirtyCabins = mu * 9.81 * 30 * mdg.cabinMassKg().value() * 6.0 * (1 + mdg.airDragShareOfRolling().value()) / 1000;
-		assertThat(hours.get(0).pRollKw() - hours.get(2).pRollKw()).isCloseTo(thirtyCabins, within(1e-9));
+		double perCabinKw = mu * 9.81 * mdg.cabinMassKg().value() * 6.0 * (1 + mdg.airDragShareOfRolling().value()) / 1000;
+		assertThat(hours.get(0).pRollKw() - hours.get(2).pRollKw())
+				.isCloseTo((peak.cabinsInService(7) - peak.cabinsInService(9)) * perCabinKw, within(1e-9));
+	}
+
+	/**
+	 * Re-review 6: in an hour that the operation covers only partly, the powers are those of the operating part and the kWh
+	 * that power times the operating time, so the passengers of the hour count once: 360 persons who ride a 1 km section
+	 * 100 m up add the same energy whether the line runs all of 08:00 to 09:00 or only from 08:30.
+	 */
+	@Test
+	void aPartlyCoveredHourCountsItsPassengersOnce() {
+		CostParameters costs = CostParametersReader.readDefaults();
+		CablecarCosts mdg = costs.cablecar("MDG");
+		double mu = mdg.rollingResistanceBase().value() + mdg.rollingResistancePerMps().value() * 5.0;
+		double rollingJ = mdg.calibrationFactor().value() * mu * 9.81 * (1 + mdg.airDragShareOfRolling().value())
+				* mdg.paxMassKg().value() * 360 * 1000;
+		double liftJ = 9.81 * mdg.paxMassKg().value() * 360 * 100;
+		double expectedKWh = (rollingJ + liftJ) / mdg.driveEfficiency().value() / 3.6e6;
+
+		assertThat(passengerKWh(costs, 8 * 3600)).isCloseTo(expectedKWh, within(1e-9));
+		assertThat(passengerKWh(costs, 8.5 * 3600)).isCloseTo(expectedKWh, within(1e-9));
+	}
+
+	/** The kWh that 360 persons going up in hour 8 add to a line that runs from {@code start} to 09:00. */
+	private static double passengerKWh(CostParameters costs, double start) {
+		RouteService route = new RouteService(start, 9 * 3600 - 200, 200, 10);
+		CablecarInputs empty = new CablecarInputs("L", "MDG", 1000, 2, start, 9 * 3600, 5.0, List.of(route), List.of(),
+				Map.of("S", 100.0));
+		CablecarInputs riding = new CablecarInputs("L", "MDG", 1000, 2, start, 9 * 3600, 5.0, List.of(route),
+				List.of(new SectionHourLoad("S", 8, 360, 0, 1000)), Map.of("S", 100.0));
+		CostModel model = new CostModel(costs);
+		return model.cablecar(riding, 0).costs().kWh() - model.cablecar(empty, 0).costs().kWh();
+	}
+
+	/**
+	 * Re-review 5, an assumption (the design leaves it open): the line runs through its whole span, from the first departure
+	 * to the last arrival. In an hour of the span in which no route runs (here 09:00 to 16:00 between a morning and an
+	 * evening route), the rope turns without cabins and the stations keep their auxiliaries and their staff.
+	 */
+	@Test
+	void anHourOfTheSpanWithoutCabinsKeepsTheRopeTheStationsAndTheStaff() {
+		CostParameters costs = CostParametersReader.readDefaults();
+		CablecarCosts mdg = costs.cablecar("MDG");
+		CablecarInputs in = new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 18 * 3600 + 600, 6.0,
+				List.of(new RouteService(6 * 3600, 8 * 3600, 600, 20), new RouteService(16 * 3600, 18 * 3600, 600, 20)),
+				List.of(), Map.of());
+
+		CablecarResult r = new CostModel(costs).cablecar(in, 0);
+
+		HourEnergy noon = r.energy().stream().filter(h -> h.hour() == 12).findFirst().orElseThrow();
+		double mu = mdg.rollingResistanceBase().value() + mdg.rollingResistancePerMps().value() * 6.0;
+		double ropeKw = mu * 9.81 * mdg.ropeMassKgPerM().value() * 2 * 1000 * 6.0 * (1 + mdg.airDragShareOfRolling().value()) / 1000;
+		assertThat(in.cabinsInService(12)).isZero();
+		assertThat(in.operatingSeconds(12)).isEqualTo(3600.0);
+		assertThat(noon.pRollKw()).isCloseTo(ropeKw, within(1e-9));
+		assertThat(noon.pAuxKw()).isEqualTo(2 * mdg.stationAuxKw().value());
+		assertThat(noon.kWh()).isCloseTo(noon.pElKw(), within(1e-9)).isPositive();
+		assertThat(r.costs().staff()).isCloseTo((12 * 3600 + 600) / 3600.0 * 2 * mdg.stationStaffOnDuty().value()
+				* mdg.staffCostPerHour().value(), within(1e-6));
 	}
 
 	/**
 	 * The cost model takes the cabins in service from the specification and the schedule, not from the events: route AB of
-	 * fixture-6seat arrives at its last stop 68 s after the cabin's arrival at the first (8 s rope coupling and 60 s travel)
-	 * and runs every 12 s, whatever peak of cabins the operation reports.
+	 * fixture-6seat departs at 28, 40 and 52 s and arrives at its last stop 68 s after each departure (8 s rope coupling and
+	 * 60 s travel), so the operation runs from 28 to 120 s and holds 3 x 68 cabin-seconds in those 92 s, whatever peak of
+	 * cabins the operation reports.
 	 */
 	@Test
 	void theCostModelTakesTheCabinsInServiceFromTheSchedule() throws IOException {
@@ -288,7 +368,7 @@ class CostModelTest {
 
 		HourEnergy h = model.compute(List.of(reportedPeak), Map.of(), List.of(), Map.of()).energy().getFirst().hour();
 
-		EnergyInputs expected = new EnergyInputs(lengthM, 2, 68 / 12.0, lengthM / 60, List.of(), Map.of(), 0, 0);
+		EnergyInputs expected = new EnergyInputs(lengthM, 2, 3 * 68 / 92.0, lengthM / 60, List.of(), Map.of(), 0, 0);
 		HourEnergy e = CablecarEnergyModel.perHour(expected, EnergyParameters.of(CostParametersReader.readDefaults(), "MDG")).getFirst();
 		assertThat(h.hour()).isZero();
 		assertThat(h.pRollKw()).isCloseTo(e.pRollKw(), within(1e-9));
@@ -379,7 +459,10 @@ class CostModelTest {
 				() -> new CostModel(german).bus(new LineOperation("bus", "L", 10, 1, 1, 0, 0), type2, 0))).isNotNull();
 	}
 
-	/** Hours that the operation covers only partly count with the covered fraction; the powers stay powers. */
+	/**
+	 * An hour that the operation covers only partly has the powers of its operating part, and the energy of that time; here
+	 * the line runs without cabins or passengers, so every hour has the same power.
+	 */
 	@Test
 	void aPartlyUsedHourCountsWithItsFraction() {
 		CostParameters costs = CostParametersReader.readDefaults();
@@ -389,6 +472,9 @@ class CostModelTest {
 		List<HourEnergy> hours = new CostModel(costs).cablecar(in, 0).energy();
 
 		assertThat(hours).extracting(HourEnergy::hour).containsExactly(6, 7, 8);
+		assertThat(hours).extracting(HourEnergy::pElKw).containsOnly(hours.get(1).pElKw());
+		assertThat(in.operatingSeconds(6)).isEqualTo(1800.0);
+		assertThat(in.operatingSeconds(8)).isEqualTo(900.0);
 		double p = hours.get(1).pElKw();
 		assertThat(hours.get(1).kWh()).isCloseTo(p, within(1e-9));
 		assertThat(hours.get(0).kWh()).isCloseTo(0.5 * hours.get(0).pElKw(), within(1e-9));
@@ -422,12 +508,13 @@ class CostModelTest {
 	/**
 	 * Two stations, A at 0 m and B at 100 m (z from the specification): the loads of the two directions merge into one
 	 * load per section and hour, "up" being towards B. 10 persons up and 4 down give a net 6 against the slope; the same
-	 * flows the other way round give the negative power; without z the line is flat.
+	 * flows the other way round give the negative power; without z the line is flat. The fixture runs from 28 to 120 s, so
+	 * the power is that of those 92 s, and its energy the lift of the 6 persons.
 	 */
 	@Test
 	void stationHeightsGiveTheUpDirectionOfTheMergedLoads() throws IOException {
 		CostModel withHeights = fixtureModel("heights", true);
-		double expected = 9.81 * 80 * 100 * (10 - 4) / 3600 / 1000;
+		double expected = 9.81 * 80 * 100 * (10 - 4) / 92 / 1000;
 
 		CostModel.Result up = withHeights.compute(List.of(), Map.of(), List.of(hour("A", "B", 10), hour("B", "A", 4)), Map.of());
 		CostModel.Result down = withHeights.compute(List.of(), Map.of(), List.of(hour("A", "B", 4), hour("B", "A", 10)), Map.of());
