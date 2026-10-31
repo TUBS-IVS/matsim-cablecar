@@ -107,7 +107,11 @@ class AnalysisOutputInvarianceTest {
 		try (Stream<Path> walk = Files.walk(output)) {
 			files = walk.filter(Files::isRegularFile).filter(p -> p.getFileName().toString().contains("cablecar_")
 				|| p.getFileName().toString().startsWith("output_cablecar"))
-				.filter(p -> !p.getFileName().toString().endsWith(".png")).sorted().toList();
+				.filter(p -> !p.getFileName().toString().endsWith(".png"))
+				// by the relative name, ignoring case: Path order differs between Windows (ignores case) and Linux
+				.sorted(java.util.Comparator.comparing((Path p) -> output.relativize(p).toString().replace(java.io.File.separatorChar, '/'),
+					String.CASE_INSENSITIVE_ORDER))
+				.toList();
 		}
 		assertThat(files).as("analysis files in " + output).isNotEmpty();
 		for (Path file : files) {
