@@ -37,10 +37,10 @@ import picocli.CommandLine;
 @CommandLine.Command(name = "cablecar-dashboard-data", description = "Writes the extra files of the cable car dashboard")
 @CommandSpec(requireRunDirectory = true, group = "cablecar", produces = { DashboardData.KPI_TILES, DashboardData.HISTORY,
 	DashboardData.MODE_BEFORE, DashboardData.MAP_GEOJSON, DashboardData.MAP_STATIONS, DashboardData.MAP_SECTIONS,
-	DashboardData.SANKEY, DashboardData.OD_STATIONS, DashboardData.WAITING_POINTS, DashboardData.QUEUE_TOTAL,
-	DashboardData.WAITS_TOTAL, DashboardData.STATION_SUMMARY, DashboardData.SECTION_HEATMAP, DashboardData.LINE_KPIS,
-	DashboardData.ENERGY_HOURLY, DashboardData.SETUP, DashboardData.NETWORK_GZ, DashboardData.SCHEDULE_GZ,
-	DashboardData.VEHICLES, DashboardData.TRANSFERS, DashboardData.COSTS })
+	DashboardData.FLOW_STATIONS, DashboardData.SANKEY, DashboardData.OD_STATIONS, DashboardData.WAITING_POINTS,
+	DashboardData.QUEUE_TOTAL, DashboardData.WAITS_TOTAL, DashboardData.STATION_SUMMARY, DashboardData.SECTION_HEATMAP,
+	DashboardData.LINE_KPIS, DashboardData.ENERGY_HOURLY, DashboardData.SETUP, DashboardData.NETWORK_GZ,
+	DashboardData.SCHEDULE_GZ, DashboardData.VEHICLES, DashboardData.TRANSFERS, DashboardData.COSTS })
 public final class DashboardDataCommand implements MATSimAppCommand {
 
 	@CommandLine.Mixin

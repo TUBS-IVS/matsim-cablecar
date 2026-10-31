@@ -23,13 +23,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -41,6 +45,8 @@ import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.analysis.CablecarReanalysis;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -54,6 +60,9 @@ class CablecarDashboardTest {
 
 	private static final List<String> FILE_ENDINGS = List.of(".csv", ".csv.gz", ".json", ".json.gz", ".geojson", ".png", ".xml",
 		".xml.gz", ".zst");
+
+	/** The most a dashboard file of the grid example may have; the color arrays of one chart per bar make about 20 KB of it. */
+	private static final long MAX_YAML_BYTES = 40_000;
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -104,7 +113,10 @@ class CablecarDashboardTest {
 		assertDashboard(yaml);
 	}
 
-	/** The dashboard has the seven tabs in order, and every file it names exists next to it. */
+	/**
+	 * The dashboard has the seven tabs in order, every file it names exists next to it, the keys the SimWrapper plugins read
+	 * are there ({@link #assertPluginKeys}), and the file is small: it once had 176 KB, 89 % of them padding.
+	 */
 	private static void assertDashboard(Path yaml) throws IOException {
 		JsonNode root = new YAMLMapper().readTree(yaml.toFile());
 		List<String> tabs = new ArrayList<>();
@@ -122,6 +134,60 @@ class CablecarDashboardTest {
 				assertThat(yaml.resolveSibling(reference)).as("file named in the dashboard: " + reference).exists();
 			}
 		}
+		assertPluginKeys(root);
+		assertThat(Files.size(yaml)).as("size of the dashboard file").isLessThan(MAX_YAML_BYTES);
+	}
+
+	/**
+	 * The keys of the three views that rely on SimWrapper plugins which only a browser can run, as the source of SimWrapper
+	 * v4.8.2 reads them: a file that exists says nothing about whether the plugin finds its keys.
+	 */
+	private static void assertPluginKeys(JsonNode root) {
+		Set<String> seen = new HashSet<>();
+		for (JsonNode views : root.get("layout")) {
+			for (JsonNode view : views) {
+				String type = view.get("type").asText();
+				seen.add(type);
+				switch (type) {
+					case "xytime" -> {
+						// XyTime.vue takes a radius of 5 to 50 metres and needs one color more than it has breakpoints
+						assertThat(view.get("radius").asDouble()).as("radius of the waiting points, metres").isBetween(5.0, 50.0);
+						JsonNode breakpoints = view.get("breakpoints");
+						assertThat(breakpoints.get("colors")).as("colors of the waiting points").hasSize(breakpoints.get("values").size() + 1);
+						assertThat(view.get("file").asText()).endsWith(".xyt.csv");
+					}
+					case "flowmap" -> {
+						// Flowmap.vue: center is [lon, lat], the locations come from boundaries joined by boundariesJoinCol, and
+						// every metric names the columns of its dataset
+						assertThat(view.get("center")).as("center of the flow map").hasSize(2);
+						assertThat(view.get("center").get(0).asDouble()).isBetween(-180.0, 180.0);
+						assertThat(view.get("center").get(1).asDouble()).isBetween(-90.0, 90.0);
+						assertThat(view.get("zoom").asDouble()).as("zoom of the flow map").isBetween(5.0, 15.0);
+						assertThat(view.get("boundaries").asText()).endsWith(".geojson");
+						assertThat(view.get("boundariesJoinCol").asText()).isEqualTo("id");
+						assertThat(view.get("metrics")).isNotEmpty();
+						for (JsonNode metric : view.get("metrics")) {
+							List<String> keys = new ArrayList<>();
+							metric.fieldNames().forEachRemaining(keys::add);
+							// in this order, the same in every run
+							assertThat(keys).containsExactly("label", "dataset", "origin", "destination", "flow", "colorScheme");
+						}
+					}
+					case "transit" -> {
+						assertThat(view.get("network").asText()).endsWith(".xml.gz");
+						assertThat(view.get("transitSchedule").asText()).endsWith(".xml.gz");
+						// the viewer takes the first rule that matches a route: the cable car, then every other line
+						JsonNode rules = view.get("customRouteTypes");
+						assertThat(rules).hasSizeGreaterThanOrEqualTo(2);
+						assertThat(rules.get(0).get("match").get("transportMode").get(0).asText()).isEqualTo("cablecar");
+						assertThat(rules.get(rules.size() - 1).get("match").get("id").get(0).asText()).isEqualTo("**");
+					}
+					default -> {
+					}
+				}
+			}
+		}
+		assertThat(seen).contains("xytime", "flowmap", "transit");
 	}
 
 	@Test
@@ -137,7 +203,7 @@ class CablecarDashboardTest {
 		assertThat(run.resolve("analysis/cablecar/cablecar_kpi_tiles.csv")).exists();
 		assertThat(run.resolve("analysis/cablecar/cablecar_sankey.csv")).exists();
 		assertThat(run.resolve("analysis/cablecar/cablecar_waiting_points.xyt.csv")).exists();
-		// the transit viewer reads gzip: the zstd network and schedule of the run get gzip copies
+		// the transit viewer is given gzip copies of the zstd network and schedule of the run
 		assertThat(run.resolve("analysis/cablecar/output_network.xml.gz")).exists();
 		assertThat(run.resolve("analysis/cablecar/output_transitSchedule.xml.gz")).exists();
 		assertThat(Files.readString(yaml)).contains("network: analysis/cablecar/output_network.xml.gz")
@@ -165,6 +231,188 @@ class CablecarDashboardTest {
 			"analysis/cablecar/output_network.xml.gz");
 		assertThat(yaml).doesNotContain("ITERS/it.");
 		assertThat(out.resolve("analysis")).doesNotExist();
+	}
+
+	/**
+	 * At startup the dashboard cannot count the bars of its charts in a file, so it counts them from what it knows: the
+	 * iterations of the run and the stops of the specification. Every trace of a chart has one color per bar the chart can
+	 * have, and no more (the arrays were once padded to 256 entries).
+	 */
+	@Test
+	void theLosBarsOfARunThatStartsGetAColorForEveryBarTheyCanHave() throws IOException {
+		Path out = Path.of(utils.getOutputDirectory(), "bars");
+		Files.createDirectories(out);
+		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
+		config.controller().setLastIteration(3);
+		CablecarSpecification spec = CablecarReader.read(
+			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFileURL(config.getContext()));
+		int stops = spec.lines().stream().flatMap(line -> line.routes().stream()).mapToInt(route -> route.stops().size()).sum();
+		assertThat(stops).isGreaterThan(1);
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		new CablecarDashboardProvider().getDashboards(config, null).forEach(simWrapper::addDashboard);
+		simWrapper.generate(out);
+
+		Map<String, Set<Integer>> colorsOfChart = colorsOfTheLosCharts(new YAMLMapper().readTree(singleYaml(out).toFile()));
+		assertThat(colorsOfChart).hasSize(3); // the whole day and the peak hour per station, and the history
+		colorsOfChart.forEach((title, counts) -> assertThat(counts).as(title)
+			.containsExactly(title.contains("per station") ? stops : 4)); // iterations 0 to 3
+	}
+
+	/**
+	 * The dashboard is made before the run checks its specification, so it must not fail on one it cannot read. The flow map
+	 * then has no center (the plugin finds one itself), the station charts get colors for the default number of stops, and
+	 * the log says so.
+	 */
+	@Test
+	void aSpecificationTheDashboardCannotReadLeavesTheFlowMapUncenteredAndTheBarsAtTheDefault() throws IOException {
+		Path out = Path.of(utils.getOutputDirectory(), "unreadable");
+		Files.createDirectories(out);
+		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
+			.setCablecarFile(out.resolve("missing.xml").toAbsolutePath().toString());
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		new CablecarDashboardProvider().getDashboards(config, null).forEach(simWrapper::addDashboard);
+		simWrapper.generate(out);
+
+		Path yaml = singleYaml(out);
+		JsonNode flowMap = flowMap(yaml);
+		assertThat(flowMap.has("center")).isFalse();
+		assertThat(flowMap.get("zoom").asInt()).isEqualTo(11);
+		colorsOfTheLosCharts(new YAMLMapper().readTree(yaml.toFile())).forEach((title, counts) -> assertThat(counts).as(title)
+			.containsExactly(title.contains("per station") ? 32 : 1)); // the default stops, and iteration 0
+	}
+
+	/** The sizes of the color arrays of the traces of every plotly chart that has some, by the title of the chart. */
+	private static Map<String, Set<Integer>> colorsOfTheLosCharts(JsonNode root) {
+		Map<String, Set<Integer>> colorsOfChart = new HashMap<>();
+		for (JsonNode views : root.get("layout")) {
+			for (JsonNode view : views) {
+				if (!"plotly".equals(view.get("type").asText())) {
+					continue;
+				}
+				for (JsonNode trace : view.get("traces")) {
+					JsonNode color = trace.path("marker").path("color");
+					if (color.isArray()) {
+						colorsOfChart.computeIfAbsent(view.get("title").asText(), k -> new HashSet<>()).add(color.size());
+						assertThat(trace.get("marker").path("size").size()).as("marker sizes of " + trace.get("name"))
+							.isLessThanOrEqualTo(1);
+					}
+				}
+			}
+		}
+		return colorsOfChart;
+	}
+
+	/**
+	 * The flow map goes to the first station at the zoom of the camera it shares with the other maps unless the card names a
+	 * center and a zoom. Both ways to make the dashboard give the mean of the stations: a run that starts reads the
+	 * specification, a finished run the geometry file.
+	 */
+	@Test
+	void theFlowMapIsCenteredOnTheStationsWhicheverWayTheDashboardIsMade() throws IOException {
+		Path out = Path.of(utils.getOutputDirectory(), "center-live");
+		Files.createDirectories(out);
+		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		new CablecarDashboardProvider().getDashboards(config, null).forEach(simWrapper::addDashboard);
+		simWrapper.generate(out);
+		JsonNode live = flowMap(singleYaml(out));
+
+		Path run = gridRun("center-finished");
+		JsonNode finished = flowMap(CablecarDashboardCli.write(run, run));
+
+		// the mean of the stations by hand, from the geometry file of the run
+		double lon = 0;
+		double lat = 0;
+		int stations = 0;
+		for (JsonNode feature : new YAMLMapper().readTree(run.resolve("cablecar_geometry.geojson").toFile()).get("features")) {
+			if ("station".equals(feature.get("properties").path("layer").asText())) {
+				lon += feature.get("geometry").get("coordinates").get(0).asDouble();
+				lat += feature.get("geometry").get("coordinates").get(1).asDouble();
+				stations++;
+			}
+		}
+		assertThat(stations).isGreaterThan(1);
+		for (JsonNode flowMap : List.of(live, finished)) {
+			assertThat(flowMap.get("center").get(0).asDouble()).isCloseTo(lon / stations, within(1e-9));
+			assertThat(flowMap.get("center").get(1).asDouble()).isCloseTo(lat / stations, within(1e-9));
+			assertThat(flowMap.get("zoom").asInt()).isEqualTo(11);
+		}
+	}
+
+	private static JsonNode flowMap(Path yaml) throws IOException {
+		for (JsonNode views : new YAMLMapper().readTree(yaml.toFile()).get("layout")) {
+			for (JsonNode view : views) {
+				if ("flowmap".equals(view.get("type").asText())) {
+					return view;
+				}
+			}
+		}
+		throw new AssertionError("no flow map in " + yaml);
+	}
+
+	/**
+	 * The flow map makes a location of every feature of its geojson, and the two sections have no id: it is given the
+	 * station points alone, and the map card keeps the whole geometry.
+	 */
+	@Test
+	void theFlowMapReadsTheStationPointsAlone() throws IOException {
+		Path run = gridRun("flowfile");
+		CablecarDashboardCli.write(run, run);
+
+		JsonNode all = new YAMLMapper().readTree(run.resolve("analysis/cablecar/cablecar_map.geojson").toFile());
+		JsonNode points = new YAMLMapper().readTree(run.resolve("analysis/cablecar/cablecar_flow_stations.geojson").toFile());
+
+		assertThat(all.get("features")).anySatisfy(f -> assertThat(f.get("geometry").get("type").asText()).isEqualTo("LineString"));
+		assertThat(points.get("features")).isNotEmpty().allSatisfy(f -> {
+			assertThat(f.get("geometry").get("type").asText()).isEqualTo("Point");
+			assertThat(f.get("properties").has("id")).isTrue();
+		});
+		// every station of the origin-destination file is one of them, which is how the flow map finds its ends
+		Set<String> ids = new HashSet<>();
+		points.get("features").forEach(f -> ids.add(f.get("properties").get("id").asText()));
+		List<Map<String, String>> flows = DashboardData.read(run.resolve("analysis/cablecar/cablecar_od_stations.csv"));
+		assertThat(flows).isNotEmpty();
+		for (Map<String, String> flow : flows) {
+			assertThat(ids).contains(flow.get("from"), flow.get("to"));
+		}
+	}
+
+	/**
+	 * The viewer draws every point of a window of one hour, the newest on top. A queue that has emptied needs a point of its
+	 * own with the value 0, or it keeps showing its last dot; a station nobody waited at gets none.
+	 */
+	@Test
+	void anEmptiedQueueGetsAZeroPointAndAStationNobodyWaitedAtGetsNone() throws IOException {
+		Path run = Path.of(utils.getOutputDirectory(), "emptied");
+		Path iteration = Files.createDirectories(run.resolve("ITERS/it.0"));
+		Files.writeString(iteration.resolve("0.cablecar_stations.csv"), "station;route\n"); // makes it.0 the last iteration
+		Files.writeString(run.resolve("cablecar_geometry.geojson"), String.join("\n",
+			"{\"type\":\"FeatureCollection\",\"features\":[",
+			"{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[10.0,50.0]},\"properties\":{\"layer\":\"station\",\"id\":\"A\"}},",
+			"{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[10.1,50.1]},\"properties\":{\"layer\":\"station\",\"id\":\"B\"}},",
+			"{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[10.2,50.2]},\"properties\":{\"layer\":\"station\",\"id\":\"C\"}}]}"));
+		// A waits in minutes 10 and 11, is empty from 12 on; B has people in minute 13 and no row in minute 15; C never has
+		Files.writeString(iteration.resolve("0.cablecar_queue_per_minute.csv"), String.join("\n",
+			"station;route;minute;waitingInside;waitingOutside",
+			"A;AB;10;3;0", "B;AB;10;0;0", "C;AB;10;0;0",
+			"A;AB;11;2;0.5", "B;AB;11;0;0", "C;AB;11;0;0",
+			"A;AB;12;0;0", "B;AB;12;0;0", "C;AB;12;0;0",
+			"A;AB;13;0;0", "B;AB;13;4;0", "C;AB;13;0;0",
+			"A;AB;14;0;0", "B;AB;14;1;0", "C;AB;14;0;0",
+			"A;AB;15;0;0", "C;AB;15;0;0", ""));
+
+		DashboardData.write(new RunFiles(run, run), run.resolve("analysis/cablecar"));
+
+		List<String> lines = Files.readAllLines(run.resolve("analysis/cablecar/cablecar_waiting_points.xyt.csv"));
+		assertThat(lines.subList(0, 2)).containsExactly("# EPSG:4326", "time,x,y,value");
+		assertThat(lines.subList(2, lines.size())).containsExactly(
+			"600,10.000000,50.000000,3",
+			"660,10.000000,50.000000,2.5",
+			"720,10.000000,50.000000,0", // A is empty again
+			"780,10.100000,50.100000,4",
+			"840,10.100000,50.100000,1",
+			"900,10.100000,50.100000,0"); // B has no row in minute 15: it is empty as well
 	}
 
 	/** The cable car analysis off: the run cannot make the files, so the views say so. */
@@ -342,8 +590,12 @@ class CablecarDashboardTest {
 		assertThat(Double.parseDouble(row[3])).isCloseTo(pEl, within(0.05));
 	}
 
+	/**
+	 * Plotly colors a bar by the entry of its color array, and a bar without an entry gets the default color. The arrays are
+	 * made for the bars the chart has, no more (they were once padded to 256 entries), and so is the marker size (tablesaw gives one, which bars ignore).
+	 */
 	@Test
-	void noLosTraceHasAColorArrayShorterThanItsValues() throws IOException {
+	void everyLosTraceHasOneColorPerBarAndNoPaddedMarkerSize() throws IOException {
 		Path run = gridRun("colors");
 		Path yaml = CablecarDashboardCli.write(run, run);
 		JsonNode root = new YAMLMapper().readTree(yaml.toFile());
@@ -362,8 +614,8 @@ class CablecarDashboardTest {
 					String dataset = trace.get("x").asText().substring(1, trace.get("x").asText().indexOf('.'));
 					Path file = yaml.resolveSibling(view.get("datasets").get(dataset).asText());
 					long rows = Files.readAllLines(file).size() - 1;
-					assertThat((long) color.size()).as("colors of " + trace.get("name")).isGreaterThanOrEqualTo(rows);
-					assertThat(trace.get("marker").get("size").size()).isGreaterThanOrEqualTo((int) rows);
+					assertThat((long) color.size()).as("colors of " + trace.get("name")).isEqualTo(rows);
+					assertThat(trace.get("marker").path("size").size()).as("marker sizes of " + trace.get("name")).isLessThanOrEqualTo(1);
 					checked++;
 				}
 			}
@@ -575,6 +827,17 @@ class CablecarDashboardTest {
 		if (simWrapper) {
 			org.matsim.core.config.ConfigUtils.addOrGetModule(config, org.matsim.simwrapper.SimWrapperConfigGroup.class)
 				.setDefaultDashboards(org.matsim.simwrapper.SimWrapperConfigGroup.DefaultDashboardsMode.disabled);
+			// The run deletes its output directory when it starts, and the grid example keeps the specification there. The
+			// dashboard of a run reads the specification at that moment (for the center of the flow map and the number of
+			// stops), as the specification of a real run lies beside its scenario: so it is moved out of the way.
+			CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+			try {
+				Path input = Files.createDirectories(Path.of(utils.getOutputDirectory(), name + "-input"));
+				group.setCablecarFile(Files.copy(Path.of(group.getCablecarFile()), input.resolve("cablecar.xml"),
+					StandardCopyOption.REPLACE_EXISTING).toAbsolutePath().toString());
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
 		}
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 8, 0.0, 0.0, "fixed_");

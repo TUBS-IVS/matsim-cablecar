@@ -20,8 +20,10 @@
 package org.matsim.contrib.cablecar.simwrapper;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -83,10 +85,31 @@ public final class CablecarDashboard implements Dashboard {
 	public static final String VIOLET = "#9B7BFF";
 
 	/**
-	 * Plotly applies a color array point by point, so a bar chart needs one color per point, and the number of points is not
-	 * known before the run: the colors are repeated this often (at least; the iterations of the run if there are more).
+	 * Plotly applies a color array point by point, so a bar chart needs one color per bar, and a bar without one gets the
+	 * default color. The dashboard knows how many bars a chart can have when it is made: the iterations of the run for a
+	 * chart over the iterations, the stops of the lines for a chart over the stations. If the plan cannot say how many stops
+	 * there are, the colors are made for this many, and a chart with more stops would lose the colors of the extra bars.
 	 */
-	private static final int MIN_POINTS = 256;
+	private static final int UNKNOWN_STOPS = 32;
+
+	/**
+	 * The zoom of the flow map. Without a center and a zoom the plugin goes to the first station at the zoom of the camera
+	 * it shares with the other maps of the tab (7 in a new session), where the stations are one blob; 11 shows a city.
+	 */
+	private static final int FLOW_MAP_ZOOM = 11;
+
+	/** The radius of the dots of the waiting points, in metres: the largest the view accepts (XyTime.vue, maxRadius). */
+	private static final double WAITING_RADIUS = 50.0;
+
+	/** The color of a waiting point with fewer than one person: nobody is waiting. */
+	private static final String EMPTY = "#5C6B7A";
+
+	/**
+	 * The numbers of people waiting that separate the colors of the waiting points: below 1 (nobody), 1 to 5, 5 to 20, 20 and
+	 * more. An assumption of the dashboard, not a standard and not a setting of the lines: about half a cabin of 6 to 10
+	 * seats and a few cabins. The card says so.
+	 */
+	private static final double[] WAITING_BREAKPOINTS = { 1, 5, 20 };
 
 	private final DashboardPlan plan;
 
@@ -116,9 +139,18 @@ public final class CablecarDashboard implements Dashboard {
 		return d.compute(DashboardDataCommand.class, file, plan.commandArgs());
 	}
 
-	/** The points a bar chart over the stations or the iterations can have. */
-	private int points() {
-		return Math.max(MIN_POINTS, plan.iteration() + 1);
+	/** The bars a chart over the iterations can have: one per iteration, up to the last one of the run. */
+	private int iterationPoints() {
+		return plan.iteration() + 1;
+	}
+
+	/** The bars a chart over the stations can have: one per stop, or {@link #UNKNOWN_STOPS} (logged) if the plan does not know. */
+	private int stopPoints() {
+		OptionalInt stops = plan.stopCount();
+		if (stops.isEmpty()) {
+			LOG.warn("The number of stops is not known: the station charts get colors for at most {} stops", UNKNOWN_STOPS);
+		}
+		return stops.orElse(UNKNOWN_STOPS);
 	}
 
 	// ---- Overview
@@ -187,24 +219,31 @@ public final class CablecarDashboard implements Dashboard {
 		if (plan.analysis()) {
 			layout.row("live-waiting", tab).el(XYTime.class, (v, d) -> {
 				v.title = "People waiting at the stations, colored by their number";
-				v.description = "One point per station, colored by the number of people waiting inside and outside (cyan below 5, violet up to 20, magenta above); the time is in seconds of the day.";
+				v.description = "A dot per station and minute with people waiting, inside and outside the waiting area. The view "
+					+ "shows one hour at a time (move the time slider); the newest dot of a station lies on top, and a queue that "
+					+ "has emptied shows a grey dot. Grey: fewer than 1 person, cyan: 1 to 5, violet: 5 to 20, magenta: 20 and "
+					+ "more (assumed limits, not a standard). The dots are " + (int) WAITING_RADIUS + " m in radius: zoom in to the stations.";
 				v.height = 8.0;
 				v.file = extra(d, DashboardData.WAITING_POINTS);
-				v.radius = 30.0;
-				v.setBreakpoints(new String[] { CYAN, VIOLET, MAGENTA }, 5, 20);
+				v.radius = WAITING_RADIUS;
+				v.setBreakpoints(new String[] { EMPTY, CYAN, VIOLET, MAGENTA }, WAITING_BREAKPOINTS);
 			});
 		} else {
 			missing(layout, tab, "live-waiting", "People waiting", "the cable car analysis files");
 		}
 
-		// the network and the schedule are written by every run; the viewer reads gzip, so the command makes gzip copies
+		// the network and the schedule are written by every run; the command makes gzip copies of them (the source of the viewer
+		// also reads zstd and plain xml, but it has not been run in a browser yet)
 		layout.row("live-pt", tab).el(TransitViewer.class, (v, d) -> {
 			v.title = "The pt network with the cable car highlighted";
 			v.height = 10.0;
 			v.network = extra(d, DashboardData.NETWORK_GZ);
 			v.transitSchedule = extra(d, DashboardData.SCHEDULE_GZ);
+			// the viewer takes the first rule that matches a route, and a list of rules replaces its own: without the second
+			// rule every other line would be grey and missing from the legend
 			v.customRouteTypes = List.of(
-				TransitViewer.customRouteType("Cable car", CYAN).addMatchTransportMode(CablecarSupplyBuilder.MODE));
+				TransitViewer.customRouteType("Cable car", CYAN).addMatchTransportMode(CablecarSupplyBuilder.MODE),
+				TransitViewer.customRouteType("Other pt", "#888888").addMatchId("**"));
 		});
 	}
 
@@ -240,11 +279,12 @@ public final class CablecarDashboard implements Dashboard {
 			}
 		});
 
+		int stopPoints = stopPoints();
 		layout.row("stations-los", tab)
 			.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, whole day (% of boardings)",
-				extra(d, DashboardData.STATION_SUMMARY), "station", "los", points()))
+				extra(d, DashboardData.STATION_SUMMARY), "station", "los", stopPoints))
 			.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, peak hour (% of boardings)",
-				extra(d, DashboardData.STATION_SUMMARY), "station", "peakLos", points()));
+				extra(d, DashboardData.STATION_SUMMARY), "station", "peakLos", stopPoints));
 		layout.row("stations-area-mu", tab).el(Table.class, (v, d) -> {
 			v.title = "Waiting area: grade and area per person at the peak";
 			v.dataset = extra(d, DashboardData.STATION_SUMMARY);
@@ -278,11 +318,24 @@ public final class CablecarDashboard implements Dashboard {
 			v.type = "flowmap";
 			v.title = "Station-to-station flows (rides a day)";
 			v.height = 9.0;
-			// the geojson mode of the flow map: the points of the stations, joined by their id
-			v.set("boundaries", extra(d, DashboardData.MAP_GEOJSON));
+			// The plugin reads its locations from a geojson through boundaries, joined by boundariesJoinCol (a comment in its
+			// source calls the card-level keys deprecated in favour of the metrics entries, but it has no other way to read a
+			// geojson). It makes a location of every feature, so the file has the station points only.
+			v.set("boundaries", extra(d, DashboardData.FLOW_STATIONS));
 			v.set("boundariesJoinCol", "id");
-			v.set("metrics", List.of(Map.of("label", "Rides", "dataset", extra(d, DashboardData.OD_STATIONS), "origin",
-				"from", "destination", "to", "flow", "rides", "colorScheme", "Viridis")));
+			// Without a center and a zoom it goes to the first station at the zoom of the camera it shares with the other
+			// maps of the tab, where the stations are one blob.
+			plan.stationCenter().ifPresent(center -> v.set("center", List.of(center[0], center[1])));
+			v.set("zoom", FLOW_MAP_ZOOM);
+			// a LinkedHashMap: the order of Map.of differs from one JVM to the next, and so would the file
+			Map<String, Object> rides = new LinkedHashMap<>();
+			rides.put("label", "Rides");
+			rides.put("dataset", extra(d, DashboardData.OD_STATIONS));
+			rides.put("origin", "from");
+			rides.put("destination", "to");
+			rides.put("flow", "rides");
+			rides.put("colorScheme", "Viridis");
+			v.set("metrics", List.of(rides));
 		});
 
 		modeBefore(layout, tab, "riders-mode");
@@ -398,9 +451,10 @@ public final class CablecarDashboard implements Dashboard {
 			v.columns = List.of("waitMean", "waitP95");
 			v.xAxisName = "Iteration";
 		});
+		int iterationPoints = iterationPoints();
 		layout.row("convergence-los", tab).el(Plotly.class, (v, d) -> losBars(v,
 			"Share of boardings by level of service, over the iterations (%)", extra(d, DashboardData.HISTORY),
-			"iteration", "los", points()));
+			"iteration", "los", iterationPoints));
 		modeBefore(layout, tab, "convergence-mode");
 	}
 
@@ -434,7 +488,8 @@ public final class CablecarDashboard implements Dashboard {
 
 	/**
 	 * Stacked bars of the six LOS shares in the columns {@code prefix}A to {@code prefix}F, in the colors of the KPI charts.
-	 * Plotly applies a color array point by point, so the color is repeated once per possible point.
+	 * Plotly applies a color array point by point, so the color is repeated once per bar the chart can have ({@code points}).
+	 * The marker size stays at the one entry tablesaw gives it: bars ignore it, and an array per bar would only be padding.
 	 */
 	private static void losBars(Plotly plot, String title, String file, String x, String prefix, int points) {
 		plot.title = title;
@@ -442,10 +497,8 @@ public final class CablecarDashboard implements Dashboard {
 		for (int g = 0; g < DashboardData.LOS.length; g++) {
 			String[] colors = new String[points];
 			Arrays.fill(colors, ChartStyle.losHex(g));
-			double[] sizes = new double[points];
-			Arrays.fill(sizes, 6.0);
 			plot.addTrace(BarTrace.builder(Plotly.OBJ_INPUT, Plotly.INPUT).name("LOS " + DashboardData.LOS[g])
-					.marker(Marker.builder().color(colors).size(sizes).build()).build(),
+					.marker(Marker.builder().color(colors).build()).build(),
 				plot.addDataset(file).mapping().x(x).y(prefix + DashboardData.LOS[g]));
 		}
 	}

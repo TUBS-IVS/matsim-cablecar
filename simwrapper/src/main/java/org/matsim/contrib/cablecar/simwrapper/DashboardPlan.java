@@ -19,18 +19,36 @@
 
 package org.matsim.contrib.cablecar.simwrapper;
 
+import java.util.Optional;
+import java.util.OptionalInt;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.api.core.v01.Coord;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
+import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.utils.geometry.CoordinateTransformation;
 
 /**
- * What the dashboard can count on: whether the per-iteration files of the analysis exist. A run that is starting has no
- * file yet and does not know its last iteration (a termination criterion may end it early), so the dashboard names no file
- * of an iteration: {@link DashboardDataCommand} copies the ones it shows from the last iteration the run has, when the run
- * ends, and the dashboard names the copies ({@link DashboardData#VEHICLES}, {@link DashboardData#TRANSFERS},
- * {@link DashboardData#COSTS}).
+ * What the dashboard can count on: whether the per-iteration files of the analysis exist, where the stations are and how
+ * many stops there are. A run that is starting has no file yet and does not know its last iteration (a termination
+ * criterion may end it early), so the dashboard names no file of an iteration: {@link DashboardDataCommand} copies the ones
+ * it shows from the last iteration the run has, when the run ends, and the dashboard names the copies
+ * ({@link DashboardData#VEHICLES}, {@link DashboardData#TRANSFERS}, {@link DashboardData#COSTS}). The stations and the
+ * stops a run that is starting has not written either, so its plan reads them from the specification the config names.
  */
 public abstract class DashboardPlan {
+
+	private static final Logger LOG = LogManager.getLogger(DashboardPlan.class);
+
+	/** What the specification says about the stations: their mean position, and the number of stops. */
+	private record Stations(Optional<double[]> center, OptionalInt stops) {
+		static final Stations UNKNOWN = new Stations(Optional.empty(), OptionalInt.empty());
+	}
 
 	private final String analysisDir;
 
@@ -48,6 +66,8 @@ public abstract class DashboardPlan {
 		boolean analysis = group.isAnalysis() && group.getWriteAnalysisInterval() > 0;
 		int iteration = config.controller().getLastIteration();
 		return new DashboardPlan("") {
+			private Stations stations; // read when first asked, once
+
 			@Override
 			public boolean analysis() {
 				return analysis;
@@ -62,7 +82,63 @@ public abstract class DashboardPlan {
 			public boolean hasIterationFile(String name) {
 				return analysis;
 			}
+
+			@Override
+			public Optional<double[]> stationCenter() {
+				return stations().center();
+			}
+
+			@Override
+			public OptionalInt stopCount() {
+				return stations().stops();
+			}
+
+			private Stations stations() {
+				if (stations == null) {
+					stations = readStations(config, group);
+				}
+				return stations;
+			}
 		};
+	}
+
+	/**
+	 * The stations of the specification the config names. Unknown, with a warning, if it cannot be read: the dashboard is
+	 * made before the run checks the specification, and must not stop the run with an error of its own.
+	 */
+	private static Stations readStations(Config config, CablecarConfigGroup group) {
+		try {
+			CablecarSpecification spec = CablecarReader.read(group.getCablecarFileURL(config.getContext()));
+			int stops = spec.lines().stream().flatMap(line -> line.routes().stream()).mapToInt(route -> route.stops().size())
+				.sum();
+			return new Stations(center(config, spec), OptionalInt.of(stops));
+		} catch (RuntimeException e) {
+			LOG.warn("The dashboard cannot read the cable car specification {}: its flow map is not centered on the stations,"
+				+ " and its station charts get colors for a default number of stops. {}", group.getCablecarFile(), e.toString());
+			return Stations.UNKNOWN;
+		}
+	}
+
+	/** The mean position of the stations in WGS 84, by the transformation the geometry file of the run is written with. */
+	private static Optional<double[]> center(Config config, CablecarSpecification spec) {
+		if (spec.stations().isEmpty()) {
+			return Optional.empty();
+		}
+		try {
+			CoordinateTransformation toWgs84 = CablecarGeometryExporter.toWgs84(config, spec);
+			double lon = 0;
+			double lat = 0;
+			for (CablecarSpecification.Station station : spec.stations()) {
+				Coord wgs84 = toWgs84.transform(new Coord(station.x(), station.y()));
+				lon += wgs84.getX();
+				lat += wgs84.getY();
+			}
+			return Optional.of(new double[] { lon / spec.stations().size(), lat / spec.stations().size() });
+		} catch (IllegalArgumentException e) {
+			LOG.warn("The dashboard cannot place the stations on the map, so its flow map is not centered on them: {}",
+				e.getMessage());
+			return Optional.empty();
+		}
 	}
 
 	/**
@@ -86,6 +162,16 @@ public abstract class DashboardPlan {
 			public boolean hasIterationFile(String name) {
 				return files.iterationFile(name).isPresent();
 			}
+
+			@Override
+			public Optional<double[]> stationCenter() {
+				return DashboardData.stationCenter(files);
+			}
+
+			@Override
+			public OptionalInt stopCount() {
+				return DashboardData.stopRows(files);
+			}
 		};
 	}
 
@@ -100,6 +186,18 @@ public abstract class DashboardPlan {
 	 * A view whose file the run cannot make is replaced by a text block.
 	 */
 	public abstract boolean hasIterationFile(String name);
+
+	/**
+	 * The mean position of the stations as {@code [lon, lat]} in WGS 84, if the plan knows it: a run that is starting reads
+	 * its specification, a finished run its geometry file.
+	 */
+	public abstract Optional<double[]> stationCenter();
+
+	/**
+	 * The number of stops (a station and a direction), which is the number of rows of the station file and so the number of
+	 * bars of a chart over the stations, if the plan knows it.
+	 */
+	public abstract OptionalInt stopCount();
 
 	/** The arguments of the data command: where the analysis files are. */
 	public String[] commandArgs() {
