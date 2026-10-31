@@ -23,6 +23,7 @@ A cable car runs as a regular public transport line with many small vehicles. Th
 | [Samples](samples.md) | Running Sioux Falls and the grid as a population sample: what `--sample` changes, how the companions make up the rest, and what it cannot do. |
 | [Known limitations](limitations.md) | Capacity learning and matsim-org/matsim-libs#5236, the Raptor timetable bound, one service channel, samples and companions, the residual of the queue head, the doubts of the energy model, why the extension needs its own stop handler, the hard QSim requirements, and the placeholders in the examples. |
 | [Sioux Falls example](siouxfalls-cablecar-first-line.md) | The first line on the calibrated Sioux Falls scenario: placement, setup, command and the results of one run. |
+| [How it works (technical reference)](internals/README.md) | How each part of the contrib works inside: the stop, the input and supply, the analysis, the costs and energy, and the configuration and dashboard wiring, with classes, formulas and tests. |
 
 ## Design and plan
 
