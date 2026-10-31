@@ -8,7 +8,13 @@ This page describes the SimWrapper dashboard of matsim-cablecar and the cabin an
 
 `simwrapper/` is a Maven project of its own, `org.matsim.contrib:cablecar-simwrapper`, with the version of the contrib. It depends on `org.matsim.contrib:cablecar` and `org.matsim.contrib:simwrapper:2026.0`. The contrib itself does not depend on SimWrapper, so a run without a dashboard does not pull in matsim-application, emissions, noise, freight or tablesaw.
 
-Build the contrib first, then the module:
+Build both in one command (the aggregator `aggregator/pom.xml` lists the contrib and `simwrapper/` as its modules; it is not their parent and is not published, and the release does not use it):
+
+```
+./mvnw -f aggregator/pom.xml verify
+```
+
+Or build the contrib first, then the module:
 
 ```
 ./mvnw install

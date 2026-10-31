@@ -22,8 +22,8 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - run: ./mvnw -B install
-      - run: ./mvnw -B -f simwrapper/pom.xml verify
+      # the contrib and the dashboard module (simwrapper/) in one reactor, see aggregator/pom.xml
+      - run: ./mvnw -B -f aggregator/pom.xml verify
 
   matsim-weekly:
     if: ${{ vars.MATSIM_WEEKLY_VERSION != '' }}

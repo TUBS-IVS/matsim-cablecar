@@ -5,7 +5,8 @@
 	<modelVersion>4.0.0</modelVersion>
 
 	<!-- A separate project, so that the contrib itself stays free of SimWrapper and its dependencies (design section 13).
-	     Build the contrib first (./mvnw install), then this module (./mvnw -f simwrapper/pom.xml verify). The version is
+	     Build both in one command (./mvnw -f aggregator/pom.xml verify), or the contrib first (./mvnw install), then this module
+	     (./mvnw -f simwrapper/pom.xml verify). The version is
 	     that of the contrib's pom.xml; the properties, repositories and plugin settings below repeat it as well. A release
 	     tag sets the version of both poms and deploys the contrib, then this module, to the same repository
 	     (.github/workflows/release.yml); the dependency on the contrib follows the version through ${project.version}. -->
