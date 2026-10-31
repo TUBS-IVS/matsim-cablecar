@@ -83,10 +83,10 @@
 			<artifactId>commons-csv</artifactId>
 		</dependency>
 		<dependency>
-			<!-- not managed by the matsim-all BOM -->
+			<!-- used directly by the exporters; the version is the jackson-bom MATSim imports through matsim-all (2.21.2),
+			     the one MATSim itself runs with -->
 			<groupId>com.fasterxml.jackson.core</groupId>
 			<artifactId>jackson-databind</artifactId>
-			<version>2.21.2</version>
 		</dependency>
 
 		<dependency>
