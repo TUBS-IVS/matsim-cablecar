@@ -41,6 +41,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.population.Activity;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.analysis.CablecarReanalysis;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
@@ -52,6 +53,7 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.TerminationCriterion;
+import org.matsim.core.controler.listener.IterationStartsListener;
 import org.matsim.simwrapper.DashboardProvider;
 import org.matsim.testcases.MatsimTestUtils;
 
@@ -150,8 +152,10 @@ class CablecarDashboardTest {
 				seen.add(type);
 				switch (type) {
 					case "xytime" -> {
-						// XyTime.vue takes a radius of 5 to 50 metres and needs one color more than it has breakpoints
-						assertThat(view.get("radius").asDouble()).as("radius of the waiting points, metres").isBetween(5.0, 50.0);
+						// XyTime.vue takes a radius of 5 to 50 metres, in metres on the map, and the view sets the map to zoom 6
+						// after loading, where a dot is far below a pixel: only the largest radius, 50, is of any use. It also
+						// needs one color more than it has breakpoints.
+						assertThat(view.get("radius").asDouble()).as("radius of the waiting points, metres").isEqualTo(50.0);
 						JsonNode breakpoints = view.get("breakpoints");
 						assertThat(breakpoints.get("colors")).as("colors of the waiting points").hasSize(breakpoints.get("values").size() + 1);
 						assertThat(view.get("file").asText()).endsWith(".xyt.csv");
@@ -163,7 +167,9 @@ class CablecarDashboardTest {
 						assertThat(view.get("center").get(0).asDouble()).isBetween(-180.0, 180.0);
 						assertThat(view.get("center").get(1).asDouble()).isBetween(-90.0, 90.0);
 						assertThat(view.get("zoom").asDouble()).as("zoom of the flow map").isBetween(5.0, 15.0);
-						assertThat(view.get("boundaries").asText()).endsWith(".geojson");
+						// the station points alone, not cablecar_map.geojson: the plugin makes a location of every feature, and the
+						// section lines of the map file have no id
+						assertThat(view.get("boundaries").asText()).isEqualTo("analysis/cablecar/cablecar_flow_stations.geojson");
 						assertThat(view.get("boundariesJoinCol").asText()).isEqualTo("id");
 						assertThat(view.get("metrics")).isNotEmpty();
 						for (JsonNode metric : view.get("metrics")) {
@@ -231,6 +237,8 @@ class CablecarDashboardTest {
 			"analysis/cablecar/output_network.xml.gz");
 		assertThat(yaml).doesNotContain("ITERS/it.");
 		assertThat(out.resolve("analysis")).doesNotExist();
+		// the keys the plugins read are there at startup as well: the center from the specification, the radius, the files
+		assertPluginKeys(new YAMLMapper().readTree(singleYaml(out).toFile()));
 	}
 
 	/**
@@ -446,7 +454,7 @@ class CablecarDashboardTest {
 	 */
 	@Test
 	void theDashboardOfARunThatEndsEarlyNamesOnlyFilesThatExist() throws IOException {
-		Path run = gridRun("early", true, 3, endsAfterIteration(1));
+		Path run = gridRun("early", true, 3, endsAfterIteration(1), withFewerRidersInIteration(1, 3));
 
 		assertThat(run.resolve("ITERS/it.1")).isDirectory();
 		assertThat(run.resolve("ITERS/it.3")).doesNotExist();
@@ -454,11 +462,46 @@ class CablecarDashboardTest {
 		assertThat(Files.readString(yaml)).doesNotContain("not available for this run").doesNotContain("ITERS/it.");
 		assertDashboard(yaml);
 		// the views show the last iteration of the run, it.1 and not it.0
-		for (String name : List.of("cablecar_vehicles.json.gz", "cablecar_transfers.csv", "cablecar_costs.csv")) {
-			assertThat(Files.mismatch(run.resolve("analysis/cablecar").resolve(name), run.resolve("ITERS/it.1/1." + name)))
-				.as(name + " is the file of it.1").isEqualTo(-1L);
-		}
+		assertCopiesAreOfIteration(run, run.resolve("analysis/cablecar"), 1, 0);
 		assertThat(run.resolve("analysis/cablecar/cablecar_energy_hourly.csv")).exists();
+	}
+
+	/**
+	 * A run that a termination criterion ended after iteration 1, and the dashboard of the command made beside the run, not
+	 * in it: the dashboard names only files under its own directory, every one of them is there, and the copies are those of
+	 * the last iteration the run had.
+	 */
+	@Test
+	void theCliMakesTheDashboardOfAnEarlyEndedRunInADirectoryBesideTheRun() throws IOException {
+		Path run = gridRun("early-cli", false, 3, endsAfterIteration(1), withFewerRidersInIteration(1, 3));
+		Path out = Path.of(utils.getOutputDirectory(), "early-cli-dashboard");
+		assertThat(run.resolve("ITERS/it.3")).doesNotExist();
+
+		Path yaml = CablecarDashboardCli.write(run, out);
+
+		assertThat(yaml).isEqualTo(out.resolve("dashboard-cablecar.yaml")).exists();
+		assertThat(run.resolve("dashboard-cablecar.yaml")).doesNotExist();
+		assertDashboard(yaml); // every file it names exists next to it, that is under out
+		List<String> references = new ArrayList<>();
+		collectFileReferences(new YAMLMapper().readTree(yaml.toFile()).get("layout"), references);
+		assertThat(references).isNotEmpty().allSatisfy(reference -> assertThat(reference).startsWith("analysis/cablecar/"));
+		assertCopiesAreOfIteration(run, out.resolve("analysis/cablecar"), 1, 0);
+	}
+
+	/**
+	 * The three per-iteration files that the dashboard shows are copies of the files of iteration {@code expected}. The files
+	 * of the two iterations differ (see {@link #withFewerRidersInIteration}), so that their content tells which of them a
+	 * copy comes from.
+	 */
+	private static void assertCopiesAreOfIteration(Path run, Path copies, int expected, int other) throws IOException {
+		for (String name : List.of("cablecar_vehicles.json.gz", "cablecar_transfers.csv", "cablecar_costs.csv")) {
+			Path ofExpected = run.resolve("ITERS/it." + expected + "/" + expected + "." + name);
+			Path ofOther = run.resolve("ITERS/it." + other + "/" + other + "." + name);
+			assertThat(Files.mismatch(ofOther, ofExpected)).as(name + " of it." + other + " and it." + expected + " differ")
+				.isNotEqualTo(-1L);
+			assertThat(Files.mismatch(copies.resolve(name), ofExpected)).as(name + " is the file of it." + expected)
+				.isEqualTo(-1L);
+		}
 	}
 
 	/** SimWrapper accepts only the files a command declares, so the command must declare every file {@code DashboardData} writes. */
@@ -848,6 +891,26 @@ class CablecarDashboardTest {
 		modules.addAll(List.of(extra));
 		SimulationRun.run(scenario, modules.toArray(AbstractModule[]::new));
 		return Path.of(utils.getOutputDirectory(), name);
+	}
+
+	/**
+	 * Keeps the first {@code count} travelers at home for the whole of {@code iteration}. The two iterations of the grid
+	 * example would otherwise give files that are byte for byte the same, and no file would tell which iteration a copy
+	 * comes from; with fewer riders the cabins, the transfers and the costs of that iteration differ from the others.
+	 */
+	private static AbstractModule withFewerRidersInIteration(int iteration, int count) {
+		return new AbstractModule() {
+			@Override
+			public void install() {
+				addControlerListenerBinding().toInstance((IterationStartsListener) event -> {
+					if (event.getIteration() == iteration) {
+						event.getServices().getScenario().getPopulation().getPersons().values().stream().limit(count)
+							.forEach(person -> ((Activity) person.getSelectedPlan().getPlanElements().getFirst())
+								.setEndTimeUndefined());
+					}
+				});
+			}
+		};
 	}
 
 	/** A termination criterion that ends the run after {@code last}, whatever {@code controller.lastIteration} says. */

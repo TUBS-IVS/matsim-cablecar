@@ -51,7 +51,9 @@ The SimWrapper dashboard is a second artifact of the same release. Add it beside
 
 A run with `SimWrapperModule` and a cable car then gets the dashboard; see [Dashboard](dashboard.md).
 
-A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag in `pom.xml` and in `simwrapper/pom.xml`, deploys the contrib, and then deploys the dashboard module `simwrapper/` to the same repository. The contrib's release contains the jar, its sources and its javadoc; the module's contains the jar. Started by hand, the workflow only builds the runner jar and deploys nothing. Between releases both poms hold the same `X.Y.Z-SNAPSHOT` literal, so change both when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
+A release is made by pushing a tag `v<version>`. The workflow `release.yml` has two jobs. The first sets the version from the tag in `pom.xml` and deploys the contrib. The second starts when the first has succeeded: it sets the version in `pom.xml` and in `simwrapper/pom.xml`, builds the contrib from the tag with its test jar, and deploys the dashboard module `simwrapper/` to the same repository. The contrib's release contains the jar, its sources and its javadoc; the module's contains the jar. Started by hand, the workflow only builds the runner jar and deploys nothing. Between releases both poms hold the same `X.Y.Z-SNAPSHOT` literal, so change both when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
+
+If a release stops half way, with the contrib published and the second job failed, open the run in the Actions tab of the repository and choose "Re-run failed jobs". That repeats the second job only. "Re-run all jobs" would deploy the contrib a second time, and GitHub Packages does not overwrite a published release version. If the first job itself failed during its deploy, delete that version on the Packages page of the repository before you re-run it.
 
 ## Runner jar
 

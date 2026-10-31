@@ -53,10 +53,6 @@ public final class RunFiles {
 		this.data = data.toAbsolutePath().normalize();
 	}
 
-	public Path data() {
-		return data;
-	}
-
 	/** The file of the run's own outputs, such as {@code output_network.xml}, with or without {@code .zst} or {@code .gz}. */
 	public Optional<Path> runFile(String base) {
 		return find(run, base, true);
