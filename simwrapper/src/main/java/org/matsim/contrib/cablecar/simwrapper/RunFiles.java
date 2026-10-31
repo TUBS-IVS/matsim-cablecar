@@ -31,9 +31,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Where the files of a finished run are: the run directory, the directory with the cable car analysis files (the run
- * itself, or the output of the re-analysis) and the directory of the dashboard file, relative to which the dashboard
- * names every file.
+ * Where the files of a finished run are: the run directory and the directory with the cable car analysis files (the run
+ * itself, or the output of the re-analysis).
  *
  * <p>
  * File names may carry a run id ({@code <runId>.cablecar_stats.csv}); the lookups match the end of the name.
@@ -44,26 +43,18 @@ public final class RunFiles {
 
 	private final Path run;
 	private final Path data;
-	private final Path out;
 
 	/**
 	 * @param run the run directory (network, schedule, config)
-	 * @param data the directory with the cable car analysis files; the extra files of the dashboard are written here
-	 * @param out the directory of the dashboard file
+	 * @param data the directory with the cable car analysis files
 	 */
-	public RunFiles(Path run, Path data, Path out) {
+	public RunFiles(Path run, Path data) {
 		this.run = run.toAbsolutePath().normalize();
 		this.data = data.toAbsolutePath().normalize();
-		this.out = out.toAbsolutePath().normalize();
 	}
 
 	public Path data() {
 		return data;
-	}
-
-	/** The reference to {@code file} as the dashboard names it: relative to the dashboard file, with slashes. */
-	public String ref(Path file) {
-		return out.relativize(file.toAbsolutePath().normalize()).toString().replace('\\', '/');
 	}
 
 	/** The file of the run's own outputs, such as {@code output_network.xml}, with or without {@code .zst} or {@code .gz}. */

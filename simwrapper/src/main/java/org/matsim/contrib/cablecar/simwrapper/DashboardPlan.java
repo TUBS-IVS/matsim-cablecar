@@ -19,15 +19,16 @@
 
 package org.matsim.contrib.cablecar.simwrapper;
 
-import java.util.Optional;
-
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 
 /**
- * What the dashboard can name: the per-iteration files of the run. A live run names them when it starts, before any file
- * exists, by the names the analysis will write; a finished run names the files that are there.
+ * What the dashboard can count on: whether the per-iteration files of the analysis exist. A run that is starting has no
+ * file yet and does not know its last iteration (a termination criterion may end it early), so the dashboard names no file
+ * of an iteration: {@link DashboardDataCommand} copies the ones it shows from the last iteration the run has, when the run
+ * ends, and the dashboard names the copies ({@link DashboardData#VEHICLES}, {@link DashboardData#TRANSFERS},
+ * {@link DashboardData#COSTS}).
  */
 public abstract class DashboardPlan {
 
@@ -38,15 +39,14 @@ public abstract class DashboardPlan {
 	}
 
 	/**
-	 * The plan of a run that is starting (the provider path): the files of the last iteration, in {@code ITERS/it.N}, if the
-	 * cable car analysis is on. The last iteration always writes its files, whatever the analysis interval is, unless the
-	 * run ends early by a termination criterion.
+	 * The plan of a run that is starting (the provider path): every per-iteration file will be there if the cable car
+	 * analysis is on. The last iteration always writes its files, whatever the analysis interval is, also when a
+	 * termination criterion ends the run early.
 	 */
 	public static DashboardPlan live(Config config) {
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
 		boolean analysis = group.isAnalysis() && group.getWriteAnalysisInterval() > 0;
 		int iteration = config.controller().getLastIteration();
-		String prefix = config.controller().getRunId() == null ? "" : config.controller().getRunId() + ".";
 		return new DashboardPlan("") {
 			@Override
 			public boolean analysis() {
@@ -59,8 +59,8 @@ public abstract class DashboardPlan {
 			}
 
 			@Override
-			public Optional<String> iterationFile(String name) {
-				return analysis ? Optional.of("ITERS/it." + iteration + "/" + prefix + iteration + "." + name) : Optional.empty();
+			public boolean hasIterationFile(String name) {
+				return analysis;
 			}
 		};
 	}
@@ -83,8 +83,8 @@ public abstract class DashboardPlan {
 			}
 
 			@Override
-			public Optional<String> iterationFile(String name) {
-				return files.iterationFile(name).map(files::ref);
+			public boolean hasIterationFile(String name) {
+				return files.iterationFile(name).isPresent();
 			}
 		};
 	}
@@ -92,11 +92,14 @@ public abstract class DashboardPlan {
 	/** Whether the cable car analysis files will be, or are, there at all. */
 	public abstract boolean analysis();
 
-	/** The iteration of the per-iteration files. */
+	/** The last iteration of the run (the planned one while the run starts), which sizes the charts over the iterations. */
 	public abstract int iteration();
 
-	/** The reference to a per-iteration file, relative to the dashboard file, or empty if the run does not have it. */
-	public abstract Optional<String> iterationFile(String name);
+	/**
+	 * Whether the run has, or will write, the file {@code name} (such as {@code cablecar_costs.csv}) in its last iteration.
+	 * A view whose file the run cannot make is replaced by a text block.
+	 */
+	public abstract boolean hasIterationFile(String name);
 
 	/** The arguments of the data command: where the analysis files are. */
 	public String[] commandArgs() {

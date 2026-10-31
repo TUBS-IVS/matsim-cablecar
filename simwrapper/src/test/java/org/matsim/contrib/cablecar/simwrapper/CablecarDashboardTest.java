@@ -44,13 +44,16 @@ import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.controler.AbstractModule;
+import org.matsim.core.controler.TerminationCriterion;
 import org.matsim.simwrapper.DashboardProvider;
 import org.matsim.testcases.MatsimTestUtils;
 
 /** The dashboard module (B8): the provider, and the command on the output of a grid run. */
 class CablecarDashboardTest {
 
-	private static final List<String> FILE_ENDINGS = List.of(".csv", ".csv.gz", ".json", ".json.gz", ".geojson", ".png", ".xml", ".zst");
+	private static final List<String> FILE_ENDINGS = List.of(".csv", ".csv.gz", ".json", ".json.gz", ".geojson", ".png", ".xml",
+		".xml.gz", ".zst");
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -155,10 +158,12 @@ class CablecarDashboardTest {
 
 		String yaml = Files.readString(singleYaml(out));
 		assertThat(yaml).doesNotContain("not available for this run");
-		assertThat(yaml).contains("ITERS/it.3/3.cablecar_vehicles.json.gz", "ITERS/it.3/3.cablecar_costs.csv",
-			"ITERS/it.3/3.cablecar_transfers.csv", "analysis/cablecar/cablecar_kpi_tiles.csv",
+		// every file is named in analysis/cablecar, the three per-iteration ones too: the run may end before iteration 3
+		assertThat(yaml).contains("analysis/cablecar/cablecar_vehicles.json.gz", "analysis/cablecar/cablecar_costs.csv",
+			"analysis/cablecar/cablecar_transfers.csv", "analysis/cablecar/cablecar_kpi_tiles.csv",
 			"analysis/cablecar/cablecar_sankey.csv", "analysis/cablecar/cablecar_waiting_points.xyt.csv",
 			"analysis/cablecar/output_network.xml.gz");
+		assertThat(yaml).doesNotContain("ITERS/it.");
 		assertThat(out.resolve("analysis")).doesNotExist();
 	}
 
@@ -186,6 +191,35 @@ class CablecarDashboardTest {
 		assertThat(run.resolve("analysis/cablecar/cablecar_kpi_tiles.csv")).exists();
 	}
 
+	/**
+	 * A run planned for the iterations 0 to 3 that a termination criterion ends after iteration 1 writes its per-iteration
+	 * files in {@code it.1}. SimWrapper generated the dashboard at startup, when that end was not known, so every file it names
+	 * must be one that the data command makes at shutdown, from the last iteration the run really had (I1).
+	 */
+	@Test
+	void theDashboardOfARunThatEndsEarlyNamesOnlyFilesThatExist() throws IOException {
+		Path run = gridRun("early", true, 3, endsAfterIteration(1));
+
+		assertThat(run.resolve("ITERS/it.1")).isDirectory();
+		assertThat(run.resolve("ITERS/it.3")).doesNotExist();
+		Path yaml = singleYaml(run);
+		assertThat(Files.readString(yaml)).doesNotContain("not available for this run").doesNotContain("ITERS/it.");
+		assertDashboard(yaml);
+		// the views show the last iteration of the run, it.1 and not it.0
+		for (String name : List.of("cablecar_vehicles.json.gz", "cablecar_transfers.csv", "cablecar_costs.csv")) {
+			assertThat(Files.mismatch(run.resolve("analysis/cablecar").resolve(name), run.resolve("ITERS/it.1/1." + name)))
+				.as(name + " is the file of it.1").isEqualTo(-1L);
+		}
+		assertThat(run.resolve("analysis/cablecar/cablecar_energy_hourly.csv")).exists();
+	}
+
+	/** SimWrapper accepts only the files a command declares, so the command must declare every file {@code DashboardData} writes. */
+	@Test
+	void theCommandDeclaresExactlyTheFilesTheDataWrites() {
+		assertThat(DashboardDataCommand.class.getAnnotation(org.matsim.application.CommandSpec.class).produces())
+			.containsExactlyInAnyOrder(DashboardData.ALL).doesNotHaveDuplicates();
+	}
+
 	/** The transit viewer needs gzip files whatever the compression of the run is (controller.compressionType). */
 	@Test
 	void theViewerFilesAreGzipForAGzipAndForAnUncompressedRun() throws IOException {
@@ -202,7 +236,7 @@ class CablecarDashboardTest {
 				}
 			}
 
-			DashboardData.write(new RunFiles(run, run, run), run.resolve("analysis/cablecar"));
+			DashboardData.write(new RunFiles(run, run), run.resolve("analysis/cablecar"));
 
 			for (String base : List.of("output_network.xml", "output_transitSchedule.xml")) {
 				try (java.io.InputStream in = new java.util.zip.GZIPInputStream(
@@ -211,6 +245,67 @@ class CablecarDashboardTest {
 				}
 			}
 		}
+	}
+
+	/**
+	 * A MATSim day may run past 24:00. The heatmap has the 24 clock hours, which the dashboard names before the data exist,
+	 * so the load of 24:00 and later is shown in the clock hour of the next day (25:00 in the column 01:00), and where it
+	 * meets the load of that hour the larger one stays (M5). Nothing is dropped.
+	 */
+	@Test
+	void theHeatmapShowsTheHoursAfterMidnightInTheClockHoursOfTheNextDay() throws IOException {
+		Path run = lateRun("heatmap-late");
+
+		List<Map<String, String>> rows = DashboardData.read(run.resolve("analysis/cablecar/cablecar_section_heatmap.csv"));
+
+		assertThat(rows).hasSize(1);
+		Map<String, String> row = rows.getFirst();
+		assertThat(row.keySet()).containsExactlyElementsOf(Stream.concat(Stream.of("section"), DashboardData.HOURS.stream()).toList());
+		assertThat(row.get("section")).isEqualTo("L1 AB A>B");
+		assertThat(row).containsEntry("23:00", "50.0"); // the hour of the day, as ever
+		assertThat(row).containsEntry("00:00", "80.0"); // 24:00
+		assertThat(row).containsEntry("01:00", "90.0"); // 25:00 (90) against the 01:00 of the same day (30)
+		assertThat(row).containsEntry("12:00", "0.0");
+	}
+
+	/** The wait chart's axis is the hour of the day as a number; it runs on past 24 where the run does, nothing is dropped (M5). */
+	@Test
+	void theWaitChartKeepsTheHoursAfterMidnight() throws IOException {
+		Path run = lateRun("waits-late");
+
+		List<Map<String, String>> rows = DashboardData.read(run.resolve("analysis/cablecar/cablecar_waits_total.csv"));
+
+		assertThat(rows).extracting(r -> r.get("hour of day")).containsExactly("23.75", "25.25");
+		assertThat(rows).extracting(r -> r.get("mean wait (min)")).containsExactly("1.00", "2.00");
+		assertThat(rows).extracting(r -> r.get("highest 95th percentile (min)")).containsExactly("2.00", "4.00");
+	}
+
+	/**
+	 * The files of a one-line run with its service going on after midnight, as the contrib writes them: section loads at
+	 * 01:00, 23:00, 24:00 and 25:00 of one section, and waits at 23:45 and 25:15. The data files are made in
+	 * {@code analysis/cablecar} of the run.
+	 */
+	private Path lateRun(String name) throws IOException {
+		Path run = Path.of(utils.getOutputDirectory(), name);
+		Path iteration = Files.createDirectories(run.resolve("ITERS/it.0"));
+		Files.writeString(iteration.resolve("0.cablecar_stations.csv"), "station;route\n"); // makes it.0 the last iteration
+		Files.writeString(iteration.resolve("0.cablecar_section_loads.csv"), String.join("\n",
+			"line;route;section;fromStation;toStation;time;passengers;cabinRuns;seats;capacity;loadRatio",
+			"L1;AB;s1;A;B;" + clock(1) + ";3;1;10;10;0.3",
+			"L1;AB;s1;A;B;" + clock(23) + ";5;1;10;10;0.5",
+			"L1;AB;s1;A;B;" + clock(24) + ";8;1;10;10;0.8",
+			"L1;AB;s1;A;B;" + clock(25) + ";9;1;10;10;0.9", ""));
+		Files.writeString(iteration.resolve("0.cablecar_waits.csv"), String.join("\n",
+			"line;route;station;stopFacility;time;queueEntries;boarded;waitMean;waitP95;waitMax;waitsAtLeast20Min",
+			"L1;AB;A;cc_AB_A;" + clock(23.75) + ";10;10;60;120;150;0",
+			"L1;AB;A;cc_AB_A;" + clock(25.25) + ";5;5;120;240;300;0", ""));
+		DashboardData.write(new RunFiles(run, run), run.resolve("analysis/cablecar"));
+		return run;
+	}
+
+	/** {@code HH:MM:SS} of an hour of the simulation day, as the analysis files write times (24 and more allowed). */
+	private static String clock(double hours) {
+		return org.matsim.core.utils.misc.Time.writeTime(hours * 3600, org.matsim.core.utils.misc.Time.TIMEFORMAT_HHMMSS);
 	}
 
 	private static Path singleYaml(Path directory) throws IOException {
@@ -435,8 +530,13 @@ class CablecarDashboardTest {
 
 	/** As {@link #gridRun(String)}; with {@code simWrapper} the run has the SimWrapper module, which writes the dashboard. */
 	private Path gridRun(String name, boolean simWrapper) {
+		return gridRun(name, simWrapper, 0);
+	}
+
+	/** As above, planned for the iterations 0 to {@code lastIteration}; {@code extra} are further modules of the run. */
+	private Path gridRun(String name, boolean simWrapper, int lastIteration, AbstractModule... extra) {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
-		config.controller().setLastIteration(0);
+		config.controller().setLastIteration(lastIteration);
 		config.controller().setWriteEventsInterval(1);
 		if (simWrapper) {
 			org.matsim.core.config.ConfigUtils.addOrGetModule(config, org.matsim.simwrapper.SimWrapperConfigGroup.class)
@@ -444,11 +544,32 @@ class CablecarDashboardTest {
 		}
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 8, 0.0, 0.0, "fixed_");
+		List<AbstractModule> modules = new ArrayList<>(List.of(new CablecarModule()));
 		if (simWrapper) {
-			SimulationRun.run(scenario, new CablecarModule(), new org.matsim.simwrapper.SimWrapperModule());
-		} else {
-			SimulationRun.run(scenario, new CablecarModule());
+			modules.add(new org.matsim.simwrapper.SimWrapperModule());
 		}
+		modules.addAll(List.of(extra));
+		SimulationRun.run(scenario, modules.toArray(AbstractModule[]::new));
 		return Path.of(utils.getOutputDirectory(), name);
+	}
+
+	/** A termination criterion that ends the run after {@code last}, whatever {@code controller.lastIteration} says. */
+	private static AbstractModule endsAfterIteration(int last) {
+		return new AbstractModule() {
+			@Override
+			public void install() {
+				bind(TerminationCriterion.class).toInstance(new TerminationCriterion() {
+					@Override
+					public boolean mayTerminateAfterIteration(int iteration) {
+						return iteration >= last;
+					}
+
+					@Override
+					public boolean doTerminate(int iteration) {
+						return iteration >= last;
+					}
+				});
+			}
+		};
 	}
 }

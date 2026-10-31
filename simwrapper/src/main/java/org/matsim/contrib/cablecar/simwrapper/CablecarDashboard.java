@@ -22,8 +22,9 @@ package org.matsim.contrib.cablecar.simwrapper;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.cablecar.evaluation.ChartStyle;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.simwrapper.Data;
@@ -58,10 +59,11 @@ import tech.tablesaw.plotly.traces.ScatterTrace;
  *
  * <p>
  * SimWrapper configures the dashboard when the run starts, before any output exists, so the dashboard names the files the
- * run <em>will</em> write: the per-iteration files by the names of the analysis ({@link DashboardPlan}), and the extra
- * files by {@link Data#compute}, which makes {@link DashboardDataCommand} write them when the run ends. A view is replaced
- * by a text block that says "not available for this run" only where the run cannot make its file at all: the analysis is
- * off, or, for a finished run, the file is not there.
+ * run <em>will</em> write, every one by {@link Data#compute}, which makes {@link DashboardDataCommand} write them when
+ * the run ends. That includes the three per-iteration files the views show as they are: the command copies them from the
+ * last iteration the run has, which the dashboard cannot know at the start (a termination criterion may end the run
+ * early). A view is replaced by a text block that says "not available for this run" only where the run cannot make its
+ * file at all: the analysis is off, or, for a finished run, the file is not there ({@link DashboardPlan}).
  *
  * <p>
  * Colors: the cable car is {@link #CYAN}, {@link #MAGENTA} and {@link #VIOLET}, the colors of the figures in the docs;
@@ -69,6 +71,8 @@ import tech.tablesaw.plotly.traces.ScatterTrace;
  * them as such. The SimWrapper views that take no colors (line, bar and area charts) use their own palette.
  */
 public final class CablecarDashboard implements Dashboard {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarDashboard.class);
 
 	/** The tabs, in order. Their titles are English. */
 	public static final String[] TABS = { "Overview", "Live", "Stations", "Riders", "Operation & costs",
@@ -169,13 +173,12 @@ public final class CablecarDashboard implements Dashboard {
 
 	private void live(Layout layout) {
 		String tab = TABS[1];
-		Optional<String> vehicles = plan.iterationFile("cablecar_vehicles.json.gz");
-		if (vehicles.isPresent()) {
+		if (plan.hasIterationFile(DashboardData.VEHICLES)) {
 			layout.row("live-cabins", tab).el(Vehicles.class, (v, d) -> {
 				v.title = "Cabins over the day, colored by occupancy";
 				v.description = "Grey: empty or standing in a station. Green to red: up to 25, 50, 75 and 100 % of the cabin capacity.";
 				v.height = 10.0;
-				v.drtTrips = vehicles.get();
+				v.drtTrips = extra(d, DashboardData.VEHICLES);
 			});
 		} else {
 			missing(layout, tab, "live-cabins", "Cabins over the day", "N.cablecar_vehicles.json.gz");
@@ -284,11 +287,10 @@ public final class CablecarDashboard implements Dashboard {
 
 		modeBefore(layout, tab, "riders-mode");
 
-		Optional<String> transfers = plan.iterationFile("cablecar_transfers.csv");
-		if (transfers.isPresent()) {
+		if (plan.hasIterationFile(DashboardData.TRANSFERS)) {
 			layout.row("riders-transfers", tab).el(Table.class, (v, d) -> {
 				v.title = "Transfers: how riders reach and leave the stations";
-				v.dataset = transfers.get();
+				v.dataset = extra(d, DashboardData.TRANSFERS);
 				v.enableFilter = false;
 			});
 		} else {
@@ -319,6 +321,7 @@ public final class CablecarDashboard implements Dashboard {
 		}
 		layout.row("operation-heatmap", tab).el(Heatmap.class, (v, d) -> {
 			v.title = "Section load per hour (% of the capacity)";
+			v.description = "Clock hours. Where the run goes on past 24:00, those hours are shown in the clock hour of the next day (25:00 in 01:00), the larger load where both exist.";
 			v.dataset = extra(d, DashboardData.SECTION_HEATMAP);
 			v.y = "section";
 			v.columns = DashboardData.HOURS;
@@ -333,18 +336,17 @@ public final class CablecarDashboard implements Dashboard {
 			v.enableFilter = false;
 		});
 
-		Optional<String> costs = plan.iterationFile("cablecar_costs.csv");
-		if (costs.isPresent()) {
+		if (plan.hasIterationFile(DashboardData.COSTS)) {
 			layout.row("operation-costs", tab).el(Bar.class, (v, d) -> {
 				v.title = "Costs per day by component, cable car beside bus";
-				v.dataset = costs.get();
+				v.dataset = extra(d, DashboardData.COSTS);
 				v.x = "line";
 				v.columns = List.of("capital", "staff", "maintenance", "insurance", "energy", "overhead");
 				v.stacked = true;
 				v.yAxisName = "Costs per day";
 			}).el(Table.class, (v, d) -> {
 				v.title = "Cost per passenger and per passenger-km";
-				v.dataset = costs.get();
+				v.dataset = extra(d, DashboardData.COSTS);
 				v.show = List.of("mode", "line", "total", "passengers", "passengerKm", "costPerPassenger",
 					"costPerPassengerKm", "kWhPerPassengerKm", "fareRevenue");
 				v.enableFilter = false;
@@ -353,7 +355,8 @@ public final class CablecarDashboard implements Dashboard {
 			missing(layout, tab, "operation-costs", "Costs", "N.cablecar_costs.csv");
 		}
 
-		if (plan.iterationFile("cablecar_energy.csv").isPresent()) {
+		// the views show the hourly sums of the energy file, not the file itself (DashboardData.ENERGY_HOURLY)
+		if (plan.hasIterationFile("cablecar_energy.csv")) {
 			layout.row("operation-energy", tab).el(Area.class, (v, d) -> {
 				v.title = "Power per hour: drawn and recuperated (kW)";
 				v.dataset = extra(d, DashboardData.ENERGY_HOURLY);
@@ -422,6 +425,7 @@ public final class CablecarDashboard implements Dashboard {
 
 	/** A text block in place of a view whose files the run cannot make. */
 	private static void missing(Layout layout, String tab, String row, String what, String file) {
+		LOG.info("The view '{}' of the tab {} is a text block: {} is not written", row, tab, file);
 		layout.row(row, tab).el(TextBlock.class, (v, d) -> {
 			v.title = what;
 			v.content = what + " is not available for this run: " + file + " is not written.";
