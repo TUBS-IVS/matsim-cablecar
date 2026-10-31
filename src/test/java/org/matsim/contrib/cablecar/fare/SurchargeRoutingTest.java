@@ -21,12 +21,21 @@ package org.matsim.contrib.cablecar.fare;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
-import com.google.inject.Key;
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
 import ch.sbb.matsim.routing.pt.raptor.RaptorInVehicleCostCalculator;
-
+import com.google.inject.Key;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.LoggerConfig;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Coord;
@@ -40,19 +49,20 @@ import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.contrib.cablecar.supply.ValidationProblem;
-import org.matsim.core.controler.AbstractModule;
-import org.matsim.core.scenario.ScenarioByInstanceModule;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.Controler;
+import org.matsim.core.scenario.ScenarioByInstanceModule;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.pt.routes.TransitPassengerRoute;
 import org.matsim.testcases.MatsimTestUtils;
 
 /**
- * B5: the cable car surcharge in SwissRailRaptor's routing. The grid's direct bus (line "direct", route D) runs parallel to the cable car
- * from station A to the hill, so a traveller there can choose.
+ * B5: the cable car surcharge in SwissRailRaptor's routing. The grid's direct bus (line "direct", route D) runs parallel
+ * to the cable car from station A to the hill, so a traveller there can choose.
  */
 class SurchargeRoutingTest {
 
@@ -90,6 +100,47 @@ class SurchargeRoutingTest {
 			assertThat(w.message()).contains("stays out of routing while capacity learning is on");
 		});
 		assertThat(CablecarScenarioValidator.fareWarnings(surchargeConfig("nowarn", 20, true, false))).isEmpty();
+	}
+
+	/** The warning is logged once per run, by FareModule, although building the supply checks the fare settings too. */
+	@Test
+	void theCapacityLearningWarningIsLoggedOnce() {
+		List<String> warnings = new ArrayList<>();
+		try (WarnCapture ignored = new WarnCapture(warnings, CablecarSupplyBuilder.class, FareModule.class)) {
+			assertThat(bindsCalculator(true)).isFalse();
+		}
+		assertThat(warnings).filteredOn(m -> m.contains("stays out of routing while capacity learning is on")).hasSize(1);
+	}
+
+	/** Collects the warnings of the loggers of the given classes. */
+	private static final class WarnCapture extends AbstractAppender implements AutoCloseable {
+
+		private final List<String> messages;
+		private final LoggerContext context = (LoggerContext) LogManager.getContext(false);
+		private final Set<LoggerConfig> configs = new HashSet<>();
+
+		WarnCapture(List<String> messages, Class<?>... classes) {
+			super("surchargeWarnings", null, null, true, Property.EMPTY_ARRAY);
+			this.messages = messages;
+			start();
+			for (Class<?> c : classes) {
+				configs.add(context.getConfiguration().getLoggerConfig(c.getName()));
+			}
+			configs.forEach(config -> config.addAppender(this, Level.WARN, null));
+			context.updateLoggers();
+		}
+
+		@Override
+		public void append(LogEvent event) {
+			messages.add(event.getMessage().getFormattedMessage());
+		}
+
+		@Override
+		public void close() {
+			configs.forEach(config -> config.removeAppender(getName()));
+			context.updateLoggers();
+			stop();
+		}
 	}
 
 	private Config surchargeConfig(String name, double surcharge, boolean inRouting, boolean capacityConstraints) {
