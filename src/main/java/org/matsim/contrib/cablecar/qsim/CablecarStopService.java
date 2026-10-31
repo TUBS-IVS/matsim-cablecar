@@ -19,6 +19,8 @@
 
 package org.matsim.contrib.cablecar.qsim;
 
+import static org.matsim.contrib.cablecar.specification.CablecarSpecification.END_TOLERANCE;
+
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -48,12 +50,6 @@ import org.matsim.vehicles.Vehicle;
  * the engine's candidate list is only observed for first-seen times.
  */
 public final class CablecarStopService implements BoardingCabin {
-
-	/**
-	 * Slack in seconds on every comparison of a service end with its close (K1). Sums of constant durations such as
-	 * ten times 0.9 s carry rounding error of a few ulps, which must not refuse a service that fits on paper.
-	 */
-	public static final double END_TOLERANCE = 1e-9;
 
 	private record InService(PassengerRef passenger, ServiceProcess process, double start, double end) {
 	}

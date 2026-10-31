@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import org.matsim.api.core.v01.Id;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
@@ -421,7 +422,7 @@ public final class CablecarStationState {
 	Optional<BoardingCabin> chooseCabin(PassengerRef head, double duration) {
 		return boardingCabins.stream()
 				.filter(BoardingCabin::hasFreeSeat)
-				.filter(c -> c.earliestStart(head) + duration <= c.boardingClose() + CablecarStopService.END_TOLERANCE)
+				.filter(c -> c.earliestStart(head) + duration <= c.boardingClose() + CablecarSpecification.END_TOLERANCE)
 				.min(Comparator.comparingDouble((BoardingCabin c) -> c.earliestStart(head))
 						.thenComparingDouble(BoardingCabin::boardingClose)
 						.thenComparing(BoardingCabin::vehicleId));

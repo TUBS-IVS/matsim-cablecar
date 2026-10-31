@@ -38,6 +38,13 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 	/** Key of the specification as a scenario element. */
 	public static final String ELEMENT_NAME = "cablecarSpecification";
 
+	/**
+	 * Slack in seconds on every comparison of a service end with its close (K1). Sums of constant durations such as
+	 * ten times 0.9 s carry rounding error of a few ulps, which must not refuse a service that fits on paper. The stop
+	 * service, the cabin choice and the validator's budget checks share it, so it lives with the windows it applies to.
+	 */
+	public static final double END_TOLERANCE = 1e-9;
+
 	public CablecarSpecification {
 		cabinTypes = List.copyOf(cabinTypes);
 		profiles = List.copyOf(profiles);

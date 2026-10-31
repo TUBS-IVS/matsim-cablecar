@@ -38,6 +38,7 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.service.ServiceKey;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 
 /**
  * K6 (a): random stations, run through {@link CablecarStopService} and {@link CablecarStationState} with the fake
@@ -368,7 +369,7 @@ class StopServiceInvariantTest {
 			double close = boarding ? w.boardingClose() : w.alightingClose();
 			assertThat(r.virtualStart()).as("(4) start of %s", r).isGreaterThanOrEqualTo(open);
 			assertThat(r.virtualEnd()).as("(4) end of %s", r)
-					.isLessThanOrEqualTo(close + CablecarStopService.END_TOLERANCE);
+					.isLessThanOrEqualTo(close + CablecarSpecification.END_TOLERANCE);
 		}
 
 		// (6) with a waiting area of C persons, person j is inside from max(firstSeen(j), start(j - C)) and starts no
