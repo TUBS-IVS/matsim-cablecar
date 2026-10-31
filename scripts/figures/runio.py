@@ -23,8 +23,8 @@ _ATTR = re.compile(r'(\w+)="([^"]*)"')
 _EVENT_TYPES = ("cablecarPassengerService", "cablecarStopVisitClosed", "VehicleArrivesAtFacility",
                 "VehicleDepartsAtFacility", "waitingForPt")
 # The text columns of the analysis files: an id is text even if it looks like a number or like what pandas takes for
-# missing (NA, null, None).
-TEXT_COLUMNS = ("person", "station", "route", "stopFacility", "los", "state")
+# missing (NA, null, None). line, mode and modeBefore are those of the KPI files and the cost file (v2runs.py).
+TEXT_COLUMNS = ("person", "station", "route", "stopFacility", "los", "state", "line", "mode", "modeBefore")
 _VISIT = b'type="cablecarStopVisitClosed"'
 _STOP = re.compile(rb'\bstop="([^"]*)"')
 _OCCUPANCY = re.compile(rb'\boccupancy="(\d+)"')

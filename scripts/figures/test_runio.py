@@ -189,6 +189,18 @@ def test_ids_that_look_like_numbers_stay_text(tmp_path):
     assert table.boardings.tolist() == [3]
 
 
+def test_the_ids_of_the_kpi_and_cost_files_stay_text(tmp_path):
+    # lines called 1 and 007, modes called 7 to 9: the KPI files (line, modeBefore) and the cost file (mode, line) are
+    # joined on these ids, so a number in one file and a text in the other would not match, and 007 would become 7
+    path = tmp_path / "t.csv"
+    path.write_text("line;mode;modeBefore;rides\n1;7;1;3\n007;8;2;4\n12;9;3;5\n")
+    table = runio.read_table(path, ";", ["line", "mode", "modeBefore", "rides"])
+    assert table.line.tolist() == ["1", "007", "12"]
+    assert table["mode"].tolist() == ["7", "8", "9"]
+    assert table.modeBefore.tolist() == ["1", "2", "3"]
+    assert table.rides.tolist() == [3, 4, 5]
+
+
 def test_read_table_returns_the_columns_asked_for_and_names_a_missing_one(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text("station;route;boardings\nS;SN;3\n")
