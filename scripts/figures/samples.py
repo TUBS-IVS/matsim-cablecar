@@ -14,7 +14,9 @@ It writes five PNGs to the directory given (samples_boardings.png, samples_queue
 samples_los.png, samples_occupancy.png) and prints one markdown table per metric group to stdout, with the columns
 100 %, 10 % and difference (second run minus first: absolute and relative, shares in percentage points), so that
 docs/samples.md can quote the numbers. What was compared, and every note, goes to stderr; stdout stays a markdown
-document.
+document. It is plain ASCII (a facility reads "S / S -> N"), because PowerShell and cmd decode what a program writes
+with the OEM code page: a redirect to a file then gives the same table in every shell. The figures keep the middle
+dot and the arrow.
 
 Persons, not agents. Below 100 % every agent who joins a queue brings its companions (floor(1/f - 1) of them plus a
 keyed draw for the rest, per person and leg). A companion is a person with an id of its own, <agentId>#c<k>. Every
@@ -39,18 +41,16 @@ Where each metric comes from (iteration N of a run; <id>. is its run id, absent 
 Every metric of every facility is checked against what the analysis itself wrote to cablecar_stations.csv (boardings,
 censored, maxWaiting, waitMean, waitP95, losA to losF, meanOccupancyAtDeparture); if one differs, the script stops with
 an error instead of drawing a number that the run does not confirm. The files are read with the delimiter of the run's
-output config (global.defaultDelimiter).
+output config (global.defaultDelimiter), by the readers of runio.py; an events file that is cut short is an error, not
+a smaller occupancy.
 """
 
 from __future__ import annotations
 
 import argparse
-import gzip
-import io
 import math
 import re
 import sys
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,88 +69,25 @@ import lineinfo  # noqa: E402
 import neon  # noqa: E402
 import runio  # noqa: E402
 from neon import AMBER, AXIS, BG, CYAN, LOS_COLOURS, LOS_GRADES, MUTED, TEXT, TEXT2  # noqa: E402
+from runio import RunError  # noqa: E402
 
 GRADES = tuple(LOS_GRADES)
 FULL_COLOUR, SAMPLE_COLOUR = CYAN, AMBER  # the first run (100 %) cyan, the second (the sample) amber
 TOLERANCE = 1e-9  # relative, when a number is checked against the stations file: both are exact decimals
 COMPANION = re.compile(r"#c\d+$")  # the id of a companion, Companions.ID_SEPARATOR
-ALL = "all facilities"
 
 # The columns read from the analysis files of an iteration
 PASSENGER_COLUMNS = ("person", "station", "route", "wait", "los", "state")
 QUEUE_COLUMNS = ("station", "route", "minute", "maxWaiting")
 STATION_COLUMNS = ("station", "route", "stopFacility", "boardings", "censored", "waitMean", "waitP95", "maxWaiting",
                    *(f"los{g}" for g in GRADES), "meanOccupancyAtDeparture")
-TEXT_COLUMNS = ("person", "station", "route", "stopFacility", "los", "state")  # ids such as 101 stay text
-
-_VISIT = b'type="cablecarStopVisitClosed"'
-_STOP = re.compile(rb'\bstop="([^"]*)"')
-_OCCUPANCY = re.compile(rb'\boccupancy="(\d+)"')
-
-
-class RunError(Exception):
-    """A run cannot be compared: a file is missing, or the files do not say what the analysis promises."""
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Reading a run
+# Reading a run: the readers are in runio.py
 # ---------------------------------------------------------------------------------------------------------------
 
-def read_config(path: Path) -> dict[tuple[str, str], str]:
-    """The parameters of an output_config.xml by (module, name); parameter sets are not included."""
-    root = ET.parse(path).getroot()
-    return {(m.get("name"), p.get("name")): p.get("value") for m in root.iter("module") for p in m.findall("param")}
-
-
-@dataclass(frozen=True)
-class RunDir:
-    """The output directory of a run: where it is, the prefix of its file names and its output config."""
-    path: Path
-    prefix: str  # "<runId>." or "" without a run id
-    config: dict
-
-    @property
-    def label(self) -> str:
-        """The run id; the directory name if the run has none."""
-        return self.prefix[:-1] if self.prefix else self.path.name
-
-    def param(self, module: str, name: str) -> str:
-        try:
-            return self.config[(module, name)]
-        except KeyError:
-            raise RunError(f"{self.path}: the output config has no {module}.{name}") from None
-
-    def file(self, iteration: int, name: str) -> Path:
-        return runio.iteration_dir(self.path, iteration) / f"{self.prefix}{iteration}.{name}"
-
-    def analysed(self) -> list[int]:
-        """The iterations that have cable car analysis files, ascending."""
-        iters = self.path / "ITERS"
-        if not iters.is_dir():
-            return []
-        found = []
-        for directory in iters.iterdir():
-            match = re.fullmatch(r"it\.(\d+)", directory.name)
-            if match and self.file(int(match.group(1)), "cablecar_stations.csv").exists():
-                found.append(int(match.group(1)))
-        return sorted(found)
-
-
-def locate_run(path: Path) -> RunDir:
-    """The run in a directory: its output config gives the run id (as the prefix of the file names) and the settings."""
-    path = Path(path)
-    if not path.is_dir():
-        raise RunError(f"{path} is not a directory")
-    configs = [p for p in path.glob("*output_config.xml")
-               if p.name == "output_config.xml" or p.name.endswith(".output_config.xml")]
-    if not configs:
-        raise RunError(f"{path} has no output_config.xml, so it is not the output directory of a run")
-    if len(configs) > 1:
-        raise RunError(f"{path} has more than one output config: {', '.join(sorted(p.name for p in configs))}")
-    return RunDir(path, configs[0].name[:-len("output_config.xml")], read_config(configs[0]))
-
-
-def choose_iteration(runs: list[RunDir], given: int | None) -> int:
+def choose_iteration(runs: list[runio.RunDir], given: int | None) -> int:
     """--iteration, else the highest iteration with cable car files, which has to be the same in every run."""
     if given is not None:
         return given
@@ -167,55 +104,10 @@ def choose_iteration(runs: list[RunDir], given: int | None) -> int:
     return ends[0]
 
 
-def read_table(path: Path, delimiter: str, columns) -> pd.DataFrame:
-    """The given columns of a CSV (also .csv.gz) written with the run's delimiter."""
-    if not path.exists():
-        raise RunError(f"{path} does not exist")
-    try:
-        return pd.read_csv(path, sep=delimiter, usecols=list(columns),
-                           dtype={c: str for c in columns if c in TEXT_COLUMNS})
-    except ValueError as e:
-        raise RunError(f"{path}: {e}") from None
-
-
-def _open_binary(path: Path):
-    if path.suffix == ".zst":
-        import zstandard
-        return io.BufferedReader(zstandard.ZstdDecompressor().stream_reader(open(path, "rb"), read_across_frames=True))
-    if path.suffix == ".gz":
-        return gzip.open(path, "rb")
-    return open(path, "rb")
-
-
-def events_file(run: RunDir, iteration: int) -> Path:
-    for suffix in ("xml.zst", "xml.gz", "xml"):
-        path = run.file(iteration, f"events.{suffix}")
-        if path.exists():
-            return path
-    name = run.file(iteration, "events.xml.gz").name
-    raise RunError(f"{run.path} has no events file for iteration {iteration} ({name}); the occupancy at departure "
-                   f"comes from its cablecarStopVisitClosed events, which are written in the iterations of "
-                   f"controller.writeEventsInterval and the last one. Pass an --iteration that has them")
-
-
-def read_visits(path: Path) -> pd.DataFrame:
-    """The stop and the occupancy of every cablecarStopVisitClosed event (one event per line, as MATSim writes them)."""
-    stops, occupancy = [], []
-    with _open_binary(path) as lines:
-        for line in lines:
-            if _VISIT in line:
-                stop, persons = _STOP.search(line), _OCCUPANCY.search(line)
-                if stop is None or persons is None:
-                    raise RunError(f"{path}: a cablecarStopVisitClosed event without stop or occupancy: {line[:200]!r}")
-                stops.append(stop.group(1).decode())
-                occupancy.append(int(persons.group(1)))
-    return pd.DataFrame({"stop": pd.Series(stops, dtype=str), "occupancy": pd.Series(occupancy, dtype="int64")})
-
-
 @dataclass(frozen=True)
 class RunData:
     """One iteration of a run: the analysis files and the events that the comparison reads."""
-    run: RunDir
+    run: runio.RunDir
     iteration: int
     sample: float
     seed: str
@@ -226,38 +118,58 @@ class RunData:
     visits: pd.DataFrame
 
 
-def load_run(run: RunDir, iteration: int) -> RunData:
-    delimiter = run.param("global", "defaultDelimiter")
+def load_run(run: runio.RunDir, iteration: int) -> RunData:
     text = run.param("cablecar", "sampleSize")
     try:
         sample = float(text)
     except ValueError:
         raise RunError(f"{run.path}: cablecar.sampleSize is {text!r}, not a number") from None
-    spec = run.path / f"{run.prefix}output_cablecar.xml"
+    spec = run.root_file("output_cablecar.xml")
     if not spec.exists():
         raise RunError(f"{run.path} has no {spec.name}, the specification the run used")
+    try:
+        events = runio.events_file(run, iteration)
+    except runio.MissingFile as e:
+        raise RunError(f"{e}. The occupancy at departure comes from the cablecarStopVisitClosed events: pass an "
+                       f"--iteration that has them") from None
     return RunData(run, iteration, sample, run.param("global", "randomSeed"), runio.cablecar_spec(spec),
-                   read_table(run.file(iteration, "cablecar_stations.csv"), delimiter, STATION_COLUMNS),
-                   read_table(run.file(iteration, "cablecar_passengers.csv.gz"), delimiter, PASSENGER_COLUMNS),
-                   read_table(run.file(iteration, "cablecar_queue_per_minute.csv"), delimiter, QUEUE_COLUMNS),
-                   read_visits(events_file(run, iteration)))
+                   runio.stations_csv(run, iteration, STATION_COLUMNS),
+                   runio.passengers(run, iteration, PASSENGER_COLUMNS),
+                   runio.queue_per_minute(run, iteration, QUEUE_COLUMNS), runio.read_visits(events))
 
 
 # ---------------------------------------------------------------------------------------------------------------
 # The metrics
 # ---------------------------------------------------------------------------------------------------------------
 
+def ascii_text(text: str) -> str:
+    """The text with every character that is not ASCII written as an escape (an a-umlaut becomes \\xe4): what a table
+    may print."""
+    return text.encode("ascii", "backslashreplace").decode("ascii")
+
+
 @dataclass(frozen=True)
 class Facility:
-    """A cable car stop that boards: station and route, a label such as 'S · S → N', and the seats of its cabins."""
+    """A cable car stop that boards, with the first and the last station of its route and the seats of its cabins."""
     station: str
     route: str
-    label: str
+    first: str  # the first station of the route
+    last: str  # the last station of the route
     capacity: int
 
     @property
     def key(self) -> str:
         return f"{self.station}/{self.route}"
+
+    @property
+    def label(self) -> str:
+        """For the figures: 'S · S → N'."""
+        return f"{self.station} · {self.first} → {self.last}"
+
+    @property
+    def table_label(self) -> str:
+        """For the tables, which are ASCII only: 'S / S -> N'."""
+        return ascii_text(f"{self.station} / {self.first} -> {self.last}")
 
 
 def facilities(spec: dict) -> list[Facility]:
@@ -274,8 +186,7 @@ def facilities(spec: dict) -> list[Facility]:
         stops = route["stops"]
         for stop in stops:
             if "boardingOpen" in stop:
-                found.append(Facility(stop["station"], route_id,
-                                      f"{stop['station']} · {stops[0]['station']} → {stops[-1]['station']}",
+                found.append(Facility(stop["station"], route_id, stops[0]["station"], stops[-1]["station"],
                                       capacity[route_id]))
     if not found:
         raise RunError("the spec has no stop that boards (a stop with boardingOpen)")
@@ -294,7 +205,7 @@ def nearest_rank(values, percent: int) -> float:
 
 @dataclass(frozen=True, eq=False)
 class Stats:
-    """The metrics of one facility in one run, or of all facilities pooled."""
+    """The metrics of one facility in one run."""
     boardings: int  # persons who entered a cabin, companions included
     companions: int  # ... of whom companions
     censored: int  # people still waiting or in service at the end
@@ -303,7 +214,7 @@ class Stats:
     waits: np.ndarray  # the waits of the boarded persons in seconds, sorted
     los: tuple  # persons per Flesser grade A to F
     occupancy: np.ndarray  # departures by the number of persons on board, 0 to the capacity
-    queue: pd.Series  # the largest queue of every minute, by minute (empty for pooled facilities)
+    queue: pd.Series  # the largest queue of every minute, by minute
 
     @property
     def wait_mean(self) -> float:
@@ -365,18 +276,6 @@ def measure(data: RunData, facility: Facility) -> Stats:
                  occupancy=np.bincount(occupancy, minlength=facility.capacity + 1), queue=queue)
 
 
-def pool(parts: list[Stats]) -> Stats:
-    """All facilities as one: persons and departures add up, the peak queue is the largest (maxQueue of the stats)."""
-    width = max(len(p.occupancy) for p in parts)
-    biggest = max(parts, key=lambda p: p.peak_queue)  # the first of equals
-    return Stats(boardings=sum(p.boardings for p in parts), companions=sum(p.companions for p in parts),
-                 censored=sum(p.censored for p in parts), peak_queue=biggest.peak_queue,
-                 peak_minute=biggest.peak_minute, waits=np.sort(np.concatenate([p.waits for p in parts])),
-                 los=tuple(int(n) for n in np.sum([p.los for p in parts], axis=0)),
-                 occupancy=np.sum([np.pad(p.occupancy, (0, width - len(p.occupancy))) for p in parts], axis=0),
-                 queue=pd.Series(dtype="int64"))
-
-
 def close(mine: float, theirs: float) -> bool:
     if math.isnan(mine) or math.isnan(theirs):
         return math.isnan(mine) and math.isnan(theirs)
@@ -398,14 +297,12 @@ def verify(data: RunData, facility: Facility, stats: Stats) -> None:
 
 @dataclass(frozen=True)
 class Comparison:
-    """The two runs, their facilities and the metrics of every facility and of all of them pooled."""
+    """The two runs, their facilities and the metrics of every facility in each of them."""
     full: RunData
     sample: RunData
     facilities: list
     full_stats: dict
     sample_stats: dict
-    full_all: Stats
-    sample_all: Stats
 
     def pairs(self):
         return [(f, self.full_stats[f], self.sample_stats[f]) for f in self.facilities]
@@ -425,8 +322,7 @@ def compare(full: RunData, sample: RunData) -> Comparison:
             measured[facility] = measure(data, facility)
             verify(data, facility, measured[facility])
         stats.append(measured)
-    return Comparison(full, sample, found, stats[0], stats[1], pool(list(stats[0].values())),
-                      pool(list(stats[1].values())))
+    return Comparison(full, sample, found, stats[0], stats[1])
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -500,60 +396,57 @@ def stat_row(label: str, name: str, kind: str, a: float, b: float) -> list[str]:
     return [row[0], name, *row[1:]]
 
 
-def boardings_table(c: Comparison, everything: list, head: list[str]) -> str:
+def boardings_table(c: Comparison, rows: list, head: list[str]) -> str:
     first, second = run_labels(c)
-    rows = [pair_row(label, "count", a.boardings, b.boardings) for label, a, b in everything]
-    text = markdown("**Boardings** (persons, companions included)", head, rows)
-    return text + (f"\n\nCompanions are {c.full_all.companions:,} of the {c.full_all.boardings:,} boardings of the "
-                   f"{first} run and {c.sample_all.companions:,} of the {c.sample_all.boardings:,} of the {second} run "
-                   f"({100 * c.sample_all.companions / max(1, c.sample_all.boardings):.1f} %).")
+    text = markdown("**Boardings** (persons, companions included)", head,
+                    [pair_row(label, "count", a.boardings, b.boardings) for label, a, b in rows])
+    persons = [sum(s.boardings for s in stats.values()) for stats in (c.full_stats, c.sample_stats)]
+    companions = [sum(s.companions for s in stats.values()) for stats in (c.full_stats, c.sample_stats)]
+    return text + (f"\n\nCompanions are {companions[0]:,} of the {persons[0]:,} boardings of the {first} run and "
+                   f"{companions[1]:,} of the {persons[1]:,} of the {second} run "
+                   f"({100 * companions[1] / max(1, persons[1]):.1f} %).")
 
 
-def peak_queue_table(everything: list, head: list[str]) -> str:
+def peak_queue_table(rows: list, head: list[str]) -> str:
     def peak(s: Stats) -> str:
         return f"{s.peak_queue} at {clock(s.peak_minute)}" if s.peak_minute is not None else "0"
 
-    rows = [pair_row(ALL + " (largest)" if label == ALL else label, "count", a.peak_queue, b.peak_queue,
-                     (peak(a), peak(b))) for label, a, b in everything]
-    return markdown("**Peak queue** (most persons waiting at once, and its minute)", head, rows)
+    return markdown("**Peak queue** (most persons waiting at once, and its minute)", head,
+                    [pair_row(label, "count", a.peak_queue, b.peak_queue, (peak(a), peak(b))) for label, a, b in rows])
 
 
-def waits_table(everything: list, head: list[str]) -> str:
-    rows = []
-    for label, a, b in everything:
-        rows.append(stat_row(label, "mean wait (s)", "seconds", a.wait_mean, b.wait_mean))
-        rows.append(stat_row(label, "95th-percentile wait (s)", "seconds", a.wait_p95, b.wait_p95))
-    return markdown("**Waits** (boarded persons, companions included; 95th percentile by the nearest rank)", head, rows)
+def waits_table(rows: list, head: list[str]) -> str:
+    cells = []
+    for label, a, b in rows:
+        cells.append(stat_row(label, "mean wait (s)", "seconds", a.wait_mean, b.wait_mean))
+        cells.append(stat_row(label, "95th-percentile wait (s)", "seconds", a.wait_p95, b.wait_p95))
+    return markdown("**Waits** (boarded persons, companions included; 95th percentile by the nearest rank)", head,
+                    cells)
 
 
-def los_table(everything: list, head: list[str]) -> str:
-    rows = []
-    for label, a, b in everything:
+def los_table(rows: list, head: list[str]) -> str:
+    cells = []
+    for label, a, b in rows:
         for grade in GRADES:
             if a.los_share(grade) > 0 or b.los_share(grade) > 0:  # a grade that no run has at the facility is left out
-                rows.append(stat_row(label, f"LOS {grade}", "share", a.los_share(grade), b.los_share(grade)))
-        rows.append(stat_row(label, "persons in the shares", "count", a.los_n, b.los_n))
-        rows.append(stat_row(label, "of which censored", "count", a.censored, b.censored))
+                cells.append(stat_row(label, f"LOS {grade}", "share", a.los_share(grade), b.los_share(grade)))
+        cells.append(stat_row(label, "persons in the shares", "count", a.los_n, b.los_n))
+        cells.append(stat_row(label, "of which censored", "count", a.censored, b.censored))
     return markdown("**Level of service** (share of the waits of trips under 60 min and of the censored people, per "
-                    "Flesser grade; companions included)", head, rows)
+                    "Flesser grade; companions included)", head, cells)
 
 
-def occupancy_table(everything: list, head: list[str]) -> str:
-    rows = []
-    for label, a, b in everything:
-        rows.append(stat_row(label, "departures", "count", a.departures, b.departures))
+def occupancy_table(rows: list, head: list[str]) -> str:
+    cells = []
+    for label, a, b in rows:
+        cells.append(stat_row(label, "departures", "count", a.departures, b.departures))
         top = len(a.occupancy) - 1
         for persons in range(top + 1):
             name = f"{persons} on board" + (" (full)" if persons == top and top > 0 else "")
-            rows.append(stat_row(label, name, "share", a.occupancy_share(persons), b.occupancy_share(persons)))
-        rows.append(stat_row(label, "mean on board", "persons", a.occupancy_mean, b.occupancy_mean))
-        shares_a = np.array([a.occupancy_share(k) for k in range(top + 1)])
-        shares_b = np.array([b.occupancy_share(k) for k in range(top + 1)])
-        distance = 0.5 * float(np.abs(shares_a - shares_b).sum())
-        rows.append([label, "distance of the distributions", "–", "–", value("share", distance).replace(" %", " pp")])
+            cells.append(stat_row(label, name, "share", a.occupancy_share(persons), b.occupancy_share(persons)))
+        cells.append(stat_row(label, "mean on board", "persons", a.occupancy_mean, b.occupancy_mean))
     return markdown("**Occupancy at departure** (share of the departures at the facility by the persons on board, "
-                    "empty departures included; the distance is half the sum of the absolute differences of the "
-                    "shares)", head, rows)
+                    "empty departures included)", head, cells)
 
 
 def seed_text(c: Comparison, between: str) -> str:
@@ -561,19 +454,19 @@ def seed_text(c: Comparison, between: str) -> str:
 
 
 def report(c: Comparison) -> str:
-    """The five markdown tables, one per metric group, for the facilities and all of them pooled, after a paragraph
-    that says what was compared and how to read the difference."""
+    """The five markdown tables, one per metric group, after a paragraph that says what was compared and how to read
+    the difference. The text is ASCII only, whatever the ids of the run are."""
     first, second = run_labels(c)
-    everything = [(f.label, a, b) for f, a, b in c.pairs()] + [(ALL, c.full_all, c.sample_all)]
+    rows = [(f.table_label, a, b) for f, a, b in c.pairs()]
     head = ["facility", first, second, "difference"]
     with_statistic = ["facility", "statistic", first, second, "difference"]
-    intro = (f"Sample fidelity at iteration {c.full.iteration}: the {second} run {c.sample.run.label} against the "
-             f"{first} run {c.full.run.label} (seed {seed_text(c, ' and ')}). The difference is the {second} run minus "
-             f"the {first} run: counts, seconds and persons come with the relative difference in %, shares are in "
-             f"percentage points (pp).")
-    return "\n\n".join([intro, boardings_table(c, everything, head), peak_queue_table(everything, head),
-                        waits_table(everything, with_statistic), los_table(everything, with_statistic),
-                        occupancy_table(everything, with_statistic)]) + "\n"
+    intro = (f"Sample fidelity at iteration {c.full.iteration}: the {second} run {ascii_text(c.sample.run.label)} "
+             f"against the {first} run {ascii_text(c.full.run.label)} (seed {ascii_text(seed_text(c, ' and '))}). The "
+             f"difference is the {second} run minus the {first} run: counts, seconds and persons come with the "
+             f"relative difference in %, shares are in percentage points (pp).")
+    return "\n\n".join([intro, boardings_table(c, rows, head), peak_queue_table(rows, head),
+                        waits_table(rows, with_statistic), los_table(rows, with_statistic),
+                        occupancy_table(rows, with_statistic)]) + "\n"
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -670,11 +563,11 @@ def day_range(c: Comparison) -> tuple[int, int]:
 def draw_boardings(c: Comparison, out: Path) -> None:
     pairs = c.pairs()
     n = len(pairs)
-    height = 1.65 + 0.82 * n + 0.85
+    height = 1.65 + 0.82 * n + 0.75
     fig = neon.card(10, height, "Boardings per station",
                     f"Persons who entered a cabin during the day, companions included.{group_sentence(c)}", footer(c))
     run_legend(fig, c, height)
-    ax = fig.add_axes([0.19, 0.95 / height, 0.50, 1 - (1.5 + 0.95) / height])
+    ax = fig.add_axes([0.19, 0.75 / height, 0.50, 1 - (1.5 + 0.75) / height])
     neon.style_axes(ax, grid_axis="x")
     top = max(max(a.boardings, b.boardings) for _, a, b in pairs) or 1
     ys = [n - 1 - k for k in range(n)]
@@ -692,9 +585,6 @@ def draw_boardings(c: Comparison, out: Path) -> None:
     ax.set_yticklabels([f.label for f, _, _ in pairs], fontsize=9.5, color=TEXT)
     ax.tick_params(axis="x", labelsize=7.5)
     ax.set_xlabel("boardings per day", fontsize=8, color=MUTED)
-    fig.text(0.036, 0.42 / height, f"All stations: {c.full_all.boardings:,} against {c.sample_all.boardings:,} "
-             f"boardings, {difference('count', c.full_all.boardings, c.sample_all.boardings)}.",
-             color=TEXT, fontsize=9, va="center")
     neon.save(fig, out / "samples_boardings.png")
 
 
@@ -769,22 +659,6 @@ def draw_waits(c: Comparison, out: Path) -> None:
     neon.save(fig, out / "samples_waits.png")
 
 
-def los_bar(ax, y: float, stats: Stats, height: float, label_min: float = 0.06) -> None:
-    """One stacked bar of the LOS shares of a facility; the grade and its share are written into wide parts."""
-    left = 0.0
-    for grade in GRADES:
-        share = stats.los_share(grade)
-        if not share > 0:
-            continue
-        ax.barh(y, share, left=left, height=height, color=LOS_COLOURS[grade], edgecolor=BG, linewidth=1.5, zorder=3)
-        if share >= label_min:
-            ax.text(left + 0.012, y, f"{grade}  {share * 100:.1f} %", color=BG, fontsize=7.5, va="center", ha="left",
-                    zorder=4)
-        left += share
-    if stats.los_n == 0:
-        ax.text(0.012, y, "no waits", color=MUTED, fontsize=7.5, va="center", ha="left")
-
-
 def draw_los(c: Comparison, out: Path) -> None:
     first, second = run_labels(c)
     pairs = c.pairs()
@@ -795,7 +669,7 @@ def draw_los(c: Comparison, out: Path) -> None:
                     "included.\nRight: the share of waits worse than grade A, and the persons behind the shares.",
                     footer(c))
     x = 0.22
-    for grade, bound in zip(GRADES, ["< 5 min", "< 10", "< 15", "< 20", "< 30", "≥ 30"]):
+    for grade, bound in zip(GRADES, neon.WAIT_BOUND_LABELS):
         fig.add_artist(Rectangle((x, 1 - 1.2 / height), 0.018, 0.2 / height, transform=fig.transFigure,
                                  facecolor=LOS_COLOURS[grade], lw=0))
         fig.text(x + 0.009, 1 - 1.1 / height, grade, color=BG, fontsize=7.5, ha="center", va="center")
@@ -815,7 +689,9 @@ def draw_los(c: Comparison, out: Path) -> None:
         y = n - 1 - k
         ax.text(-0.17, y, facility.label, color=TEXT, fontsize=9.5, ha="right", va="center")
         for dy, label, stats, colour in ((0.17, first, a, FULL_COLOUR), (-0.17, second, b, SAMPLE_COLOUR)):
-            los_bar(ax, y + dy, stats, 0.28)
+            neon.los_bar(ax, y + dy, {g: stats.los_share(g) for g in GRADES}, 0.28, decimals=1)
+            if stats.los_n == 0:
+                ax.text(0.012, y + dy, "no waits", color=MUTED, fontsize=7.5, va="center", ha="left")
             ax.text(-0.015, y + dy, label, color=colour, fontsize=7.5, ha="right", va="center")
             worse = 1 - stats.los_share("A") if stats.los_n else math.nan
             ax.text(0.745, y + dy, value("share", worse), transform=mixed, color=colour, fontsize=8, va="center")
@@ -892,14 +768,14 @@ def main(argv=None) -> None:
     parser.add_argument("--iteration", type=int, help="iteration to compare (default: the highest one with cable car "
                         "files, the same in both runs)")
     args = parser.parse_args(argv)
-    # the labels have arrows and middle dots, and a pipe must not stop on them; stdout is a markdown document, so it
-    # writes UTF-8 and plain line feeds on every platform
+    # stdout is a markdown document of plain ASCII, so it writes plain line feeds on every platform; stderr names paths
+    # and run ids, which may have any character, and must not stop on one
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        sys.stdout.reconfigure(newline="\n")
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8")
     try:
-        runs = [locate_run(args.full), locate_run(args.sample)]
+        runs = [runio.locate_run(args.full), runio.locate_run(args.sample)]
         iteration = choose_iteration(runs, args.iteration)
         data = [load_run(run, iteration) for run in runs]
         comparison = compare(*data)

@@ -3,7 +3,8 @@
 The runs are synthetic and tiny: one line A - B with two routes, 3-seat cabins and two boarding facilities, A on route
 AB and B on route BA. Every expected number is worked out by hand in the test, so the tests pin the computations: a
 companion is a person, the 95th percentile is the nearest rank of the Java evaluator, the peak queue is the largest
-per-minute maximum, and the occupancy comes from the visit-closed events.
+per-minute maximum, and the occupancy comes from the visit-closed events. The readers themselves are tested in
+test_runio.py.
 """
 
 import gzip
@@ -15,8 +16,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import runio
 import samples
-from samples import RunError
+from runio import RunError
 
 HERE = Path(__file__).resolve().parent
 GRADES = "ABCDEF"
@@ -49,6 +51,15 @@ STATION_COLUMNS = ["station", "route", "stopFacility", "boardings", "alightings"
 
 
 # --- building synthetic runs -----------------------------------------------------------------------------------
+
+def respec(stations=("A", "B"), routes=("AB", "BA")):
+    """SPEC with other ids: station A and B and the routes AB and BA are renamed to the given ids."""
+    a, b = stations
+    ab, ba = routes
+    return (SPEC.replace('id="AB"', f'id="{ab}"').replace('id="BA"', f'id="{ba}"').replace('id="A"', f'id="{a}"')
+            .replace('id="B"', f'id="{b}"').replace('from="A" to="B"', f'from="{a}" to="{b}"')
+            .replace('station="A"', f'station="{a}"').replace('station="B"', f'station="{b}"'))
+
 
 def facility_id(station, route):
     return f"cc_{route}_{station}"
@@ -106,10 +117,29 @@ def event_lines(visits):
     return "\n".join(lines) + "\n"
 
 
+def write_iteration(run, prefix, iteration, *, passengers, queue, visits, stations=None, events="gz", delimiter=";"):
+    """The analysis files and the events file of one iteration (events: gz, zst, plain or None)."""
+    directory = run / "ITERS" / f"it.{iteration}"
+    directory.mkdir(parents=True)
+    write_csv(directory / f"{prefix}{iteration}.cablecar_stations.csv", STATION_COLUMNS,
+              stations if stations is not None else stations_rows(), delimiter)
+    write_csv(directory / f"{prefix}{iteration}.cablecar_passengers.csv.gz", PASSENGER_COLUMNS, passengers, delimiter)
+    write_csv(directory / f"{prefix}{iteration}.cablecar_queue_per_minute.csv", QUEUE_COLUMNS, queue, delimiter)
+    text = event_lines(visits)
+    if events == "gz":
+        (directory / f"{prefix}{iteration}.events.xml.gz").write_bytes(gzip.compress(text.encode("utf-8")))
+    elif events == "zst":
+        import zstandard
+        (directory / f"{prefix}{iteration}.events.xml.zst").write_bytes(
+            zstandard.ZstdCompressor().compress(text.encode()))
+    elif events == "plain":
+        (directory / f"{prefix}{iteration}.events.xml").write_text(text, encoding="utf-8")
+
+
 def write_run(root, name, *, sample, passengers, queue, visits, stations=None, run_id="auto", iterations=(2,),
               last_iteration=None, events="gz", delimiter=";", seed=4711, spec=SPEC):
-    """A run directory like the one MATSim writes: the output config and spec, the analysis files of every iteration
-    given, and the events file of each (events: gz, zst, plain or None)."""
+    """A run directory like the one MATSim writes: the output config and spec, and the analysis files and the events
+    file of every iteration given."""
     run = root / name
     run.mkdir(parents=True)
     run_id = name if run_id == "auto" else run_id
@@ -123,21 +153,9 @@ def write_run(root, name, *, sample, passengers, queue, visits, stations=None, r
         f'\t<module name="global" >\n\t\t<param name="defaultDelimiter" value="{delimiter}" />\n'
         f'\t\t<param name="randomSeed" value="{seed}" />\n\t</module>\n</config>\n', encoding="utf-8")
     (run / f"{prefix}output_cablecar.xml").write_text(spec, encoding="utf-8")
-    for it in iterations:
-        directory = run / "ITERS" / f"it.{it}"
-        directory.mkdir(parents=True)
-        write_csv(directory / f"{prefix}{it}.cablecar_stations.csv", STATION_COLUMNS,
-                  stations if stations is not None else stations_rows(), delimiter)
-        write_csv(directory / f"{prefix}{it}.cablecar_passengers.csv.gz", PASSENGER_COLUMNS, passengers, delimiter)
-        write_csv(directory / f"{prefix}{it}.cablecar_queue_per_minute.csv", QUEUE_COLUMNS, queue, delimiter)
-        text = event_lines(visits)
-        if events == "gz":
-            (directory / f"{prefix}{it}.events.xml.gz").write_bytes(gzip.compress(text.encode("utf-8")))
-        elif events == "zst":
-            import zstandard
-            (directory / f"{prefix}{it}.events.xml.zst").write_bytes(zstandard.ZstdCompressor().compress(text.encode()))
-        elif events == "plain":
-            (directory / f"{prefix}{it}.events.xml").write_text(text, encoding="utf-8")
+    for iteration in iterations:
+        write_iteration(run, prefix, iteration, passengers=passengers, queue=queue, visits=visits, stations=stations,
+                        events=events, delimiter=delimiter)
     return run
 
 
@@ -183,16 +201,34 @@ def changed(rows, index, column, value):
     return rows
 
 
-def canonical_pair(root, full_stations=FULL_STATIONS, sample_stations=SAMPLE_STATIONS, **both):
+def canonical_pair(root, full_stations=FULL_STATIONS, sample_stations=SAMPLE_STATIONS, full_id="auto",
+                   sample_id="auto", **both):
     full = write_run(root, "full", sample=1.0, passengers=FULL_A + FULL_B, queue=FULL_QUEUE, visits=FULL_VISITS,
-                     stations=full_stations, **both)
+                     stations=full_stations, run_id=full_id, **both)
     sample = write_run(root, "sample", sample=0.1, passengers=SAMPLE_A + SAMPLE_B, queue=SAMPLE_QUEUE,
-                       visits=SAMPLE_VISITS, stations=sample_stations, **both)
+                       visits=SAMPLE_VISITS, stations=sample_stations, run_id=sample_id, **both)
     return full, sample
 
 
+def pair_without_boardings_at_b(root, empty):
+    """The canonical pair, but nobody boards at B/BA in one run ("full" or "sample"): its cabins still visit the
+    stop, and there is no queue and no wait."""
+    def run(name, size, a_rows, b_rows, queue, visits, stations):
+        if name == empty:
+            stations = [dict(r) for r in stations]
+            stations[2] = station_row("B", "BA", boardings=0, maxWaiting=0, censored=0, meanOccupancyAtDeparture=0.0)
+            b_rows = []
+            queue = [r for r in queue if r["station"] == "A"]
+            visits = [v for v in visits if v[0] != "cc_BA_B"] + [("cc_BA_B", 0)] * 4
+        return write_run(root, name, sample=size, passengers=a_rows + b_rows, queue=queue, visits=visits,
+                         stations=stations)
+
+    return (run("full", 1.0, FULL_A, FULL_B, FULL_QUEUE, FULL_VISITS, FULL_STATIONS),
+            run("sample", 0.1, SAMPLE_A, SAMPLE_B, SAMPLE_QUEUE, SAMPLE_VISITS, SAMPLE_STATIONS))
+
+
 def load(run, iteration=2):
-    return samples.load_run(samples.locate_run(run), iteration)
+    return samples.load_run(runio.locate_run(run), iteration)
 
 
 def facility_of(data, station, route):
@@ -214,7 +250,15 @@ def test_a_stop_boards_if_the_spec_gives_it_a_boarding_window():
     found = samples.facilities(spec_of(stops))
     assert [(f.station, f.route, f.capacity) for f in found] == [("X", "R", 6), ("Z", "R", 6)]
     assert [f.label for f in found] == ["X · X → Z", "Z · X → Z"]
+    assert [f.table_label for f in found] == ["X / X -> Z", "Z / X -> Z"]
     assert [f.key for f in found] == ["X/R", "Z/R"]
+
+
+def test_the_table_label_is_ascii_whatever_the_ids():
+    found = samples.facilities(spec_of([dict(station="Zürich", boardingOpen="0"), dict(station="Bern")]))
+    assert found[0].label == "Zürich · Zürich → Bern"  # the figures can show it
+    # the tables show an escape, never a letter that a shell would garble
+    assert found[0].table_label == "Z\\xfcrich / Z\\xfcrich -> Bern"
 
 
 def test_a_spec_without_a_boarding_stop_or_with_an_unknown_cabin_is_an_error():
@@ -362,21 +406,16 @@ def test_missing_events_are_an_error_that_names_the_iteration(tmp_path):
         load(run)
 
 
-# --- pooling and the check against the stations file --------------------------------------------------------------
+def test_a_truncated_events_file_is_reported_as_truncated_not_as_a_wrong_mean(tmp_path):
+    run = write_run(tmp_path, "cut", sample=1.0, passengers=[], queue=[], visits=FULL_VISITS * 30)
+    path = run / "ITERS" / "it.2" / "cut.2.events.xml.gz"
+    data = path.read_bytes()
+    path.write_bytes(data[:len(data) // 2])
+    with pytest.raises(RunError, match="cut.2.events.xml.gz is truncated or damaged"):
+        load(run)
 
-def test_all_facilities_pool_the_persons_and_take_the_largest_queue(tmp_path):
-    full, sample = canonical_pair(tmp_path)
-    comparison = samples.compare(load(full), load(sample))
-    assert comparison.full_all.boardings == 7
-    assert comparison.sample_all.boardings == 20
-    assert comparison.sample_all.companions == 18
-    assert comparison.full_all.peak_queue == 4  # the largest of the facilities, as maxQueue of cablecar_stats.csv
-    assert comparison.sample_all.peak_queue == 10
-    assert comparison.full_all.wait_mean == pytest.approx(382 / 7)
-    assert comparison.full_all.wait_p95 == 350
-    assert comparison.sample_all.wait_p95 == 8  # 19th of the 20 waits
-    assert list(comparison.full_all.occupancy) == [5, 3, 1, 1]
 
+# --- the check against the stations file ------------------------------------------------------------------------
 
 def test_the_runs_are_checked_against_their_stations_files(tmp_path):
     full, sample = canonical_pair(tmp_path)
@@ -457,38 +496,46 @@ def test_one_markdown_table_per_metric_group(report):
 
 def test_the_boardings_table_counts_the_companions(report):
     assert "| facility | 100 % | 10 % | difference |" in report
-    assert "| A · A → B | 5 | 10 | +5 (+100 %) |" in report  # ten persons at 10 %: the agent and nine companions
-    assert "| B · B → A | 2 | 10 | +8 (+400 %) |" in report
-    assert "| all facilities | 7 | 20 | +13 (+186 %) |" in report
+    assert "| A / A -> B | 5 | 10 | +5 (+100 %) |" in report  # ten persons at 10 %: the agent and nine companions
+    assert "| B / B -> A | 2 | 10 | +8 (+400 %) |" in report
+
+
+def test_the_companions_are_counted_under_the_boardings_table(report):
+    # 7 boardings at 100 % and none of them a companion; 20 at 10 %, of which the nine companions of each of two agents
+    assert "Companions are 0 of the 7 boardings of the 100 % run and 18 of the 20 of the 10 % run (90.0 %)." in report
 
 
 def test_the_peak_queue_table_names_the_minute(report):
-    assert "| A · A → B | 4 at 16:41 | 10 at 16:40 | +6 (+150 %) |" in report
-    assert "| all facilities (largest) | 4 at 16:41 | 10 at 16:40 | +6 (+150 %) |" in report
+    assert "| A / A -> B | 4 at 16:41 | 10 at 16:40 | +6 (+150 %) |" in report
+    assert "| B / B -> A | 1 at 16:40 | 2 at 16:40 | +1 (+100 %) |" in report
 
 
 def test_the_waits_table_has_the_mean_and_the_95th_percentile(report):
     assert "| facility | statistic | 100 % | 10 % | difference |" in report
-    assert "| A · A → B | mean wait (s) | 76.0 | 4.5 | -71.5 (-94.1 %) |" in report
-    assert "| A · A → B | 95th-percentile wait (s) | 350.0 | 9.0 | -341.0 (-97.4 %) |" in report
+    assert "| A / A -> B | mean wait (s) | 76.0 | 4.5 | -71.5 (-94.1 %) |" in report
+    assert "| A / A -> B | 95th-percentile wait (s) | 350.0 | 9.0 | -341.0 (-97.4 %) |" in report
 
 
 def test_the_los_table_lists_the_grades_that_occur_and_the_people_behind_them(report):
-    assert "| A · A → B | LOS A | 60.0 % | 100.0 % | +40.0 pp |" in report
-    assert "| A · A → B | LOS B | 20.0 % | 0.0 % | -20.0 pp |" in report
-    assert "| A · A → B | LOS F | 20.0 % | 0.0 % | -20.0 pp |" in report
-    assert "| A · A → B | LOS C |" not in report  # no run has a wait in grade C there
-    assert "| A · A → B | persons in the shares | 5 | 10 | +5 (+100 %) |" in report
-    assert "| A · A → B | of which censored | 1 | 0 | -1 (-100 %) |" in report
+    assert "| A / A -> B | LOS A | 60.0 % | 100.0 % | +40.0 pp |" in report
+    assert "| A / A -> B | LOS B | 20.0 % | 0.0 % | -20.0 pp |" in report
+    assert "| A / A -> B | LOS F | 20.0 % | 0.0 % | -20.0 pp |" in report
+    assert "| A / A -> B | LOS C |" not in report  # no run has a wait in grade C there
+    assert "| A / A -> B | persons in the shares | 5 | 10 | +5 (+100 %) |" in report
+    assert "| A / A -> B | of which censored | 1 | 0 | -1 (-100 %) |" in report
 
 
-def test_the_occupancy_table_has_the_distribution_the_mean_and_the_distance(report):
-    assert "| A · A → B | departures | 6 | 7 | +1 (+16.7 %) |" in report
-    assert "| A · A → B | 0 on board | 50.0 % | 42.9 % | -7.1 pp |" in report
-    assert "| A · A → B | 3 on board (full) | 16.7 % | 57.1 % | +40.5 pp |" in report
-    assert "| A · A → B | mean on board | 1.000 | 1.714 | +0.714 (+71.4 %) |" in report
-    # half the sum of the absolute differences of the shares
-    assert "| A · A → B | distance of the distributions | – | – | 40.5 pp |" in report
+def test_the_occupancy_table_has_the_distribution_and_the_mean(report):
+    assert "| A / A -> B | departures | 6 | 7 | +1 (+16.7 %) |" in report
+    assert "| A / A -> B | 0 on board | 50.0 % | 42.9 % | -7.1 pp |" in report
+    assert "| A / A -> B | 3 on board (full) | 16.7 % | 57.1 % | +40.5 pp |" in report
+    assert "| A / A -> B | mean on board | 1.000 | 1.714 | +0.714 (+71.4 %) |" in report
+
+
+def test_the_report_has_nothing_the_five_metrics_do_not_ask_for(report):
+    # no pooled rows (their P95 and mean are not in the stations file, so nothing confirms them) and no distance
+    assert "all facilities" not in report
+    assert "distance" not in report
 
 
 def test_the_report_says_what_was_compared_and_how_to_read_the_difference(report):
@@ -500,25 +547,66 @@ def test_the_report_says_what_was_compared_and_how_to_read_the_difference(report
     assert "|---|---:|---:|---:|" in report  # the three number columns are right-aligned
 
 
+def test_the_report_is_ascii_so_that_a_redirect_works_in_every_shell(report):
+    assert report.isascii()  # PowerShell and cmd decode a pipe with the OEM code page: no middle dot, arrow or dash
+
+
+def test_the_report_is_ascii_even_if_a_run_id_is_not(tmp_path):
+    full, sample = canonical_pair(tmp_path, full_id="läuft")
+    text = samples.report(samples.compare(load(full), load(sample)))
+    assert text.isascii()
+    assert "l\\xe4uft" in text.splitlines()[0]  # an escape, not a dropped letter
+
+
+def test_the_docstring_is_ascii_because_it_is_the_help_text():
+    assert samples.__doc__.isascii()
+
+
+# --- a facility that nobody boards at in one of the runs --------------------------------------------------------------
+
+def test_a_facility_without_boardings_in_the_sample_run_compares_as_n_a(tmp_path, capsys):
+    full, sample = pair_without_boardings_at_b(tmp_path, "sample")
+    out = tmp_path / "img"
+    samples.main([str(full), str(sample), str(out)])  # compare, report and all five figures
+    text = capsys.readouterr().out
+    assert "| B / B -> A | 2 | 0 | -2 (-100 %) |" in text
+    assert "| B / B -> A | 1 at 16:40 | 0 | -1 (-100 %) |" in text
+    assert "| B / B -> A | mean wait (s) | 1.0 | n/a | n/a |" in text
+    assert "| B / B -> A | 95th-percentile wait (s) | 2.0 | n/a | n/a |" in text
+    assert "| B / B -> A | LOS A | 100.0 % | n/a | n/a |" in text
+    assert "| B / B -> A | persons in the shares | 2 | 0 | -2 (-100 %) |" in text
+    assert "| B / B -> A | 0 on board | 50.0 % | 100.0 % | +50.0 pp |" in text  # the cabins still visit
+    assert len(list(out.glob("samples_*.png"))) == 5
+
+
+def test_a_facility_without_boardings_in_the_full_run_compares_as_n_a(tmp_path, capsys):
+    full, sample = pair_without_boardings_at_b(tmp_path, "full")
+    out = tmp_path / "img"
+    samples.main([str(full), str(sample), str(out)])
+    text = capsys.readouterr().out
+    assert "| B / B -> A | 0 | 10 | +10 (n/a) |" in text
+    assert "| B / B -> A | 0 | 2 at 16:40 | +2 (n/a) |" in text
+    assert "| B / B -> A | mean wait (s) | n/a | 0.4 | n/a |" in text
+    assert "| B / B -> A | LOS A | n/a | 100.0 % | n/a |" in text
+    assert "| B / B -> A | persons in the shares | 0 | 10 | +10 (n/a) |" in text
+    assert len(list(out.glob("samples_*.png"))) == 5
+
+
 # --- runs, iterations and file names -------------------------------------------------------------------------------
 
-def test_a_run_without_a_run_id_has_no_prefix(tmp_path):
+def test_a_run_without_a_run_id_is_loaded_from_files_without_a_prefix(tmp_path):
     full = write_run(tmp_path, "full", sample=1.0, passengers=FULL_A, queue=FULL_QUEUE, visits=FULL_VISITS,
                      run_id=None)
-    run = samples.locate_run(full)
-    assert run.prefix == ""
-    assert run.label == "full"  # the directory name stands in for the run id
-    data = samples.load_run(run, 2)
+    data = samples.load_run(runio.locate_run(full), 2)
+    assert data.run.label == "full"  # the directory name stands in for the run id
     assert samples.measure(data, facility_of(data, "A", "AB")).boardings == 5
 
 
 def test_a_run_id_prefixes_every_file_and_the_delimiter_is_the_runs(tmp_path):
     run = write_run(tmp_path, "x", sample=1.0, passengers=FULL_A, queue=FULL_QUEUE, visits=FULL_VISITS,
                     run_id="my-run", delimiter="|")
-    located = samples.locate_run(run)
-    assert located.prefix == "my-run."
-    assert located.label == "my-run"
-    data = samples.load_run(located, 2)
+    data = samples.load_run(runio.locate_run(run), 2)
+    assert data.run.label == "my-run"
     assert samples.measure(data, facility_of(data, "A", "AB")).boardings == 5
     assert data.sample == 1.0
     assert data.seed == "4711"
@@ -528,7 +616,7 @@ def test_the_iteration_defaults_to_the_highest_one_with_cable_car_files(tmp_path
     full, sample = (write_run(tmp_path, n, sample=s, passengers=[], queue=[], visits=[], iterations=(0, 2, 5))
                     for n, s in (("full", 1.0), ("sample", 0.1)))
     (full / "ITERS" / "it.7").mkdir()  # an iteration directory without the cable car files does not count
-    runs = [samples.locate_run(full), samples.locate_run(sample)]
+    runs = [runio.locate_run(full), runio.locate_run(sample)]
     assert samples.choose_iteration(runs, None) == 5
     assert samples.choose_iteration(runs, 2) == 2  # --iteration wins
 
@@ -536,32 +624,45 @@ def test_the_iteration_defaults_to_the_highest_one_with_cable_car_files(tmp_path
 def test_runs_that_end_at_different_iterations_need_an_explicit_choice(tmp_path):
     full = write_run(tmp_path, "full", sample=1.0, passengers=[], queue=[], visits=[], iterations=(0, 5))
     sample = write_run(tmp_path, "sample", sample=0.1, passengers=[], queue=[], visits=[], iterations=(0, 3))
-    runs = [samples.locate_run(full), samples.locate_run(sample)]
+    runs = [runio.locate_run(full), runio.locate_run(sample)]
     with pytest.raises(RunError, match="different iterations.*--iteration"):
         samples.choose_iteration(runs, None)
 
 
-def test_a_directory_that_is_no_run_is_an_error(tmp_path):
-    with pytest.raises(RunError, match="output_config.xml"):
-        samples.locate_run(tmp_path)
-    with pytest.raises(RunError, match="not a directory"):
-        samples.locate_run(tmp_path / "missing")
+def test_a_run_without_cable_car_files_has_no_iteration_to_choose(tmp_path):
+    run = write_run(tmp_path, "bare", sample=1.0, passengers=[], queue=[], visits=[], iterations=(), last_iteration=0)
+    with pytest.raises(RunError, match="no iteration with cable car files"):
+        samples.choose_iteration([runio.locate_run(run)], None)
 
 
 def test_station_and_route_ids_that_look_like_numbers_stay_text(tmp_path):
-    numeric = (SPEC.replace('id="AB"', 'id="10"').replace('id="BA"', 'id="20"').replace('id="A"', 'id="1"')
-               .replace('id="B"', 'id="2"').replace('from="A" to="B"', 'from="1" to="2"')
-               .replace('station="A"', 'station="1"').replace('station="B"', 'station="2"'))
     stations = [station_row("1", "10", boardings=1), station_row("2", "10"), station_row("2", "20"),
                 station_row("1", "20")]
     run = write_run(tmp_path, "numeric", sample=1.0, passengers=[passenger("p1", 3, station="1", route="10")],
                     queue=[queue_row(5, 1, station="1", route="10")], visits=[("cc_10_1", 2)], stations=stations,
-                    spec=numeric)
+                    spec=respec(("1", "2"), ("10", "20")))
     data = load(run)
     first = facility_of(data, "1", "10")
     assert first.label == "1 · 1 → 2"
     stats = samples.measure(data, first)
     assert (stats.boardings, stats.peak_queue, list(stats.occupancy)) == (1, 1, [0, 0, 1, 0])
+
+
+def test_station_and_route_ids_that_pandas_reads_as_missing_stay_text(tmp_path):
+    # a station called NA and a route called None: pandas' default reading made both missing, and the run stopped
+    # with "cablecar_stations.csv has 0 rows for NA/None"
+    stations = [station_row("NA", "None", boardings=1), station_row("null", "None"), station_row("null", "NaN"),
+                station_row("NA", "NaN")]
+    run = write_run(tmp_path, "odd-ids", sample=1.0, passengers=[passenger("p1", 3, station="NA", route="None")],
+                    queue=[queue_row(5, 2, station="NA", route="None")], visits=[("cc_None_NA", 2)], stations=stations,
+                    spec=respec(("NA", "null"), ("None", "NaN")))
+    data = load(run)
+    first = facility_of(data, "NA", "None")
+    assert first.key == "NA/None"
+    stats = samples.measure(data, first)
+    assert (stats.boardings, stats.peak_queue, list(stats.occupancy)) == (1, 2, [0, 0, 1, 0])
+    second = facility_of(data, "null", "NaN")
+    assert samples.measure(data, second).boardings == 0
 
 
 def test_a_stations_file_without_a_column_is_an_error_that_names_the_file(tmp_path):
@@ -621,9 +722,28 @@ def test_main_draws_the_figures_and_prints_the_tables(tmp_path, capsys):
         with Image.open(out / name) as image:
             image.verify()
     captured = capsys.readouterr()
-    assert "| A · A → B | 5 | 10 | +5 (+100 %) |" in captured.out
+    assert "| A / A -> B | 5 | 10 | +5 (+100 %) |" in captured.out
+    assert captured.out.isascii()
     assert "iteration 2" in captured.err  # what was compared goes to stderr, so stdout stays a markdown document
     assert "| facility |" not in captured.err
+
+
+def test_main_compares_the_iteration_that_was_asked_for(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(samples, "DRAWINGS", {})  # the figures are not the point here
+    full, sample = canonical_pair(tmp_path)  # iteration 2 holds the canonical numbers
+    # iteration 0 holds the other run's data in each run, so that the numbers swap
+    write_iteration(full, "full.", 0, passengers=SAMPLE_A + SAMPLE_B, queue=SAMPLE_QUEUE, visits=SAMPLE_VISITS,
+                    stations=SAMPLE_STATIONS)
+    write_iteration(sample, "sample.", 0, passengers=FULL_A + FULL_B, queue=FULL_QUEUE, visits=FULL_VISITS,
+                    stations=FULL_STATIONS)
+    samples.main([str(full), str(sample), str(tmp_path / "img"), "--iteration", "0"])
+    captured = capsys.readouterr()
+    assert "| A / A -> B | 10 | 5 | -5 (-50.0 %) |" in captured.out
+    assert "iteration 0" in captured.err and "lastIteration" not in captured.err  # asked for: no note
+    samples.main([str(full), str(sample), str(tmp_path / "img")])  # without it the highest one
+    captured = capsys.readouterr()
+    assert "| A / A -> B | 5 | 10 | +5 (+100 %) |" in captured.out
+    assert "iteration 2" in captured.err
 
 
 def test_main_stops_with_a_message_when_a_run_is_not_confirmed(tmp_path):
@@ -642,12 +762,13 @@ def test_the_help_runs_under_python_dash_i():
     assert "usage:" in done.stdout
 
 
-def test_the_command_of_the_brief_gives_utf8_markdown_with_line_feeds(tmp_path):
+def test_the_command_of_the_brief_gives_ascii_markdown_with_line_feeds(tmp_path):
     full, sample = canonical_pair(tmp_path)
     out = tmp_path / "img"
     done = subprocess.run([sys.executable, "-I", str(HERE / "samples.py"), str(full), str(sample), str(out)],
                           capture_output=True, timeout=300)
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
-    assert "| A · A → B | 5 | 10 | +5 (+100 %) |".encode("utf-8") in done.stdout
-    assert b"\r" not in done.stdout  # plain line feeds, whatever the platform
+    text = done.stdout.decode("ascii")  # plain ASCII: a redirect gives the same file in bash, PowerShell and cmd
+    assert "| A / A -> B | 5 | 10 | +5 (+100 %) |" in text
+    assert "\r" not in text  # plain line feeds, whatever the platform
     assert len(list(out.glob("samples_*.png"))) == 5

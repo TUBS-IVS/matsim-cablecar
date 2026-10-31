@@ -62,6 +62,9 @@ LOS_GRADES = list(LOS_COLOURS)
 # Flesser, Shalaby & Friedrich (2024), Table 3; same bounds as FlesserLevelOfService.java
 WAIT_BOUNDS_MIN = [0, 5, 10, 15, 20, 30]
 AREA_BOUNDS_M2 = [1.20, 0.90, 0.70, 0.30, 0.20, 0.0]
+# The wait classes A to F as the legends write them: "< 5 min", "< 10", ..., "≥ 30"
+WAIT_BOUND_LABELS = ([f"< {WAIT_BOUNDS_MIN[1]} min"] + [f"< {bound}" for bound in WAIT_BOUNDS_MIN[2:]]
+                     + [f"≥ {WAIT_BOUNDS_MIN[-1]}"])
 
 # Sequential heat for magnitudes (waits): surface -> violet -> magenta -> amber -> pale yellow
 HEAT = LinearSegmentedColormap.from_list(
@@ -181,6 +184,22 @@ def glow_dot(ax, x, y, colour: str, size: float = 30, glow: float = 6.0, layers:
 def los_text_colour(grade: str) -> str:
     """Label colour inside a LOS fill: near-black on every grade (all fills are light)."""
     return BG
+
+
+def los_bar(ax, y, shares, height, label_min=0.06, decimals=0):
+    """One stacked horizontal bar of LOS shares ({grade: share of 1}, grade A at the left). Every part of at least
+    label_min carries its grade and its share in %, with the given number of decimals. A share of zero or a missing
+    one (NaN) takes no room."""
+    left = 0.0
+    for grade in LOS_GRADES:
+        share = shares.get(grade, 0.0)
+        if not share > 0:
+            continue
+        ax.barh(y, share, left=left, height=height, color=LOS_COLOURS[grade], edgecolor=BG, linewidth=1.5, zorder=3)
+        if share >= label_min:
+            ax.text(left + 0.012, y, f"{grade}  {share * 100:.{decimals}f} %", color=los_text_colour(grade),
+                    fontsize=7.5, va="center", ha="left", zorder=4)
+        left += share
 
 
 def bloom(rgba: np.ndarray, sigma: float = 4.0, strength: float = 0.85, threshold: float = 0.28) -> np.ndarray:

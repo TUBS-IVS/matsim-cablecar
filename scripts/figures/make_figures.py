@@ -31,7 +31,8 @@ import neon
 import pttimes
 import runio
 from lineinfo import number_word
-from neon import AMBER, AXIS, BG, CYAN, GRID, LOS_COLOURS, LOS_GRADES, MAGENTA, MUTED, TEXT, TEXT2, VIOLET, WHITE
+from neon import (AMBER, AXIS, BG, CYAN, GRID, LOS_COLOURS, LOS_GRADES, MAGENTA, MUTED, TEXT, TEXT2, VIOLET, WHITE,
+                  los_bar)
 
 REPO = Path(__file__).resolve().parents[2]
 FIGURES = {}
@@ -806,19 +807,6 @@ def queue_day(run: Run, out: Path):
     neon.save(fig, out / "queue-day.png")
 
 
-def los_bar(ax, y, shares, height, label_min=0.06):
-    left = 0.0
-    for grade in LOS_GRADES:
-        w = shares.get(grade, 0.0)
-        if w <= 0:
-            continue
-        ax.barh(y, w, left=left, height=height, color=LOS_COLOURS[grade], edgecolor=BG, linewidth=1.5, zorder=3)
-        if w >= label_min:
-            ax.text(left + 0.012, y, f"{grade}  {w * 100:.0f} %", color=BG, fontsize=7.5, va="center", ha="left",
-                    zorder=4)
-        left += w
-
-
 @figure("los-overview")
 def los_overview(run: Run, out: Path):
     st = run.stations.set_index(["station", "route"])
@@ -876,8 +864,7 @@ def los_overview(run: Run, out: Path):
     ax.text(0.885, len(run.boarding) - 0.42, "area LOS at the peak", color=MUTED, fontsize=7, va="bottom",
             transform=mixed)
     lx = 0.20
-    bounds = ["< 5 min", "< 10", "< 15", "< 20", "< 30", "≥ 30"]
-    for grade, b in zip(LOS_GRADES, bounds):
+    for grade, b in zip(LOS_GRADES, neon.WAIT_BOUND_LABELS):
         fig.patches.append(Rectangle((lx, 0.745), 0.018, 0.032, transform=fig.transFigure,
                                      facecolor=LOS_COLOURS[grade], lw=0))
         fig.text(lx + 0.009, 0.761, grade, color=BG, fontsize=7.5, ha="center", va="center")

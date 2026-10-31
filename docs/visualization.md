@@ -83,3 +83,15 @@ The run must have written the events (`output_events.xml.zst`, which for the las
 | `los-overview.png`, `arrivals-capacity.png` | [Analysis](analysis.md#reading-the-results-sioux-falls-example) and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#results-of-the-last-iteration-100) |
 | `ridership-iterations.png` | [Sioux Falls example](siouxfalls-cablecar-first-line.md#setup-and-command) |
 | `queue-day.png`, `waits-by-minute.png`, `wait-heatmap.png` | Drawn, but not shown: the example run has no queues to speak of |
+
+### Sample fidelity figures
+
+`scripts/figures/samples.py` compares a run made with `--sample 0.1` with the 100 % run of the same line and seed, station by station (see [Samples](samples.md)):
+
+```powershell
+python -I scripts/figures/samples.py output/6seat-100 output/6seat-10 docs/img/ > samples-tables.md
+```
+
+It writes `samples_boardings.png`, `samples_queue.png`, `samples_waits.png`, `samples_los.png` and `samples_occupancy.png` to the directory and prints one markdown table per metric group to stdout. The tables are plain ASCII, so the redirect gives the same file in PowerShell, cmd and bash; the notes about the runs go to stderr. Both runs need the analysis files and the events of the iteration that is compared: the last one that both runs analysed, or the one given with `--iteration N`. The script checks every number against the `cablecar_stations.csv` of its run and stops if one differs.
+
+The tests of the figure scripts need the `pytest` line of `requirements.txt`: `python -m pytest scripts/figures`.
