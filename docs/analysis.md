@@ -8,7 +8,7 @@ An events analysis measures the queue of every station and direction during the 
 
 `CablecarModule` also installs an events analysis. It reads the live event stream of every iteration and only observes, so it never changes boarding. It writes three groups of output:
 
-- **Per-iteration files** (the three v1 files, the cabin trajectories, the six day files and the two cost files of [One day in detail](#one-day-in-detail)) go into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. They are written in the first iteration, in the last iteration and in every `writeAnalysisInterval`-th iteration. The last iteration is the one the controller reports as last, so an early end by a termination criterion counts. `writeAnalysisInterval` 0 switches them off.
+- **Per-iteration files** (the three v1 files, the cabin trajectories, the six day files and the two cost files of [One day in detail](#one-day-in-detail)) go into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. They are written in the first iteration, in the last iteration and in every `writeAnalysisInterval`-th iteration. `cablecar.writePassengerFile`, `writeTrajectories` and `writeVehicleAnimation` leave out the passenger file, the trajectories and the cabin animation one by one. The last iteration is the one the controller reports as last, so an early end by a termination criterion counts. `writeAnalysisInterval` 0 switches them off.
 - **Over-iteration files** (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`, see [Over the iterations](#over-the-iterations)) go into the output directory. They are written in every iteration, whatever `writeAnalysisInterval` is, and rewritten from the history of the run.
 - **Charts** follow `controller.createGraphsInterval`: they are drawn in the last iteration and in every n-th iteration, and 0 switches them off. The per-iteration charts are also drawn only in iterations that write per-iteration files.
 
@@ -49,13 +49,13 @@ One row per stop facility:
 | `untilBoardedMean` | Mean of service end − queue entry. |
 | `untilDepartureMean` | Mean of cabin departure − queue entry, over passengers whose cabin left. |
 | `maxWaiting` | Exact maximum number of people waiting (not yet in service), from the events. |
-| `peakHourStart` | First minute (index, minute m covers [60 m, 60 m + 60) s) of the 60-minute window with the most queue entries; ties go to the earliest. Empty without a queue. |
+| `peakHourStart` | First minute (index, minute m covers [60 m, 60 m + 60) s) of the peak window (`cablecar.analysis.peakWindowMinutes`, 60 min by default) with the most queue entries; ties go to the earliest. Empty without a queue. |
 | `losA` … `losF` | Shares (0–1) of the day's waits per Flesser grade, over trips under 60 min, plus the censored people at the end; waits of long and of open trips are excluded. |
 | `peakLosA` … `peakLosF` | The same shares for the waits of people who entered the queue in the peak hour; empty without a queue. |
 | `waitsAtLeast20Min` | Waits of 20 min or more, over all boarded passengers. |
 | `longTrips` | Waits of trips of 60 min or more; they are left out of the LOS shares. |
 | `openTrips` | Waits of trips still open at the end, or whose start is unknown; they are left out of the LOS shares. |
-| `requiredArea` | 0.30 m² × `maxWaiting`. |
+| `requiredArea` | The LOS D bound of the area (the fourth of `areaBoundsSquareMeters`, 0.30 m² by default) × `maxWaiting`. |
 | `areaPerPersonAtPeak` | `waitingAreaSquareMeters` of the route stop divided by the most people waiting inside at once (`maxWaiting` without a waiting area limit). |
 | `areaLos` | Flesser grade of `areaPerPersonAtPeak`. |
 | `nominalMu` | 60 × capacity / headway, persons per minute. |
@@ -101,7 +101,7 @@ The queue counts change at the queue entry (+1 waiting), at the virtual service 
 
 ## `cablecar_passengers.csv.gz`
 
-One row per completed or censored boarding:
+One row per completed or censored boarding (not written with `cablecar.writePassengerFile` false):
 
 | Column | Meaning |
 |---|---|
@@ -129,7 +129,7 @@ Three files in the output directory hold one record per iteration, so you can fo
 - **Pt trip.** A trip with at least one transit ride.
 - **Pt trip share.** The cable car trips of the line (trips with at least one ride on the line) divided by all pt trips of the iteration.
 - **Mode of a trip.** What the person actually travelled, checked in this order: `cablecar` if the trip has a ride on any cable car line; `pt` if it has transit rides but none on a cable car; `walk` if all its legs are walk legs, whatever their routing mode; otherwise the routing mode of its first leg, or its leg mode if the routing mode is missing.
-- **Mode before.** For each cable car trip of iteration i, the mode of the trip with the same person and trip index in the first iteration of the run (`controller.firstIteration`). It is `unknown` if that trip did not exist there, for example because the person's activity chain changed. In the first iteration every cable car trip has the mode before `cablecar`.
+- **Mode before.** For each cable car trip of iteration i, the mode of the trip with the same person and trip index in the baseline. By default the baseline is the first iteration of the run (`controller.firstIteration`), with the trip modes defined above; in the first iteration every cable car trip has the mode before `cablecar`. With `cablecar.analysis.modeShiftBaselineTrips` the baseline is the `output_trips.csv.gz` of a reference run, for example the same scenario without the cable car: the mode before is the `main_mode` of the row with the same `person` and `trip_number` (MATSim numbers the trips of a plan from 1 between activities that are not stage activities, as the analysis does), also in the first iteration, so a cable car trip there has the mode its trip had in the reference run. A reference run with a cable car gives `pt` for its cable car trips, its main mode. The delimiter of the file is found from its header (`;`, `,` or a tab). In both cases the mode before is `unknown` if that trip is not in the baseline, for example because the person's activity chain changed, or if its `main_mode` is empty; the log says how many trips were found.
 - **Passenger-km.** The length of the cable car links between the boarding and the alighting stop. The link length of a section is its `distanceMeters`, or the straight line between its stations if that is missing.
 - **Cabin run.** One cabin, that is one departure.
 - **Cabin-km.** The sum of the lengths of the sections that the cabins traversed.
@@ -189,10 +189,10 @@ One row per iteration, line and mode before. A mode that the line did not have i
 | Column | Meaning |
 |---|---|
 | `iteration`, `line` | Iteration and cable car line. |
-| `modeBefore` | Mode of the same trip in the first iteration, or `unknown`. |
+| `modeBefore` | Mode of the same trip in the baseline (the first iteration, or the reference run's trips), or `unknown`. |
 | `cablecarTrips` | Cable car trips of the line in this iteration with that mode before. |
 
-The mode before compares an iteration with the first iteration of the run. The mode before therefore also counts the relaxation of the run itself: people who change their plans between the first and the later iteration show up as a mode shift, whether or not the cable car caused it. The shift reads as the effect of the cable car only if the run starts from the output plans of a run without the cable car.
+The mode before compares an iteration with the first iteration of the run. The mode before therefore also counts the relaxation of the run itself: people who change their plans between the first and the later iteration show up as a mode shift, whether or not the cable car caused it. With `cablecar.analysis.modeShiftBaselineTrips` pointing to the trips of the run without the cable car, the baseline is that run instead. The shift reads as the effect of the cable car only if the run starts from the output plans of a run without the cable car.
 
 ### Charts over the iterations
 
@@ -201,9 +201,9 @@ The charts are in the output directory, 800 × 600 px, one per line. `<line>` is
 | File | Content |
 |---|---|
 | `cablecar_stats_rides_<line>.png` | `rides` per iteration. |
-| `cablecar_stats_waits_<line>.png` | `waitMean`, `waitP95` and `waitMax` in minutes, with dashed markers at the LOS limits 5, 10, 15, 20 and 30 min. The axis scales to the data, so a marker above the data stays outside the plot. |
+| `cablecar_stats_waits_<line>.png` | `waitMean`, `waitP95` and `waitMax` in minutes, with dashed markers at the wait bounds of the LOS grades (`waitBoundsMinutes`, 5, 10, 15, 20 and 30 min by default). The axis scales to the data, so a marker above the data stays outside the plot. |
 | `cablecar_stats_los_<line>.png` | Stacked bars of `losA` … `losF` per iteration, in %. |
-| `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at 0.30 m² per person, the LOS D/E limit; the axis includes it. There is no marker if no stop of the line has a waiting area. |
+| `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at the LOS D bound per person (0.30 m² by default), the LOS D/E limit; the axis includes it. There is no marker if no stop of the line has a waiting area. |
 | `cablecar_stats_transfers_<line>.png` | `transferShare` and `ptTripShare` in %. |
 | `cablecar_stats_load_<line>.png` | `loadFactor` and `peakSectionLoad` in %, on one axis. |
 
@@ -211,7 +211,7 @@ The charts are in the output directory, 800 × 600 px, one per line. `<line>` is
 
 Six files and six charts describe the day of one iteration. They are in `ITERS/it.N/` with the prefix `N.`, for example `ITERS/it.0/0.cablecar_boardings.csv`, in the iterations of `writeAnalysisInterval`. The charts also need `controller.createGraphsInterval`.
 
-Charts over the iterations leave a gap where a value is empty (NaN): the line breaks instead of joining the neighbours. Time columns are `HH:MM:SS` and give the start of the bin. Boardings and waits use bins of 15 min, section loads use bins of 1 h. For each line, the rows run without gaps over the line's range of bins; a bin without events has zero counts and empty waits. The range differs by file:
+Charts over the iterations leave a gap where a value is empty (NaN): the line breaks instead of joining the neighbours. Time columns are `HH:MM:SS` and give the start of the bin. Boardings and waits use bins of `cablecar.analysis.binMinutes` (15 min by default), section loads use bins of 1 h. For each line, the rows run without gaps over the line's range of bins; a bin without events has zero counts and empty waits. The range differs by file:
 
 - `cablecar_boardings.csv`: from the first to the last bin with a boarding or alighting of the line, for every facility of the line.
 - `cablecar_waits.csv`: from the first to the last bin with a queue entry of the line, for every facility with at least one queue entry.
@@ -219,7 +219,7 @@ Charts over the iterations leave a gap where a value is empty (NaN): the line br
 
 ### `cablecar_boardings.csv`
 
-One row per facility and 15-min bin.
+One row per facility and bin (15 min by default).
 
 | Column | Meaning |
 |---|---|
@@ -229,7 +229,7 @@ One row per facility and 15-min bin.
 
 ### `cablecar_waits.csv`
 
-One row per boarding facility and 15-min bin of the queue entry. The waits are those of the people who entered the queue in the bin and boarded.
+One row per boarding facility and bin of the queue entry (15 min by default). The waits are those of the people who entered the queue in the bin and boarded.
 
 | Column | Meaning |
 |---|---|
@@ -297,7 +297,7 @@ The daily costs and the hourly energy of the lines (design section 12). `cableca
 - A ride still on board at the end has the alighting station `unknown` in `cablecar_od.csv`, and no passenger-km.
 - A ride that alighted but whose trip had not ended has the egress category `unknown`.
 - A ride with no leg before it has the access category `unknown`, and one with no leg after it has the egress category `unknown`.
-- The mode before is `unknown` if the trip did not exist in the first iteration.
+- The mode before is `unknown` if the trip did not exist in the baseline (the first iteration, or the reference run's trips).
 
 ### Charts of one day
 
@@ -305,9 +305,9 @@ The charts are in the same directory, 1024 × 768 px, one per line, with the tit
 
 | File | Content |
 |---|---|
-| `cablecar_boardings_<line>.png` | Boardings per 15 min, one series per boarding facility. |
+| `cablecar_boardings_<line>.png` | Boardings per bin (15 min by default; the title gives it), one series per boarding facility. |
 | `cablecar_queue_<line>.png` | People waiting per minute (`maxWaiting` of `cablecar_queue_per_minute.csv`), one series per boarding facility. The marker of the waiting area is the one of `cablecar_stats_queue_<line>.png`, and the axis includes it. |
-| `cablecar_waits_<line>.png` | Mean wait per 15-min bin of the queue entry, one series per boarding facility, with the LOS markers. |
+| `cablecar_waits_<line>.png` | Mean wait per bin of the queue entry (15 min by default), one series per boarding facility, with the LOS markers. |
 | `cablecar_section_loads_<line>.png` | Passengers per hour, one series per section and direction, with a dashed marker per distinct nominal capacity of the line's routes. |
 | `cablecar_transfers_<line>.png` | Horizontal stacked bars in %: for each station one bar for access (boarding) and one for egress (alighting), by category. At most eight categories; the rest are folded into `other`. |
 | `cablecar_los_<line>.png` | Horizontal stacked bars in %: LOS A to F per boarding facility, one bar for the day and one for the peak hour. The grade of the waiting area is part of the bar label. |
@@ -318,6 +318,7 @@ The analysis files can be made again from the events files of a finished run, wi
 
 ```
 java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --run <run directory> --iterations 0,50,100 [--out <directory>]
+    [--config:<module>.<param>=<value> ...]
 ```
 
 - **Reads** from the run directory: `output_config.xml`, the output network, transit schedule and transit vehicles, the specification (`output_cablecar.xml`, or for a v1 run the copy `cablecar.xml`), and `ITERS/it.N/[runId.]N.events.xml[.gz|.zst]` for every iteration asked for. Events must have been written for these iterations (`controller.writeEventsInterval`).
@@ -326,7 +327,8 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 - **End of the iteration.** There is no mobsim, so the end is `qsim.endTime` of the run's `output_config.xml` if it is defined and not before the last event, else the time of the last event (logged as a warning). A live run uses the end of the mobsim, so the two can differ when `qsim.endTime` is undefined.
 - **Costs.** The two cost files are written too, from the same events. The cost parameters are those the run wrote as `output_cablecar-costs.xml`; a run from before that file existed has none, and the shipped defaults stand in with a warning. The fare revenue comes from a fare handler that sees the events again; it has no population, so a fare with age classes gives the general fare there (logged).
 - **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run. The run id comes from the run's config: the tool reads `output_config.xml`, else the single `<runId>.output_config.xml` of the run directory; with none, or with more than one prefixed config (two runs in one directory), it stops and says how many it found.
-- **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run.
+- **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run, unless `modeShiftBaselineTrips` names the trips of a reference run. A relative path of it is resolved against the run directory, where `output_config.xml` lies; give an absolute path, or override it.
+- **Settings.** The [analysis settings](configuration.md#parameter-set-analysis) (the parameter set `cablecar.analysis`, the output switches `writePassengerFile`, `writeTrajectories` and `writeVehicleAnimation`) are those of the run's `output_config.xml`, so the files equal the live ones. A `--config:<module>.<param>=<value>` argument overrides one, as for `RunCablecarSiouxFalls`, for example `--config:cablecar.analysis[*=*].binMinutes=30` (a parameter set is addressed as `<module>.<type>[<selector>].<param>`; `[*=*]` selects the one set). The files then differ from the live ones on purpose.
 - **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.
 
 ## Comparison with Flesser, Shalaby & Friedrich (2024)
@@ -341,7 +343,7 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 
 *The grades A to F for the waiting time and for the area per waiting person.*
 
-The analysis classifies waits and waiting areas with the level-of-service classes of Flesser, Shalaby & Friedrich (2024), Table 3. The rules are in `FlesserLevelOfService`.
+The analysis classifies waits and waiting areas with the level-of-service classes of Flesser, Shalaby & Friedrich (2024), Table 3. The rules are in `FlesserLevelOfService`. The tables give the paper's bounds, the defaults of `cablecar.analysis.waitBoundsMinutes` and `areaBoundsSquareMeters`, which set other bounds for a study (see [analysis settings](configuration.md#parameter-set-analysis)). The 20 min benchmark (`waitsAtLeast20Min`) and the 60 min trip condition stay fixed.
 
 ### Waiting time
 
@@ -369,7 +371,7 @@ The grade comes from the unrounded wait in seconds. A wait exactly on a bound be
 
 A value exactly on a bound belongs to the better class: 0.30 m² per person is D. This is an implementation convention; the paper's notation leaves the bounds open.
 
-The required area is 0.30 m² per person times the maximum number of waiting persons, so 100 waiting persons need 30 m². This is the lower bound of LOS D (TCQSM), as used in the paper. The maximum is the exact one from the events (`maxWaiting`). If the route stop gives `waitingAreaSquareMeters`, `areaPerPersonAtPeak` is that area divided by `maxWaiting`, and `areaLos` is its grade. Each station and direction has its own area. Areas of different directions are never added up, and there is no combined grade from letters.
+The required area is the LOS D bound, by default 0.30 m² per person, times the maximum number of waiting persons, so 100 waiting persons need 30 m². This is the lower bound of LOS D (TCQSM), as used in the paper. The maximum is the exact one from the events (`maxWaiting`). If the route stop gives `waitingAreaSquareMeters`, `areaPerPersonAtPeak` is that area divided by `maxWaiting`, and `areaLos` is its grade. Each station and direction has its own area. Areas of different directions are never added up, and there is no combined grade from letters.
 
 ### Trips under 60 minutes
 
@@ -387,7 +389,7 @@ The paper takes LOS D, a maximum wait of 20 min, as its benchmark (p. 5). `waits
 | `cablecar_queue_per_minute.csv` | `losA` … `losF` (counts per queue-entry minute), `waitsAtLeast20Min` |
 | `cablecar_passengers.csv.gz` | `los` (the grade of each boarded passenger's wait) |
 
-The peak hour of a facility is its 60-minute window with the most queue entries. The stations file gives the LOS shares for the whole day and for the peak hour, the queue at the end of the peak hour and the minutes until the queue first empties.
+The peak hour of a facility is its 60-minute window with the most queue entries (`cablecar.analysis.peakWindowMinutes` sets another length; the columns keep their names). The stations file gives the LOS shares for the whole day and for the peak hour, the queue at the end of the peak hour and the minutes until the queue first empties.
 
 ## Reading the results (Sioux Falls example)
 
