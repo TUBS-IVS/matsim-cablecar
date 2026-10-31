@@ -101,6 +101,17 @@ class CablecarChartsTest {
 	}
 
 	@Test
+	void smallValuesKeepTheAxisAtZero() {
+		// Sioux Falls: mean waits of about 0.03 min had an axis from -0.45 to 0.55
+		XYLineChart chart = new XYLineChart("t", "iteration", "waiting time [min]");
+		chart.addSeries("mean", new double[] { 0, 1, 2 }, new double[] { 0.0, 0.03, 0.13 });
+		ChartStyle.english(chart.getChart());
+		XYPlot plot = chart.getChart().getXYPlot();
+		assertThat(plot.getRangeAxis().getRange().getLowerBound()).isEqualTo(0.0);
+		assertThat(plot.getRangeAxis().getRange().getLength()).isGreaterThanOrEqualTo(1.0);
+	}
+
+	@Test
 	void dayChartsPerLine() throws IOException {
 		CablecarSpecification spec = spec();
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(List.of(
