@@ -322,7 +322,7 @@ public final class DashboardData {
 	}
 
 	private String currency() {
-		Optional<Path> costs = files.runFile("output_cablecar-costs.xml");
+		Optional<Path> costs = files.runFile("output_cablecarCosts.xml");
 		if (costs.isPresent()) {
 			String currency = parseXml(costs.get()).getDocumentElement().getAttribute("currency");
 			if (!currency.isEmpty()) {
@@ -801,7 +801,7 @@ public final class DashboardData {
 				}
 			}
 		});
-		files.runFile("output_cablecar-costs.xml").ifPresent(p -> flatten("Costs", parseXml(p).getDocumentElement(), rows, false));
+		files.runFile("output_cablecarCosts.xml").ifPresent(p -> flatten("Costs", parseXml(p).getDocumentElement(), rows, false));
 		if (!rows.isEmpty()) {
 			write(SETUP, List.of("item", "value"), rows);
 		}

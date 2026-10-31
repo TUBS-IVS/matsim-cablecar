@@ -471,7 +471,7 @@ public final class CablecarDashboard implements Dashboard {
 			v.title = "Where the set-up comes from";
 			v.content = "The rows with Specification are the expanded specification of the run (output_cablecar.xml), "
 				+ "Config rows are the cable car group and the sample size of the output config, and Costs rows are "
-				+ "the effective cost parameters (output_cablecar-costs.xml). Prices are in the currency of the cost file.";
+				+ "the effective cost parameters (output_cablecarCosts.xml). Prices are in the currency of the cost file.";
 		});
 	}
 

@@ -164,7 +164,7 @@ class CablecarReanalysisTest {
 					</cablecar>
 				</costParameters>""");
 		Path run = liveRun("usercosts", null, ";", 13, 0, 1.0, user);
-		assertThat(Files.readString(run.resolve("output_cablecar-costs.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
+		assertThat(Files.readString(run.resolve("output_cablecarCosts.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
 		Path out = Path.of(utils.getOutputDirectory(), "re-usercosts");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
@@ -188,7 +188,7 @@ class CablecarReanalysisTest {
 					</cablecar>
 				</costParameters>""");
 		Path run = liveRun("oldrun", null, ";", 13, 0, 1.0, user);
-		Files.delete(run.resolve("output_cablecar-costs.xml"));
+		Files.delete(run.resolve("output_cablecarCosts.xml"));
 		Path out = Path.of(utils.getOutputDirectory(), "re-oldrun");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 

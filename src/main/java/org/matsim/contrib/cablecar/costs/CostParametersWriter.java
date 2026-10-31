@@ -36,13 +36,13 @@ import org.matsim.core.utils.io.MatsimXmlWriter;
  * Writes the effective cost parameters of a run (the defaults merged with the user file) in the format of the parameter
  * file, with the DOCTYPE of {@value CostParametersReader#DTD}, so that {@link CostParametersReader#read} reads them back to
  * equal parameters. Every {@code cablecar} block gets its energy mode and regeneration, also where they are the defaults. The
- * run writes them as {@code output_cablecar-costs.xml}, and the reanalysis reads that file instead of resolving
+ * run writes them as {@code output_cablecarCosts.xml}, and the reanalysis reads that file instead of resolving
  * {@code cablecar.costsFile}.
  */
 public final class CostParametersWriter extends MatsimXmlWriter {
 
 	/** The file name in the output directory; a {@code controller.runId} prefixes it as for every output file. */
-	public static final String FILE = "output_cablecar-costs.xml";
+	public static final String FILE = "output_cablecarCosts.xml";
 
 	private static final String ROOT = "costParameters";
 

@@ -53,7 +53,7 @@ has none) and for a line none of whose stops has one. A maximum above 0 where th
 a stop or a line of the files that the specification does not have, are errors.
 
 The cost parameters. The costs of the buses are only comparable if the runs used the same cost parameters, so the script
-compares the <id>.output_cablecar-costs.xml of every variant with that of the base, entry by entry (order, comments and
+compares the <id>.output_cablecarCosts.xml of every variant with that of the base, entry by entry (order, comments and
 white space do not matter). A difference, or a missing file, is a note on stderr and no error.
 
 The iteration. The last iteration is the highest one that has a cablecar_costs.csv: every run with the analysis on
@@ -104,7 +104,7 @@ MODE_SHIFT_FILE = "cablecar_mode_shift.csv"
 STATIONS_FILE = "cablecar_stations.csv"
 COSTS_FILE = "cablecar_costs.csv"
 SPEC_FILE = "output_cablecar.xml"  # the specification the run used, in the output directory
-COST_PARAMETERS_FILE = "output_cablecar-costs.xml"  # the effective cost parameters of the run
+COST_PARAMETERS_FILE = "output_cablecarCosts.xml"  # the effective cost parameters of the run
 # The attributes that name an entry of the cost parameters (the others are what the entry says)
 ENTRY_NAMES = ("technology", "priceLevel", "id", "name", "vehicleType")
 
@@ -219,7 +219,7 @@ class RunData:
     cablecar_file: str | None
     modes: dict  # the share of the trips by mode
     costs: pd.DataFrame  # cablecar_costs.csv, one row per line
-    cost_parameters: dict | None  # the entries of output_cablecar-costs.xml; None if the run has no such file
+    cost_parameters: dict | None  # the entries of output_cablecarCosts.xml; None if the run has no such file
     cablecar: CablecarData | None  # None in a run without a cable car
 
 
@@ -282,7 +282,7 @@ def check_against_specification(spec: Specification, stats: pd.DataFrame, stats_
 
 
 def cost_parameters(path: Path) -> dict[str, dict[str, str]] | None:
-    """The entries of an output_cablecar-costs.xml: the path of an entry (its tags, each with the values of the
+    """The entries of an output_cablecarCosts.xml: the path of an entry (its tags, each with the values of the
     attributes that name it) and what the entry says (its other attributes). None for a run that has no such file."""
     if not path.exists():
         return None

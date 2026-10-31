@@ -134,8 +134,9 @@ MDG_SPEC = spec_text({"L1": MDG_LINE})
 SEAT_SPEC = spec_text({"L1": {"SN": [("S", True, 200), ("M", True, 200), ("N", False, None)],
                               "NS": [("N", True, 200), ("M", True, 200), ("S", False, None)]}})
 
-# output_cablecar-costs.xml: the effective cost parameters of a run (what the cost model wrote at its start)
+# output_cablecarCosts.xml: the effective cost parameters of a run (what the cost model wrote at its start)
 COST_PARAMETERS = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE costParameters SYSTEM "cablecar_costs_v1.dtd">
 <!-- The effective cost parameters of this run: the defaults merged with cablecar.costsFile. -->
 <costParameters currency="USD" priceYear="2025">
 	<finance interestRate="0.017" daysPerYear="365" status="derived" source="A3"/>
@@ -179,7 +180,7 @@ def write_run(root, name, *, modes, costs, stats=None, mode_shift=None, stations
                   delimiter)
         (run / f"{prefix}output_cablecar.xml").write_text(MDG_SPEC if spec is None else spec, encoding="utf-8")
     if cost_parameters is not None:
-        (run / f"{prefix}output_cablecar-costs.xml").write_text(
+        (run / f"{prefix}output_cablecarCosts.xml").write_text(
             COST_PARAMETERS if cost_parameters == "default" else cost_parameters, encoding="utf-8")
     for iteration in iterations:
         write_iteration(run, prefix, iteration, costs=costs, stations=stations, delimiter=delimiter,
@@ -838,7 +839,7 @@ def test_the_notes_count_the_other_pt_lines_that_only_one_of_two_runs_has(tmp_pa
 def test_the_notes_say_that_every_run_used_the_cost_parameters_of_the_base(tmp_path):
     base, mdg, seat = canonical(tmp_path)
     notes = v2runs.run_notes(compare(base, mdg, seat), None)
-    assert any("cost parameters" in n and "2 of 2" in n and "same output_cablecar-costs.xml as base" in n
+    assert any("cost parameters" in n and "2 of 2" in n and "same output_cablecarCosts.xml as base" in n
                for n in notes)
     assert not any(n.startswith("note: the cost parameters") for n in notes)
 
@@ -852,7 +853,7 @@ def test_cost_parameters_are_compared_as_entries_not_as_text(tmp_path):
                  .replace("effective cost parameters of this run", "another comment")
                  .replace('value="4.0" unit="persons"', 'unit="persons" value="4.0"'))
     notes = v2runs.run_notes(compare(base_run(tmp_path), mdg_run(tmp_path, cost_parameters=reordered)), None)
-    assert any("1 of 1" in n and "same output_cablecar-costs.xml as base" in n for n in notes)
+    assert any("1 of 1" in n and "same output_cablecarCosts.xml as base" in n for n in notes)
 
 
 def test_a_different_cost_parameter_is_a_note_that_names_the_entry_and_no_error(tmp_path):
@@ -865,7 +866,7 @@ def test_a_different_cost_parameter_is_a_note_that_names_the_entry_and_no_error(
                and "the costs of the other pt lines are not compared under the same parameters" in n
                and "costParameters/cablecar[MDG][US]/param[capexPerKmAllIn]: value 50000000 -> 60000000" in n
                for n in notes)
-    assert any("cost parameters" in n and "1 of 2" in n and "same output_cablecar-costs.xml as base" in n
+    assert any("cost parameters" in n and "1 of 2" in n and "same output_cablecarCosts.xml as base" in n
                for n in notes)  # the rate: only 6seat has the parameters of the base
 
 
@@ -877,17 +878,17 @@ def test_an_entry_that_only_one_file_has_is_a_difference(tmp_path):
 
 def test_a_base_without_its_cost_parameters_cannot_be_compared_and_the_note_says_so(tmp_path):
     notes = v2runs.run_notes(compare(base_run(tmp_path, cost_parameters=None), mdg_run(tmp_path)), None)
-    assert any("base has no output_cablecar-costs.xml" in n and "is not known" in n for n in notes)
+    assert any("base has no output_cablecarCosts.xml" in n and "is not known" in n for n in notes)
 
 
 def test_a_variant_without_its_cost_parameters_cannot_be_compared_and_the_note_says_so(tmp_path):
     notes = v2runs.run_notes(compare(base_run(tmp_path), mdg_run(tmp_path, cost_parameters=None)), None)
-    assert any("mdg has no output_cablecar-costs.xml" in n and "is not known" in n for n in notes)
-    assert any("0 of 1" in n and "same output_cablecar-costs.xml as base" in n for n in notes)
+    assert any("mdg has no output_cablecarCosts.xml" in n and "is not known" in n for n in notes)
+    assert any("0 of 1" in n and "same output_cablecarCosts.xml as base" in n for n in notes)
 
 
 def test_a_cost_parameter_file_that_is_not_xml_is_an_error(tmp_path):
-    with pytest.raises(RunError, match=r"mdg\.output_cablecar-costs\.xml.*not well-formed"):
+    with pytest.raises(RunError, match=r"mdg\.output_cablecarCosts\.xml.*not well-formed"):
         compare(base_run(tmp_path), mdg_run(tmp_path, cost_parameters="<costParameters"))
 
 
