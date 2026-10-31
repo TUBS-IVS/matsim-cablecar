@@ -133,7 +133,7 @@ record how the extension was decided and built.
 
 ## Status
 
-v1 is complete. v2 is in progress: the features above are built and documented, and the version `1.1.0` is released
+v1 is complete. v2 is in progress: the features above are built and documented, and the version `2.0.0` is released
 after the final review. Until then the Sioux Falls example page describes the v1 run; the v2 runs follow. Target:
 MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default; it is not supported with samples. With
 it on, a local workaround covers [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim

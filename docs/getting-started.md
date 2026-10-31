@@ -20,7 +20,7 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 
 ## Use as a dependency
 
-Releases are published to GitHub Packages. From v1.1.0 on, add the repository and the dependency to your `pom.xml`:
+Releases are published to GitHub Packages. From v2.0.0 on, add the repository and the dependency to your `pom.xml`:
 
 ```xml
 <repositories>
@@ -33,13 +33,27 @@ Releases are published to GitHub Packages. From v1.1.0 on, add the repository an
 <dependency>
 	<groupId>org.matsim.contrib</groupId>
 	<artifactId>cablecar</artifactId>
-	<version>1.1.0</version>
+	<version>2.0.0</version>
 </dependency>
 ```
 
 GitHub Packages needs a login even for reading. Put a `<server>` with the id `github`, your GitHub user name and a personal access token with the `read:packages` scope into `~/.m2/settings.xml`.
 
-A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag and deploys. A release contains the jar, its sources and its javadoc. Started by hand, the workflow only builds the runner jar and deploys nothing. The dashboard module `simwrapper/` is not part of the release. It repeats the version of `pom.xml` as a literal, so change `simwrapper/pom.xml` when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
+The SimWrapper dashboard is a second artifact of the same release. Add it beside the contrib if your runs use SimWrapper. It brings SimWrapper and its dependencies, which the contrib does not need:
+
+```xml
+<dependency>
+	<groupId>org.matsim.contrib</groupId>
+	<artifactId>cablecar-simwrapper</artifactId>
+	<version>2.0.0</version>
+</dependency>
+```
+
+A run with `SimWrapperModule` and a cable car then gets the dashboard; see [Dashboard](dashboard.md).
+
+A release is made by pushing a tag `v<version>`. The workflow `release.yml` has two jobs. The first sets the version from the tag in `pom.xml` and deploys the contrib. The second starts when the first has succeeded: it sets the version in `pom.xml` and in `simwrapper/pom.xml`, builds the contrib from the tag with its test jar, and deploys the dashboard module `simwrapper/` to the same repository. The contrib's release contains the jar, its sources and its javadoc; the module's contains the jar. Started by hand, the workflow only builds the runner jar and deploys nothing. Between releases both poms hold the same `X.Y.Z-SNAPSHOT` literal, so change both when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
+
+If a release stops half way, with the contrib published and the second job failed, open the run in the Actions tab of the repository and choose "Re-run failed jobs". That repeats the second job only. "Re-run all jobs" would deploy the contrib a second time, and GitHub Packages does not overwrite a published release version. If the first job itself failed during its deploy, delete that version on the Packages page of the repository before you re-run it.
 
 ## Runner jar
 
@@ -47,7 +61,7 @@ The profile `runner` builds a single jar with all dependencies, which runs the S
 
 ```powershell
 .\mvnw -Prunner -DskipTests package
-java -jar target/cablecar-1.1.0-SNAPSHOT-runner.jar --help
+java -jar target/cablecar-2.0.0-SNAPSHOT-runner.jar --help
 ```
 
 The jar does not contain the scenario files. Run it from the repository root, or pass `--config <file>`.

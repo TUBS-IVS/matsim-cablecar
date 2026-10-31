@@ -25,19 +25,26 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.core.utils.io.IOUtils;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -47,6 +54,7 @@ import org.w3c.dom.NodeList;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
@@ -57,9 +65,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *
  * <p>
  * The files are written with {@code ;} between the cells, except {@link #WAITING_POINTS}, which the X/Y/time view reads
- * with commas. The network and the schedule of the run are also copied as gzip files if the run has only zstd ones.
+ * with commas. The network and the schedule of the run are also copied as gzip files if the run has only zstd ones
+ * (see {@code gzipCopies}).
+ *
+ * <p>
+ * Three files of the last iteration that the views show as they are ({@link #VEHICLES}, {@link #TRANSFERS},
+ * {@link #COSTS}) are copied under their names without the iteration number. The dashboard is configured when the run
+ * starts, when its last iteration is not known (a termination criterion may end the run early); the copy is made at the
+ * end, from the last iteration that has files.
  */
 public final class DashboardData {
+
+	private static final Logger LOG = LogManager.getLogger(DashboardData.class);
 
 	public static final String KPI_TILES = "cablecar_kpi_tiles.csv";
 	public static final String HISTORY = "cablecar_history.csv";
@@ -67,6 +84,8 @@ public final class DashboardData {
 	public static final String MAP_GEOJSON = "cablecar_map.geojson";
 	public static final String MAP_STATIONS = "cablecar_map_stations.csv";
 	public static final String MAP_SECTIONS = "cablecar_map_sections.csv";
+	/** The station points alone, for the flow map: it makes a location of every feature, and the sections have no id. */
+	public static final String FLOW_STATIONS = "cablecar_flow_stations.geojson";
 	public static final String SANKEY = "cablecar_sankey.csv";
 	public static final String OD_STATIONS = "cablecar_od_stations.csv";
 	public static final String WAITING_POINTS = "cablecar_waiting_points.xyt.csv";
@@ -79,6 +98,15 @@ public final class DashboardData {
 	public static final String SETUP = "cablecar_setup.csv";
 	public static final String NETWORK_GZ = "output_network.xml.gz";
 	public static final String SCHEDULE_GZ = "output_transitSchedule.xml.gz";
+	/** The cabin animation of the last iteration (a copy of {@code N.cablecar_vehicles.json.gz}). */
+	public static final String VEHICLES = "cablecar_vehicles.json.gz";
+	/** The transfer table of the last iteration (a copy of {@code N.cablecar_transfers.csv}). */
+	public static final String TRANSFERS = "cablecar_transfers.csv";
+	/** The cost table of the last iteration (a copy of {@code N.cablecar_costs.csv}). */
+	public static final String COSTS = "cablecar_costs.csv";
+
+	/** The per-iteration files that {@link #write} copies from the last iteration. */
+	private static final List<String> ITERATION_FILES = List.of(VEHICLES, TRANSFERS, COSTS);
 
 	/** The grades of the levels of service, A to F. */
 	static final String[] LOS = { "A", "B", "C", "D", "E", "F" };
@@ -95,14 +123,18 @@ public final class DashboardData {
 	}
 
 	/** The names of all the files {@link #write} can write, which the dashboard command declares as its outputs. */
-	public static final String[] ALL = { KPI_TILES, HISTORY, MODE_BEFORE, MAP_GEOJSON, MAP_STATIONS, MAP_SECTIONS, SANKEY,
-		OD_STATIONS, WAITING_POINTS, QUEUE_TOTAL, WAITS_TOTAL, STATION_SUMMARY, SECTION_HEATMAP, LINE_KPIS, ENERGY_HOURLY,
-		SETUP, NETWORK_GZ, SCHEDULE_GZ };
+	public static final String[] ALL = { KPI_TILES, HISTORY, MODE_BEFORE, MAP_GEOJSON, MAP_STATIONS, MAP_SECTIONS,
+		FLOW_STATIONS, SANKEY, OD_STATIONS, WAITING_POINTS, QUEUE_TOTAL, WAITS_TOTAL, STATION_SUMMARY, SECTION_HEATMAP,
+		LINE_KPIS, ENERGY_HOURLY, SETUP, NETWORK_GZ, SCHEDULE_GZ, VEHICLES, TRANSFERS, COSTS };
 
 	/** The columns of {@link #MODE_BEFORE} after the iteration: the modes the dashboard shows, every other mode is {@code other}. */
 	public static final List<String> MODES = List.of("cablecar", "pt", "car", "walk", "bike", "ride", "other");
 
-	/** The columns of {@link #SECTION_HEATMAP} after the section: every hour of the day. */
+	/**
+	 * The columns of {@link #SECTION_HEATMAP} after the section: the 24 clock hours. A MATSim day may run past 24:00; the
+	 * columns are named before the data exist, so a load from 24:00 on is shown in the clock hour of the next day, 25:00 in
+	 * the column {@code 01:00} (see {@link #clockHour}).
+	 */
 	public static final List<String> HOURS = java.util.stream.IntStream.range(0, 24)
 		.mapToObj(h -> String.format(Locale.ROOT, "%02d:00", h)).toList();
 
@@ -125,10 +157,20 @@ public final class DashboardData {
 			data.stationSummary();
 			data.sectionHeatmap();
 			data.energyHourly();
+			data.iterationFiles();
 			data.setup();
 			data.gzipCopies();
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot write the dashboard files to " + out, e);
+		}
+		// every file whose source is missing stays missing, and the view that names it is empty (or, for a finished run,
+		// a text block): say how many and which
+		List<String> missing = Arrays.stream(ALL).filter(name -> !Files.isRegularFile(out.resolve(name))).toList();
+		if (missing.isEmpty()) {
+			LOG.info("All {} dashboard files are in {}", ALL.length, out);
+		} else {
+			LOG.warn("{} of the {} dashboard files are in {}; their sources are missing for: {}", ALL.length - missing.size(),
+				ALL.length, out, missing);
 		}
 	}
 
@@ -314,13 +356,55 @@ public final class DashboardData {
 
 	// ---- the map
 
-	private Optional<Path> geometry() {
+	private static Optional<Path> geometry(RunFiles files) {
 		return files.runFile("cablecar_geometry.geojson").or(() -> files.overFile("cablecar_geometry.geojson"));
 	}
 
-	/** The geometry with a unique {@code key} per feature, and the stations' boardings and the sections' peak load by that key. */
+	/** Whether a feature of the geometry file is a station: a point with an id (the towers are points without one). */
+	private static boolean isStationPoint(JsonNode feature) {
+		return "Point".equals(feature.path("geometry").path("type").asText()) && feature.path("properties").has("id");
+	}
+
+	/**
+	 * The mean position of the stations in the geometry file of the run, {@code [lon, lat]} in WGS 84, or empty if the run
+	 * has no geometry file or no station in it. The dashboard of a finished run centers the flow map on it.
+	 */
+	static Optional<double[]> stationCenter(RunFiles files) {
+		Optional<Path> geometry = geometry(files);
+		if (geometry.isEmpty()) {
+			return Optional.empty();
+		}
+		double lon = 0;
+		double lat = 0;
+		int stations = 0;
+		try {
+			for (JsonNode feature : new ObjectMapper().readTree(geometry.get().toFile()).get("features")) {
+				if (isStationPoint(feature)) {
+					JsonNode c = feature.get("geometry").get("coordinates");
+					lon += c.get(0).asDouble();
+					lat += c.get(1).asDouble();
+					stations++;
+				}
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot read " + geometry.get(), e);
+		}
+		return stations == 0 ? Optional.empty() : Optional.of(new double[] { lon / stations, lat / stations });
+	}
+
+	/** The rows of the station file of the last iteration, one per station and direction, or empty if the run has none. */
+	static OptionalInt stopRows(RunFiles files) {
+		return files.iterationFile("cablecar_stations.csv").map(file -> OptionalInt.of(read(file).size()))
+			.orElseGet(OptionalInt::empty);
+	}
+
+	/**
+	 * The geometry with a unique {@code key} per feature, and the stations' boardings and the sections' peak load by that
+	 * key. The station points alone go to a second file, which the flow map reads: it makes a location of every feature,
+	 * and the sections have no id.
+	 */
 	private void map() throws IOException {
-		Optional<Path> geometry = geometry();
+		Optional<Path> geometry = geometry(files);
 		Optional<Path> stations = files.iterationFile("cablecar_stations.csv");
 		Optional<Path> loads = files.iterationFile("cablecar_section_loads.csv");
 		if (geometry.isEmpty()) {
@@ -335,6 +419,16 @@ public final class DashboardData {
 			((ObjectNode) props).put("key", key);
 		}
 		mapper.writeValue(out.resolve(MAP_GEOJSON).toFile(), root);
+
+		ObjectNode points = mapper.createObjectNode();
+		points.put("type", "FeatureCollection");
+		ArrayNode stationPoints = points.putArray("features");
+		for (JsonNode feature : root.get("features")) {
+			if (isStationPoint(feature)) {
+				stationPoints.add(feature);
+			}
+		}
+		mapper.writeValue(out.resolve(FLOW_STATIONS).toFile(), points);
 
 		if (stations.isPresent()) {
 			Map<String, double[]> totals = new LinkedHashMap<>();
@@ -399,37 +493,51 @@ public final class DashboardData {
 		write(SANKEY, List.of("from", "to", "rides"), sankey);
 	}
 
-	/** One point per station and minute with the people waiting, as an X/Y/time file (WGS 84, like the geometry). */
+	/**
+	 * One point per station and minute with people waiting, as an X/Y/time file (WGS 84, like the geometry), and one point
+	 * with the value 0 in the first minute in which that station's queue is empty again. The viewer draws every point of
+	 * a window of one hour, the newest on top, so without the zero an emptied queue would keep showing its last dot until
+	 * the window has moved on. The times are in seconds of the day, ascending, as the format asks.
+	 */
 	private void waitingPoints() throws IOException {
 		Optional<Path> queue = files.iterationFile("cablecar_queue_per_minute.csv");
-		Optional<Path> geometry = geometry();
+		Optional<Path> geometry = geometry(files);
 		if (queue.isEmpty() || geometry.isEmpty()) {
 			return;
 		}
 		Map<String, double[]> position = new LinkedHashMap<>();
 		for (JsonNode feature : new ObjectMapper().readTree(geometry.get().toFile()).get("features")) {
-			if (feature.get("geometry").get("type").asText().equals("Point") && feature.get("properties").has("id")) {
+			if (isStationPoint(feature)) {
 				JsonNode c = feature.get("geometry").get("coordinates");
 				position.put(feature.get("properties").get("id").asText(),
 					new double[] { c.get(0).asDouble(), c.get(1).asDouble() });
 			}
 		}
-		// by minute, then station
+		// by minute, then station; a station with nobody waiting stays in the map, as a zero
 		Map<Integer, Map<String, Double>> waiting = new TreeMap<>();
 		for (Map<String, String> row : read(queue.get())) {
-			double w = nz(d(row.get("waitingInside"))) + nz(d(row.get("waitingOutside")));
 			String station = row.get("station");
-			if (w > 0 && position.containsKey(station)) {
+			if (position.containsKey(station)) {
+				double w = nz(d(row.get("waitingInside"))) + nz(d(row.get("waitingOutside")));
 				waiting.computeIfAbsent(Integer.parseInt(row.get("minute")), k -> new TreeMap<>()).merge(station, w, Double::sum);
 			}
 		}
+		Set<String> shown = new TreeSet<>(); // the stations whose newest point has people waiting
 		try (Writer writer = IOUtils.getBufferedWriter(out.resolve(WAITING_POINTS).toString())) {
 			writer.write("# EPSG:4326\ntime,x,y,value\n");
 			for (Map.Entry<Integer, Map<String, Double>> minute : waiting.entrySet()) {
-				for (Map.Entry<String, Double> station : minute.getValue().entrySet()) {
-					double[] p = position.get(station.getKey());
-					writer.write(String.format(Locale.ROOT, "%d,%.6f,%.6f,%s\n", minute.getKey() * 60L, p[0], p[1],
-						num(round(station.getValue(), 2))));
+				// a station that is shown but has no row in this minute is empty as well
+				Set<String> stations = new TreeSet<>(minute.getValue().keySet());
+				stations.addAll(shown);
+				for (String station : stations) {
+					double value = round(minute.getValue().getOrDefault(station, 0.0), 2);
+					if (value > 0) {
+						shown.add(station);
+					} else if (!shown.remove(station)) {
+						continue; // nobody waited a minute ago either: no point
+					}
+					double[] p = position.get(station);
+					writer.write(String.format(Locale.ROOT, "%d,%.6f,%.6f,%s\n", minute.getKey() * 60L, p[0], p[1], num(value)));
 				}
 			}
 		}
@@ -455,7 +563,10 @@ public final class DashboardData {
 		write(QUEUE_TOTAL, List.of("time", "waiting inside", "waiting outside"), rows);
 	}
 
-	/** Mean wait (weighted by the people who boarded) and the highest 95th percentile of the stations, per 15 minutes, in minutes. */
+	/**
+	 * Mean wait (weighted by the people who boarded) and the highest 95th percentile of the stations, per 15 minutes, in
+	 * minutes. The hour of day is a number that runs on past 24 where the run does: 25.25 is 01:15 of the next day.
+	 */
 	private void waitsTotal() throws IOException {
 		Optional<Path> waits = files.iterationFile("cablecar_waits.csv");
 		if (waits.isEmpty()) {
@@ -540,17 +651,32 @@ public final class DashboardData {
 
 	// ---- operation and costs
 
-	/** The load of every section and direction per hour as a share of the capacity: one row per section, one column per hour. */
+	/**
+	 * The load of every section and direction per hour as a share of the capacity: one row per section, one column per
+	 * clock hour. A load from 24:00 on is shown in the clock hour of the next day (25:00 in the column 01:00), where the
+	 * larger of the two loads stays; no hour is dropped.
+	 */
 	private void sectionHeatmap() throws IOException {
 		Optional<Path> loads = files.iterationFile("cablecar_section_loads.csv");
 		if (loads.isEmpty()) {
 			return;
 		}
 		Map<String, Map<String, Double>> bySection = new TreeMap<>();
+		int total = 0;
+		int folded = 0;
 		for (Map<String, String> row : read(loads.get())) {
-			String hour = row.get("time").substring(0, 2) + ":00";
+			String time = row.get("time");
+			String hour = clockHour(time);
+			total++;
+			if (hourOfDay(time) >= 24) {
+				folded++;
+			}
 			String section = row.get("line") + " " + row.get("route") + " " + row.get("fromStation") + ">" + row.get("toStation");
 			bySection.computeIfAbsent(section, k -> new LinkedHashMap<>()).merge(hour, 100 * nz(d(row.get("loadRatio"))), Math::max);
+		}
+		if (folded > 0) {
+			LOG.info("{} of the {} section-hour loads are at or after 24:00; the heatmap shows them in the clock hour of the next day",
+				folded, total);
 		}
 		List<String> header = new ArrayList<>(List.of("section"));
 		header.addAll(HOURS);
@@ -561,6 +687,16 @@ public final class DashboardData {
 			rows.add(cells);
 		});
 		write(SECTION_HEATMAP, header, rows);
+	}
+
+	/** The hour of the simulation day of a time {@code HH:MM:SS}. A MATSim day may run past 24:00, so 24 and more are possible. */
+	static int hourOfDay(String time) {
+		return Integer.parseInt(time.substring(0, time.indexOf(':')));
+	}
+
+	/** The column of {@link #HOURS} of a time {@code HH:MM:SS}: from 24:00 on the clock hour of the next day, so 25:00 is {@code 01:00}. */
+	static String clockHour(String time) {
+		return HOURS.get(hourOfDay(time) % 24);
 	}
 
 	/**
@@ -586,11 +722,29 @@ public final class DashboardData {
 		write(ENERGY_HOURLY, List.of("hour", "power drawn (kW)", "power recuperated (kW)", "net power (kW)", "energy (kWh)"), rows);
 	}
 
+	// ---- the files of the last iteration
+
+	/**
+	 * Copies the files of the last iteration that the views show as they are ({@link #ITERATION_FILES}) to {@code out},
+	 * under their names without the iteration number and the run id. The last iteration is the highest one that has its
+	 * station file ({@link RunFiles#lastIteration()}), which is the one a termination criterion ended the run in, if it did.
+	 */
+	private void iterationFiles() throws IOException {
+		for (String name : ITERATION_FILES) {
+			Optional<Path> source = files.iterationFile(name);
+			if (source.isPresent()) {
+				Files.copy(source.get(), out.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+			}
+		}
+	}
+
 	// ---- the transit viewer
 
 	/**
-	 * The transit viewer reads gzip: the network and the schedule of the run are copied as they are if they are gzip files,
-	 * and written as gzip if they are zstd or uncompressed. A copy that is not older than its source is kept.
+	 * The network and the schedule of the run are copied as they are if they are gzip files, and written as gzip if they are
+	 * zstd or uncompressed. The source of SimWrapper v4.8.2 reads {@code .xml}, {@code .gz} and {@code .zst} files, so the
+	 * copies are not strictly needed; they are kept because the viewer has not been run in a browser yet. A copy that is
+	 * not older than its source is kept.
 	 */
 	private void gzipCopies() throws IOException {
 		for (String base : List.of("output_network.xml", "output_transitSchedule.xml")) {
