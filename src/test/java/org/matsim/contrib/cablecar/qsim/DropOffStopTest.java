@@ -21,7 +21,10 @@ package org.matsim.contrib.cablecar.qsim;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -29,10 +32,13 @@ import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.ActivityStartEvent;
+import org.matsim.api.core.v01.events.Event;
 import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
+import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.supply.CablecarIds;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
@@ -102,6 +108,7 @@ class DropOffStopTest {
 		CreateCablecarGridExample.addRoutedTravelers(scenario, "cabinControl_", 1, new Coord(1050, 2010), hill,
 			Time.parseTime("06:58:00"), 0.0);
 		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
+		Id<TransitStopFacility> dropOff = CablecarIds.facility("AC", "B");
 
 		assertThat(lineIdsOfPlan(scenario, "busControl_0")).contains("X");
 		assertThat(lineIdsOfPlan(scenario, "cabinControl_0")).contains("cc_L1");
@@ -110,15 +117,30 @@ class DropOffStopTest {
 		assertThat(scenario.getPopulation().getPersons().values()).allSatisfy(person ->
 			assertThat(person.getSelectedPlan().getPlanElements()).filteredOn(Leg.class::isInstance)
 				.map(e -> ((Leg) e).getRoute()).filteredOn(TransitPassengerRoute.class::isInstance)
-				.map(r -> ((TransitPassengerRoute) r).getAccessStopId().toString()).doesNotContain("cc_AC_B"));
-		List<VehicleArrivesAtFacilityEvent> atDropOff = events.ofType(VehicleArrivesAtFacilityEvent.class).stream()
-			.filter(e -> e.getFacilityId().toString().equals("cc_AC_B")).toList();
-		assertThat(atDropOff).isNotEmpty();
-		assertThat(events.ofType(PersonEntersVehicleEvent.class)).filteredOn(e -> e.getVehicleId().toString().startsWith("cc_"))
-			.filteredOn(e -> atDropOff.stream().anyMatch(a -> a.getVehicleId().equals(e.getVehicleId())
-				&& a.getTime() <= e.getTime() && e.getTime() - a.getTime() < 60))
-			.filteredOn(e -> e.getPersonId().toString().startsWith("access_") || e.getPersonId().toString().startsWith("transfer_"))
-			.isEmpty();
+				.map(r -> ((TransitPassengerRoute) r).getAccessStopId().toString()).doesNotContain(dropOff.toString()));
+		assertThat(events.ofType(VehicleArrivesAtFacilityEvent.class)).anyMatch(e -> e.getFacilityId().equals(dropOff));
+		assertThat(boardingsAt(events, CablecarIds.facility("AC", "A"))).as("the cabins do board at the valley station")
+			.anyMatch(e -> e.getPersonId().toString().startsWith("cabinControl_"));
+		assertThat(boardingsAt(events, dropOff)).isEmpty();
+	}
+
+	/**
+	 * The persons who entered a vehicle while it stood at the facility, between its arrival there and its departure. The
+	 * events of a run come in time order, and a vehicle departs before it arrives at the next facility, so this is exact.
+	 */
+	private static List<PersonEntersVehicleEvent> boardingsAt(RecordedEvents events, Id<TransitStopFacility> facility) {
+		Map<Id<Vehicle>, Id<TransitStopFacility>> standingAt = new HashMap<>();
+		List<PersonEntersVehicleEvent> boardings = new ArrayList<>();
+		for (Event e : events.iteration(0)) {
+			if (e instanceof VehicleArrivesAtFacilityEvent arrival) {
+				standingAt.put(arrival.getVehicleId(), arrival.getFacilityId());
+			} else if (e instanceof VehicleDepartsAtFacilityEvent departure) {
+				standingAt.remove(departure.getVehicleId());
+			} else if (e instanceof PersonEntersVehicleEvent entering && facility.equals(standingAt.get(entering.getVehicleId()))) {
+				boardings.add(entering);
+			}
+		}
+		return boardings;
 	}
 
 	private static List<String> lineIdsOfPlan(Scenario scenario, String person) {
@@ -127,17 +149,26 @@ class DropOffStopTest {
 			.map(r -> ((TransitPassengerRoute) r).getLineId().toString()).toList();
 	}
 
-	/** A bus line from (3500, 1000) to a stop 20 m from the drop-off station, a departure every minute. */
+	/**
+	 * A bus line from (3500, 1000) to a stop 20 m from the drop-off station, a departure every minute. Only the stop
+	 * coordinates matter for the walks; the buses run on the first two links of the grid's direct bus, taken from the scenario.
+	 */
 	private static void addBusToTheDropOffStation(Scenario scenario) {
 		TransitSchedule schedule = scenario.getTransitSchedule();
 		TransitScheduleFactory f = schedule.getFactory();
+		NetworkRoute direct = schedule.getTransitLines().get(Id.create("direct", TransitLine.class)).getRoutes()
+			.get(Id.create("D", TransitRoute.class)).getRoute();
+		Id<Link> first = direct.getStartLinkId();
+		Id<Link> second = direct.getLinkIds().isEmpty() ? direct.getEndLinkId() : direct.getLinkIds().getFirst();
+		assertThat(scenario.getNetwork().getLinks().get(first).getToNode())
+			.isEqualTo(scenario.getNetwork().getLinks().get(second).getFromNode());
 		TransitStopFacility x0 = f.createTransitStopFacility(Id.create("X0", TransitStopFacility.class), new Coord(3500, 1000), false);
-		x0.setLinkId(Id.createLinkId("1222"));
+		x0.setLinkId(first);
 		TransitStopFacility x1 = f.createTransitStopFacility(Id.create("X1", TransitStopFacility.class), new Coord(2500, 2480), false);
-		x1.setLinkId(Id.createLinkId("2232"));
+		x1.setLinkId(second);
 		schedule.addStopFacility(x0);
 		schedule.addStopFacility(x1);
-		NetworkRoute networkRoute = RouteUtils.createLinkNetworkRouteImpl(Id.createLinkId("1222"), List.of(), Id.createLinkId("2232"));
+		NetworkRoute networkRoute = RouteUtils.createLinkNetworkRouteImpl(first, List.of(), second);
 		TransitRoute route = f.createTransitRoute(Id.create("X", TransitRoute.class), networkRoute, List.of(
 			f.createTransitRouteStopBuilder(x0).departureOffset(0).awaitDepartureTime(true).build(),
 			f.createTransitRouteStopBuilder(x1).arrivalOffset(60).awaitDepartureTime(true).build()), "bus");
