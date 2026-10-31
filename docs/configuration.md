@@ -221,7 +221,7 @@ The parameter set `fare` charges one pt fare per trip, with an optional surcharg
 | `transactionPartner` | string | `pt operator` | The transaction partner written into the money events. |
 | `classAttribute` | string | `age` | The person attribute, a whole number, that selects the fare class. |
 
-`surchargeInRouting` adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride in the router. It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. With capacity learning on, the surcharge stays out of routing, because it would be charged into the score twice.
+`surchargeInRouting` adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride in the router, so a trip with two cable car rides is estimated with two surcharges although it pays one ([Known limitations](limitations.md#surcharge-in-routing-is-per-ride)). It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. With capacity learning on, the surcharge stays out of routing, because it would be charged into the score twice.
 
 ### Fare classes
 
@@ -269,7 +269,7 @@ The contrib reads these keys of other MATSim modules and never changes them sile
 | `global.randomSeed` | Seed of the keyed service time draws and of the sample of `--sample`. |
 | `global.coordinateSystem` | Places the geometry on the map; if it cannot be transformed to WGS84, the cable car file needs a `geoAnchor`. |
 | `qsim.startTime`, `qsim.endTime` | The start is checked against the first cabin arrival; the end closes the iteration of the reanalysis. |
-| `qsim.flowCapacityFactor`, `qsim.storageCapacityFactor` | Should equal `cablecar.sampleSize`; the option `--sample` sets all three. |
+| `qsim.flowCapacityFactor`, `qsim.storageCapacityFactor` | Should equal `cablecar.sampleSize`; the option `--sample` sets all three, but with `--no-cablecar` only the two QSim factors (there is no cable car group, so `cablecar.sampleSize` stays as it is). |
 | `transitRouter.additionalTransferTime`, `transitRouter.maxBeelineWalkConnectionDistance` | The shortest walk time and the radius of the transfers at stations that have access or egress times. |
 | `routing` walk parameters (`teleportedModeSpeed`, `beelineDistanceFactor` of `transit_walk`, `non_network_walk` or `walk`) | The walk speed of the same station transfers. |
 | `swissRailRaptor.useCapacityConstraints` | Capacity learning; needs `cablecar.sampleSize` 1 and decides whether `raptorOccupancyFix` acts. |

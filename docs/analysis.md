@@ -32,9 +32,9 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 - **Trip.** A companion's trip starts and ends with its agent's trip. If the agent's trip ends before the companion boards (the group was split over two cabins), the companion's trip ends there too.
 - **Id.** A companion's row in `cablecar_passengers.csv.gz` has its own id `<agentId>#c<k>`. The id carries no leg, so an agent that comes back to a station while a companion of its earlier leg still waits there has two companions with one id. The companion events and `COMPANIONS_JOINED` therefore carry the attribute `leg`, the agent's leg index, and the analyses match companions by id and `leg`. Events without `leg` (written before it existed) are matched by id alone.
 
-A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
+A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped: end of the iteration minus queue entry for a person still waiting, and the exact service start minus queue entry for a person in service at the end. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
 
-**Events out of order (K7).** The analysis expects the events in time order, as the events manager of a run delivers them. An event whose minute is already closed (the minute ends before the last event time minus the longest boarding window and one second) is counted as late and still handled: its queue entry, its service and its wait count in their own minutes, and no trip is left open. Only its change of the queue curve, if the curve is already integrated past its time, counts from the time the curve has reached, in that minute. Every iteration with such events logs one warning with the late events among all events, the queue changes counted later than their time, and the unmatched events. The grid test runs have none.
+**Events out of order (K7).** The analysis expects the events in time order, as the events manager of a run delivers them. An event whose minute is already closed (the minute ends at or before the last event time minus the longest boarding window and one second) is counted as late and still handled: its queue entry, its service and its wait count in their own minutes, and no trip is left open. Only its change of the queue curve, if the curve is already integrated past its time, counts from the time the curve has reached, in that minute. Every iteration with such events logs one warning with the late events among all events, the queue changes counted later than their time, and the unmatched events. The grid test runs have none.
 
 ## `cablecar_stations.csv`
 
@@ -86,7 +86,7 @@ One row per facility and clock minute, from the facility's first to its last cha
 | Column | Meaning |
 |---|---|
 | `station`, `route`, `minute` | Facility and clock minute (index). |
-| `queueEntries` | People who entered the queue in this minute (λ). |
+| `queueEntries` | People who entered the queue in this minute: the arrival rate λ per minute. |
 | `servicesStarted` | Boardings whose virtual start lies in this minute (achieved μ). |
 | `rho` | `queueEntries / nominalMu`; empty if `nominalMu` is not positive. |
 | `meanWaiting`, `maxWaiting` | Time-weighted mean and maximum number of people waiting in this minute. |
@@ -139,7 +139,7 @@ Three files in the output directory hold one record per iteration, so you can fo
 - **Section load.** The passengers on a section in a clock hour: the sum of `occupancy` of the visit-closed events at the start facility of the section in that hour.
 - **Nominal capacity of a route.** 3600 / headway × cabin capacity, persons per hour and direction.
 - **Section load ratio.** The section load divided by the nominal capacity of the route. It does not use the seats offered, because an hour at the end of service can hold a single cabin, and a ratio against its seats would reach 1 and fake a peak.
-- **Peak section load.** The highest section load ratio of the line over its sections, both directions and all hours. Ties go to the earliest hour.
+- **Peak section load.** The highest section load ratio of the line over its sections, both directions and all hours. Ties compare only the hour: the earliest hour wins, and with equal load and equal hour the first section of the line stays.
 - **Companions.** Below a sample size of 100 %, a companion's ride is a ride. It counts in the rides, passenger-km, transfers, OD, boardings and alightings, and in the section loads and occupancy. It has the access and egress category of its agent's ride on the same leg. It begins at the companion's virtual boarding end and ends at the stop and virtual end of its alighting service. Companions are drawn per leg, so a companion trip is defined by the first cable car leg of the agent's trip: an agent's cable car trip of a line counts 1 + the companions of that leg, with the agent's mode before. This weight applies to every trip count, so the total of `cablecarTrips` in `cablecar_mode_shift.csv` equals the line's cable car trips. The pt trip share stays per agent: it divides the agents' cable car trips by the agents' pt trips, because the other pt riders have no companions and a share is a ratio of the sample. The mode of an agent's trip ignores its companions. If only the companions rode, because the agent never boarded, their rides count but the trip does not, so the rides can exceed the cable car trips.
 
 ### `cablecar_stats.csv`
@@ -152,7 +152,7 @@ One row per iteration and line:
 | `rides` | Rides of the day. |
 | `passengerKm` | Passenger-km of all rides. |
 | `transferShare` | Share (0–1) of rides with another transit line directly before or after. |
-| `ptTripShare` | Cable car trips of the line divided by all pt trips. |
+| `ptTripShare` | Cable car trips of the line divided by all pt trips. Both count agent trips without the weight of companions, so below sample size 1 the share is that of the real agents. |
 | `waitMean`, `waitMedian`, `waitP95`, `waitMax` | Waits of all facilities of the line pooled, in seconds. Percentiles use the nearest rank. `waitMax` also covers the censored minimum waits. |
 | `losA` … `losF` | Pooled LOS shares (0–1), over trips under 60 min and the censored people. |
 | `waitsAtLeast20Min` | Waits of 20 min or more. |

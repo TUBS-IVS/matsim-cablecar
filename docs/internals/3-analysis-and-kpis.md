@@ -73,7 +73,7 @@ At the start of each iteration the analyses wipe their notebooks clean. During t
   7. If `charts` and the history has >= 2 iterations: `CablecarCharts.writeStatsCharts`.
   8. If not `writing`: stop. Else write into `ITERS/it.N`: `cablecar_stations.csv`, `cablecar_queue_per_minute.csv`, trajectories (if `writeTrajectories`), vehicle animation (if `writeVehicleAnimation`), the six day CSVs, the two cost files; then, if `charts`, `writeDayCharts`.
 - *Inputs and outputs*: config `cablecar.analysis`, `writeAnalysisInterval` (default 1, `DEFAULT_WRITE_ANALYSIS_INTERVAL`), `writePassengerFile`, `writeTrajectories`, `writeVehicleAnimation` (all default true), `controller.createGraphsInterval`, `controller.firstIteration`, `global.defaultDelimiter`. File names come from `OutputDirectoryHierarchy` (so a `controller.runId` prefixes them).
-- *Pinned by*: `OutputGatesTest#analysisIterationsAreFirstLastAndMultiples`, `#chartsFollowCreateGraphsInterval`; `GridAnalysisTest#filesAreWrittenInFirstLastAndEveryNthIteration`, `#theLiveEndIsTheMobsimEndNotTheLastEvent`, `#analysisFalseWritesNoCablecarAnalysisFiles`; `GridKpiTest#analysisOffStillWritesTheHistory` (despite the name it sets `writeAnalysisInterval` 0: history files exist, no per-iteration files), `#graphsOffWritesCsvsButNoCharts`, `#earlyEndThroughTheTerminationCriterion`, `#commaDelimiterReachesEveryFile`.
+- *Pinned by*: `OutputGatesTest#analysisIterationsAreFirstLastAndMultiples`, `#chartsFollowCreateGraphsInterval`; `GridAnalysisTest#filesAreWrittenInFirstLastAndEveryNthIteration`, `#theLiveEndIsTheMobsimEndNotTheLastEvent`, `#analysisFalseWritesNoCablecarAnalysisFiles`; `GridKpiTest#writeAnalysisIntervalZeroWritesTheHistoryButNoAnalysisFiles` (despite the name it sets `writeAnalysisInterval` 0: history files exist, no per-iteration files), `#graphsOffWritesCsvsButNoCharts`, `#earlyEndThroughTheTerminationCriterion`, `#commaDelimiterReachesEveryFile`.
 - *Limits*: a chart that fails to draw is logged and never stops the run.
 
 ## 2. Station queue measurement (events analysis)
@@ -450,10 +450,4 @@ The events of a finished run sit in a file. If you want different settings, or t
 
 ## Discrepancies found
 
-- `docs/analysis.md` defines the pt trip share as "cable car trips of the line divided by all pt trips". The code divides `agentCablecarTrips` (agent trips, without companion weight) by `ptTrips` (`CablecarKpis#line`). Identical at sample size 1; below 1 the unweighted numerator is deliberate.
-- `docs/analysis.md` (and the `CablecarEventsAnalysis` javadoc) say a minute is late if it "ends before" the last event time minus the longest boarding window and one second. The code tests `minuteOf(time) < floor((lastEventTime - horizon) / 60)`, i.e. the minute ends at or before that time (`anEventExactlyAtTheMinuteEdgeIsNotLate` pins the edge).
-- `docs/analysis.md` describes the censored rows as "minimum wait so far". For people in service the code uses the exact `serviceStart - entry`; for waiting people `endTime - entry`. Both go into `censoredMinimumWaits`.
-- `docs/analysis.md` says the peak section load ties go "to the earliest hour". The code compares only the hour; with equal load and equal hour the first section in the operation result order stays.
-- `CablecarReportWriter` javadoc says "The columns are documented in the README"; they are documented in `docs/analysis.md`.
-- Test name `GridKpiTest#analysisOffStillWritesTheHistory` does not switch `cablecar.analysis` off; it sets `writeAnalysisInterval` to 0.
-- The brief and `docs/analysis.md` call the arrival rate "lambda"; no code symbol of that name exists (it is `queueEntries` per minute).
+None open. The items found while writing this page were fixed on 2026-10-31: the wording of `docs/analysis.md` (unweighted `ptTripShare`, late minutes, censored waits, peak section ties, lambda as `queueEntries` per minute), the javadocs of `CablecarEventsAnalysis` and `CablecarReportWriter`, and the name of the `GridKpiTest` test.

@@ -480,8 +480,6 @@ Rules: `leg` is written when it is `>= 0`; `COMPANIONS_JOINED` carries it when t
 
 ## Discrepancies found
 
-- Note: `docs/model.md` ("Custom events") says `DURATION_ASSIGNED` is sent only for a head that did not board the cabin — differs in a detail. The code also sends it for a head that went to another cabin which has not yet started it; only a head already in service elsewhere is skipped (`CablecarStopService#handle`, close block). The code comment there ("a head that went to another cabin has its draw visible there already") describes only the in-service case. No effect on times; an extra event is possible.
-- Note: `docs/model.md` ("Services shorter than a second") says a boarding starts at the latest of the time the channel becomes free, the opening of the boarding window and the first-seen time — differs: the code also applies the waiting area eligibility (`eligibleFrom`) and the sharing rule, and the previous boarding start (which that page names in the next sentence). Waiting area and sharing rule are described on other pages of the user docs, so this is an omission, not a contradiction.
-- No other difference between the code and `docs/model.md` or `docs/limitations.md` found for this area.
+- None open (the two differences found while writing this page were fixed on 2026-10-31 in `docs/model.md`).
 
 Not determinable from this repository: the exact meaning of the stop handler return value and the moment at which the SBB engine creates a handler per vehicle (engine code is external); the `nextDouble` of Commons RNG's SplitMix64 (a library detail, pinned only through the golden value of `KeyedRandomDurationSourceTest`).

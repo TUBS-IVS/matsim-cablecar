@@ -438,7 +438,7 @@ Warnings (never problems; logged by `addCablecars`):
 
 | Method | Code | Condition |
 |---|---|---|
-| `sampleSizeWarnings` | `SAMPLE_SIZE` | `cablecar.sampleSize != qsim.flowCapFactor` (message names the Java getter `flowCapFactor`; the config parameter is `flowCapacityFactor`) |
+| `sampleSizeWarnings` | `SAMPLE_SIZE` | `cablecar.sampleSize != qsim.flowCapacityFactor` (message names the Java getter `flowCapFactor`; the config parameter is `flowCapacityFactor`) |
 | `fareWarnings` | `FARE` | typed `cablecar` group with surcharge > 0, `surchargeInRouting` on and `useCapacityConstraints` on |
 
 **Inputs and outputs.** `Config` (and `CablecarSpecification` for `GEO_TRANSFORM` and `START_TIME`). Output: `List<ValidationProblem>`.

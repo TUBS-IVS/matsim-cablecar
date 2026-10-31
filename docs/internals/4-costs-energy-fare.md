@@ -295,7 +295,7 @@ Every cost item rests on some numbers. If any of those numbers is marked "unsour
 
 *Where.* `costs/CostModel#cablecar`, `#bus` (the `*Unsourced` booleans), `#unsourced`, `#share`.
 
-*How it is computed.* A component is unsourced if the finance status is `unsourced` (capital only) or any parameter of its set has status `unsourced`. `unsourcedShare` = (sum of the unsourced components' amounts) / total; `NaN` (an empty cell) if total <= 0. Parameter sets:
+*How it is computed.* A component is unsourced if the finance status is `unsourced` (capital only) or any parameter of its set has status `unsourced`. `unsourcedShare` = (sum of the unsourced components' positive amounts) / (sum of all positive components); `NaN` (an empty cell) if that sum is 0. Parameter sets:
 
 | Component | Parameters |
 |---|---|
@@ -311,13 +311,13 @@ Every cost item rests on some numbers. If any of those numbers is marked "unsour
 | bus energy | the two parameters of the diesel or battery set |
 | bus overhead | own share, or operations, maintenance, energy unsourced |
 
-An unsourced component counts with its full amount, also when that amount is negative (a feed-in credit); the share can then lie outside [0, 1].
+A credit (a negative amount, the energy of a net feed-in) is in neither sum: the numerator counts an unsourced component with `max(0, amount)` and the denominator is the sum of the positive components (`#positive`), so the share lies in [0, 1]. Without a credit the denominator is the total.
 
 *Inputs and outputs.* Parameter statuses. Output column `unsourcedShare`.
 
 *When it runs.* With each line's costs.
 
-*Pinned by.* `CostModelTest#unsourcedShareCountsUnsourcedParameters`.
+*Pinned by.* `CostModelTest#unsourcedShareCountsUnsourcedParameters`, `#theUnsourcedShareStaysInTheUnitIntervalWithAnEnergyCredit`.
 
 *Limits.* Status is a label, not an uncertainty range.
 
@@ -407,7 +407,7 @@ Two tables per day: one row per line with all cost items and some ratios, and on
 | `kWh` | signed kWh of the day; empty for a diesel bus |
 | `kWhPerPassengerKm` | kWh / passenger-km; empty if passenger-km is 0 or kWh is empty |
 | `fareRevenue` | the line's revenue (scaled, section 9) |
-| `unsourcedShare` | section 7; empty if total <= 0 |
+| `unsourcedShare` | section 7; empty if the sum of the positive components is 0 |
 
 `cablecar_energy.csv` (`CostWriter.ENERGY_FILE`): `line, hour, P_roll, P_grav, P_aux, P_el, regenerated, kWh` (kW and kWh of `HourEnergy`). The header orders are fixed by the arrays `COSTS_COLUMNS` and `ENERGY_COLUMNS`.
 
@@ -566,7 +566,7 @@ Binding conditions: section 12. With capacity learning on, SwissRailRaptor's `Oc
 
 *Pinned by.* `CablecarFareInVehicleCostCalculatorTest`: `aCabinCostsTheDefaultPlusSurchargeTimesMarginalUtilityOfMoney`, `aBusCostsWhatTheDefaultSays`, `aMissingVehicleCostsWhatTheDefaultSays`. `SurchargeRoutingTest`: `aHighSurchargeMovesTheTripToTheBus`, `theSurchargeStaysOutOfRoutingWhenSwitchedOff`, `theTravellerStillTakesTheCableCarWithCapacityLearningOn`, `capacityLearningKeepsTheSurchargeOutOfRoutingAndWarns`, `theCapacityLearningWarningIsLoggedOnce`.
 
-*Limits.* The router charges the surcharge once per cabin boarding; the handler charges it once per trip. A trip with two separate cabin boardings is therefore priced twice in routing but paid once. With capacity learning on, the router does not see the surcharge at all ([limitations](../limitations.md#samples-companions-and-capacity-learning)).
+*Limits.* The router charges the surcharge once per cabin boarding; the handler charges it once per trip. A trip with two separate cabin boardings is therefore estimated with two surcharges in routing but pays one (an approximation, as in the design: a trip of two cable car rides is rare, and the router does not know the trip's earlier boardings; stated in [limitations](../limitations.md#surcharge-in-routing-is-per-ride)). With capacity learning on, the router does not see the surcharge at all ([limitations](../limitations.md#samples-companions-and-capacity-learning)).
 
 ## Data flow
 
@@ -587,8 +587,5 @@ Binding conditions: section 12. With capacity learning on, SwissRailRaptor's `Oc
 
 ## Discrepancies found
 
-- `docs/costs.md` (cable car line, last bullet) says a line without a technology, or with one the cost file does not know, is "costed as `MDG`". The code uses `CostParameters#defaultTechnology()`, the `defaultTechnology` of the cost file's `scenario` element; `MDG` only when the file names none (the shipped defaults name `MDG`). Likewise for buses: docs say an unmapped vehicle type falls back to `diesel40ft_US`; the code uses `defaultBusType()`, which is `diesel40ft_US` in the defaults.
-- `docs/costs.md` says "also logged" for a technology resolved down its `basedOn` chain. The code logs a warning only for the final fallback to the default technology and counts the other lines in the INFO summary.
-- `docs/costs.md` (Output files) says `capital` and `insurance` are the annual amount "over 365". The code divides by `finance.daysPerYear`, which is 365 in the defaults and can be changed in a user file.
-- `docs/costs.md` (Energy modes) says `perCabinHour` is `kwhPerCabinHour` x the cabin-hours of the hour. The code computes the power `kwhPerCabinHour x cabins` and then x operating seconds / 3600; the result is the same.
-- Code comment on `TransitOperationAnalysis.LineOperation#mode` says "the transport mode of the line's first route"; the code takes the mode of the first run summary of the line (section 8). No docs page states either.
+None open. The items found while writing this page were fixed on 2026-10-31 (fallback wording and `daysPerYear` in `docs/costs.md`, `perCabinHour` wording, `LineOperation#mode` comment, `unsourcedShare` in [0, 1]); the routing surcharge is per cable car ride while the charge is per trip, an approximation kept on purpose and stated in `docs/limitations.md`.
+
