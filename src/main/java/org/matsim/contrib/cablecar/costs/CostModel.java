@@ -98,7 +98,7 @@ public final class CostModel {
 
 	private static final Logger LOG = LogManager.getLogger(CostModel.class);
 
-	/** The technology that costs a cable car line without one (design section 7.1). */
+	/** The technology that costs a cable car line without one (design section 7.1), when the cost file names none. */
 	public static final String DEFAULT_TECHNOLOGY = "MDG";
 	public static final String CABLECAR_MODE = "cablecar";
 	/** The conversion that the US rates per revenue mile need. */
@@ -212,7 +212,7 @@ public final class CostModel {
 	public CostModel(CostParameters costs) {
 		this.costs = costs;
 		this.sampleSize = 1.0;
-		this.defaultBus = costs.busType(CostParameters.DEFAULT_BUS_TYPE);
+		this.defaultBus = costs.busType(costs.defaultBusType());
 	}
 
 	/**
@@ -226,7 +226,7 @@ public final class CostModel {
 			Vehicles transitVehicles, double sampleSize) {
 		this.costs = costs;
 		this.sampleSize = sampleSize;
-		this.defaultBus = costs.busType(CostParameters.DEFAULT_BUS_TYPE);
+		this.defaultBus = costs.busType(costs.defaultBusType());
 		List<ValidationProblem> problems = new ArrayList<>();
 		Set<String> cablecarTransitLines = new HashSet<>();
 		if (spec != null) {
@@ -241,10 +241,10 @@ public final class CostModel {
 				cablecarTransitLines.add(CablecarIds.line(line.id()).toString());
 				String technology = costTechnology(line);
 				if (technology == null) {
-					technology = DEFAULT_TECHNOLOGY;
+					technology = costs.defaultTechnology();
 					byDefault++;
 					LOG.warn("cable car line {} names no technology (or none with cost parameters), so it is costed as {}"
-							+ " (design section 7.1)", line.id(), DEFAULT_TECHNOLOGY);
+							+ " (design section 7.1)", line.id(), costs.defaultTechnology());
 				} else {
 					byTechnology++;
 				}
@@ -268,7 +268,7 @@ public final class CostModel {
 			}
 			LOG.info("cable car costs: {} lines costed by their own technology, {} by the default {}; rope speed from the technology for {}, from the section travel times for {} lines; "
 					+ "height differences from the station heights for {} sections, taken as flat for {} sections",
-					byTechnology, byDefault, DEFAULT_TECHNOLOGY, speedFromPreset, speedFromTravelTimes, sectionsWithHeights,
+					byTechnology, byDefault, costs.defaultTechnology(), speedFromPreset, speedFromTravelTimes, sectionsWithHeights,
 					sectionsWithoutHeights);
 		}
 		for (TransitLine line : schedule.getTransitLines().values()) {

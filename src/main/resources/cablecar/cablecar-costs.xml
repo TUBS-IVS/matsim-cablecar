@@ -260,5 +260,5 @@
 		<param name="electricityPricePerKWh" value="0.1781" unit="USD/kWh" status="derived" source="A2 pdf p16 / printed p13, Table B-18 0.12 EUR/kWh net (2016) times 1.4845"/>
 	</busType>
 	<lineType vehicleType="Bus MAN NL323F" busType="diesel40ft_US"/>
-	<scenario cablecarPriceLevel="US"/>
+	<scenario cablecarPriceLevel="US" defaultTechnology="MDG" defaultBusType="diesel40ft_US"/>
 </costParameters>

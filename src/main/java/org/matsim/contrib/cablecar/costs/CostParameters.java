@@ -100,7 +100,10 @@ public final class CostParameters {
 	/** The optional attribute of a {@code cablecar} block that switches regeneration on: {@code true} or {@code false} (the default). */
 	public static final String REGENERATION = "regeneration";
 
-	/** The default bus type of a transit line whose vehicle type no {@code lineType} maps (design section 12.4). */
+	/**
+	 * The default bus type of a transit line whose vehicle type no {@code lineType} maps (design section 12.4), when the
+	 * {@code scenario} element names none.
+	 */
 	public static final String DEFAULT_BUS_TYPE = "diesel40ft_US";
 
 	/**
@@ -500,12 +503,15 @@ public final class CostParameters {
 	private final Map<String, BusCosts> busTypes;
 	private final Map<String, String> lineTypes;
 	private final PriceLevel cablecarPriceLevel;
+	private final String defaultTechnology;
+	private final String defaultBusType;
 	private final AtomicInteger mappedLookups = new AtomicInteger();
 	private final AtomicInteger defaultLookups = new AtomicInteger();
 	private final Set<String> unmappedLogged = ConcurrentHashMap.newKeySet();
 
 	CostParameters(String currency, int priceYear, Finance finance, Map<String, CablecarCosts> cablecar,
-			Map<String, BusCosts> busTypes, Map<String, String> lineTypes, PriceLevel cablecarPriceLevel) {
+			Map<String, BusCosts> busTypes, Map<String, String> lineTypes, PriceLevel cablecarPriceLevel,
+			String defaultTechnology, String defaultBusType) {
 		this.currency = currency;
 		this.priceYear = priceYear;
 		this.finance = finance;
@@ -513,6 +519,8 @@ public final class CostParameters {
 		this.busTypes = new TreeMap<>(busTypes);
 		this.lineTypes = new TreeMap<>(lineTypes);
 		this.cablecarPriceLevel = cablecarPriceLevel;
+		this.defaultTechnology = defaultTechnology;
+		this.defaultBusType = defaultBusType;
 	}
 
 	static String key(String technology, PriceLevel level) {
@@ -534,6 +542,16 @@ public final class CostParameters {
 	/** The price level of the cable car in this scenario. */
 	public PriceLevel cablecarPriceLevel() {
 		return cablecarPriceLevel;
+	}
+
+	/** The technology that costs a cable car line without one: {@code defaultTechnology} of the {@code scenario} element. */
+	public String defaultTechnology() {
+		return defaultTechnology;
+	}
+
+	/** The bus type of a transit line whose vehicle type no {@code lineType} maps: {@code defaultBusType} of the {@code scenario} element. */
+	public String defaultBusType() {
+		return defaultBusType;
 	}
 
 	/** The parameters of the technology at the price level; throws if the file has none. */
@@ -574,7 +592,7 @@ public final class CostParameters {
 	}
 
 	/**
-	 * The bus type of a transit line with that vehicle type: its {@code lineType} mapping, else {@link #DEFAULT_BUS_TYPE}.
+	 * The bus type of a transit line with that vehicle type: its {@code lineType} mapping, else {@link #defaultBusType()}.
 	 * The default is a fallback: its first use for each vehicle type is logged with the rate of mapped and defaulted lookups
 	 * so far, and {@link #busTypeFallbackSummary()} gives the rate at the end of a run.
 	 */
@@ -587,9 +605,9 @@ public final class CostParameters {
 		int defaulted = defaultLookups.incrementAndGet();
 		if (unmappedLogged.add(vehicleType)) {
 			LOG.warn("vehicle type '{}' has no lineType mapping in the cost file, so its lines are costed as bus type {} ({})",
-					vehicleType, DEFAULT_BUS_TYPE, busTypeFallbackSummary(defaulted));
+					vehicleType, defaultBusType, busTypeFallbackSummary(defaulted));
 		}
-		return busType(DEFAULT_BUS_TYPE);
+		return busType(defaultBusType);
 	}
 
 	/** The rate of lookups by mapping (primary) and by the default bus type (fallback) so far. */

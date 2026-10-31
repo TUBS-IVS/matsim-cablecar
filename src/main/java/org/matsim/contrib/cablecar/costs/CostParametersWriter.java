@@ -69,7 +69,9 @@ public final class CostParametersWriter {
 			for (Map.Entry<String, String> e : costs.lineTypes().entrySet()) {
 				out.write("\t<lineType vehicleType=\"" + escape(e.getKey()) + "\" busType=\"" + escape(e.getValue()) + "\"/>\n");
 			}
-			out.write("\t<scenario cablecarPriceLevel=\"" + costs.cablecarPriceLevel().name() + "\"/>\n");
+			out.write("\t<scenario cablecarPriceLevel=\"" + costs.cablecarPriceLevel().name()
+					+ "\" defaultTechnology=\"" + escape(costs.defaultTechnology()) + "\" defaultBusType=\"" + escape(costs.defaultBusType())
+					+ "\"/>\n");
 			out.write("</costParameters>\n");
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);

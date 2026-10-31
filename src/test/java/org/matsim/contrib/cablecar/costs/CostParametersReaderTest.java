@@ -473,4 +473,64 @@ class CostParametersReaderTest {
 		assertThat(costs.busTypeOfVehicleType("Bus E").id()).isEqualTo("battery40ft_US");
 		assertThat(costs.busTypeFallbackSummary()).isEqualTo("bus type lookups: 1 by lineType mapping, 0 by default");
 	}
+
+	/** C3 item 12: every element of the cost file rejects an attribute it does not take, and all problems come together. */
+	@Test
+	void everyElementRejectsUnknownAttributes() throws IOException {
+		URL user = file("unknown-attributes.xml", """
+				<costParameters currency="USD" priceYear="2025" colour="red">
+					<finance interestRate="0.02" status="derived" source="s" daysPerYear="365" rate="1"/>
+					<busType id="diesel40ft_US" size="40">
+						<param name="spareRatio" value="0.2" unit="share" status="derived" source="s" note="x"/>
+					</busType>
+					<lineType vehicleType="Bus E" busType="battery40ft_US" extra="1"/>
+					<scenario cablecarPriceLevel="US" priceLevl="EU"/>
+				</costParameters>
+				""");
+
+		List<String> messages = problems(user);
+
+		assertThat(messages).anyMatch(m -> m.contains("costs file unknown-attributes.xml") && m.contains("unknown attribute 'colour'"));
+		assertThat(messages).anyMatch(m -> m.contains("finance") && m.contains("unknown attribute 'rate'"));
+		assertThat(messages).anyMatch(m -> m.contains("busType diesel40ft_US") && m.contains("unknown attribute 'size'"));
+		assertThat(messages).anyMatch(m -> m.contains("param spareRatio") && m.contains("unknown attribute 'note'"));
+		assertThat(messages).anyMatch(m -> m.contains("lineType Bus E") && m.contains("unknown attribute 'extra'"));
+		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("unknown attribute 'priceLevl'"));
+	}
+
+	/** C3 item 13: the defaults are as before, a scenario element names others, the writer keeps them. */
+	@Test
+	void theScenarioNamesTheDefaultTechnologyAndBusType() throws IOException {
+		CostParameters defaults = CostParametersReader.readDefaults();
+		assertThat(defaults.defaultTechnology()).isEqualTo("MDG");
+		assertThat(defaults.defaultBusType()).isEqualTo("diesel40ft_US");
+
+		CostParameters costs = CostParametersReader.read(file("defaults-named.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<scenario cablecarPriceLevel="US" defaultTechnology="TDG" defaultBusType="battery40ft_US"/>
+				</costParameters>
+				"""));
+		assertThat(costs.defaultTechnology()).isEqualTo("TDG");
+		assertThat(costs.defaultBusType()).isEqualTo("battery40ft_US");
+		assertThat(costs.busTypeOfVehicleType("unmapped").id()).isEqualTo("battery40ft_US");
+
+		Path written = Path.of(utils.getOutputDirectory()).resolve("effective-defaults.xml");
+		CostParametersWriter.write(costs, written.toString());
+		assertThat(Files.readString(written)).contains("defaultTechnology=\"TDG\"").contains("defaultBusType=\"battery40ft_US\"");
+		CostParameters back = CostParametersReader.read(written.toUri().toURL());
+		assertThat(back.defaultTechnology()).isEqualTo("TDG");
+		assertThat(back.defaultBusType()).isEqualTo("battery40ft_US");
+	}
+
+	@Test
+	void anUnknownDefaultTechnologyOrBusTypeIsAProblem() throws IOException {
+		List<String> messages = problems(file("bad-defaults.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<scenario cablecarPriceLevel="US" defaultTechnology="XYZ" defaultBusType="hovercraft"/>
+				</costParameters>
+				"""));
+
+		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("defaultTechnology 'XYZ'"));
+		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("defaultBusType 'hovercraft'"));
+	}
 }

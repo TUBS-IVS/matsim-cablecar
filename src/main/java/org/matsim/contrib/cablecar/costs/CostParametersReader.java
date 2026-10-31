@@ -73,11 +73,23 @@ public final class CostParametersReader {
 	/** The classpath location of the default parameters. */
 	public static final String DEFAULTS_RESOURCE = "/cablecar/cablecar-costs.xml";
 
+	private static final String DEFAULT_TECHNOLOGY_ATTRIBUTE = "defaultTechnology";
+	private static final String DEFAULT_BUS_TYPE_ATTRIBUTE = "defaultBusType";
+
 	private static final double SHARE_TOLERANCE = 1e-6;
 
 	/** The attributes a {@code cablecar} element may have. */
 	private static final List<String> CABLECAR_ATTRIBUTES = List.of("technology", "priceLevel", CostParameters.ENERGY_MODE,
 			CostParameters.REGENERATION);
+
+	private static final List<String> ROOT_ATTRIBUTES = List.of("currency", "priceYear");
+	private static final List<String> FINANCE_ATTRIBUTES = List.of("interestRate", "status", "source", "daysPerYear");
+	private static final List<String> BUS_TYPE_ATTRIBUTES = List.of("id");
+	private static final List<String> LINE_TYPE_ATTRIBUTES = List.of("vehicleType", "busType");
+	private static final List<String> PARAM_ATTRIBUTES = List.of("name", "value", "unit", "status", "source");
+	/** The attributes of the {@code scenario} element; the two defaults are optional. */
+	private static final List<String> SCENARIO_ATTRIBUTES = List.of("cablecarPriceLevel", DEFAULT_TECHNOLOGY_ATTRIBUTE,
+			DEFAULT_BUS_TYPE_ATTRIBUTE);
 
 	private CostParametersReader() {
 	}
@@ -133,6 +145,9 @@ public final class CostParametersReader {
 		final Map<String, Map<String, Param>> busTypes = new LinkedHashMap<>();
 		final Map<String, String> lineTypes = new LinkedHashMap<>();
 		PriceLevel level;
+		/** The defaults the scenario element names; null if it does not. */
+		String defaultTechnology;
+		String defaultBusType;
 
 		void overrideWith(Content user, String file, List<ValidationProblem> problems) {
 			if (user.currency != null && !user.currency.equals(currency)) {
@@ -161,6 +176,12 @@ public final class CostParametersReader {
 			lineTypes.putAll(user.lineTypes);
 			if (user.level != null) {
 				level = user.level;
+			}
+			if (user.defaultTechnology != null) {
+				defaultTechnology = user.defaultTechnology;
+			}
+			if (user.defaultBusType != null) {
+				defaultBusType = user.defaultBusType;
 			}
 		}
 
@@ -192,8 +213,16 @@ public final class CostParametersReader {
 				checkBus("busType " + id, params, problems);
 				buses.put(id, new BusCosts(id, params));
 			});
-			if (!busTypes.containsKey(CostParameters.DEFAULT_BUS_TYPE)) {
-				problems.add(problem("costs file " + file, "the default bus type " + CostParameters.DEFAULT_BUS_TYPE + " is missing"));
+			String technologyDefault = defaultTechnology == null ? CostModel.DEFAULT_TECHNOLOGY : defaultTechnology;
+			String busTypeDefault = defaultBusType == null ? CostParameters.DEFAULT_BUS_TYPE : defaultBusType;
+			if (cablecar.keySet().stream().noneMatch(k -> cablecarKeys.get(k)[0].equals(technologyDefault))) {
+				problems.add(problem("costs file " + file + ", scenario", DEFAULT_TECHNOLOGY_ATTRIBUTE + " '" + technologyDefault
+						+ "' is not a technology of a cablecar element; known: "
+						+ cablecar.keySet().stream().map(k -> cablecarKeys.get(k)[0]).distinct().sorted().toList()));
+			}
+			if (!busTypes.containsKey(busTypeDefault)) {
+				problems.add(problem("costs file " + file + ", scenario", DEFAULT_BUS_TYPE_ATTRIBUTE + " '" + busTypeDefault
+						+ "' is not a busType id; known: " + sorted(busTypes.keySet())));
 			}
 			lineTypes.forEach((vehicleType, busType) -> {
 				if (!busTypes.containsKey(busType)) {
@@ -202,7 +231,8 @@ public final class CostParametersReader {
 			});
 			Finance finance = new Finance(interestRate == null ? 0 : interestRate, daysPerYear == null ? 365 : daysPerYear,
 					financeStatus == null ? Status.UNSOURCED : financeStatus, financeSource == null ? "" : financeSource);
-			return new CostParameters(currency, priceYear == null ? 0 : priceYear, finance, cablecars, buses, lineTypes, level);
+			return new CostParameters(currency, priceYear == null ? 0 : priceYear, finance, cablecars, buses, lineTypes, level,
+					technologyDefault, busTypeDefault);
 		}
 	}
 
@@ -281,6 +311,7 @@ public final class CostParametersReader {
 			throw new CablecarFormatException("the root element of " + url + " must be costParameters, but is " + root.getTagName());
 		}
 		Content c = new Content();
+		checkAttributes(root, ROOT_ATTRIBUTES, "costs file " + file, problems);
 		c.currency = attribute(root, "currency");
 		c.priceYear = integer(root, "priceYear", "costs file " + file, problems);
 		Set<String> seenLineTypes = new HashSet<>();
@@ -291,6 +322,9 @@ public final class CostParametersReader {
 				case "busType" -> parseBusType(e, file, c, problems);
 				case "lineType" -> parseLineType(e, file, c, seenLineTypes, problems);
 				case "scenario" -> {
+					checkAttributes(e, SCENARIO_ATTRIBUTES, "costs file " + file + ", scenario", problems);
+					c.defaultTechnology = attribute(e, DEFAULT_TECHNOLOGY_ATTRIBUTE);
+					c.defaultBusType = attribute(e, DEFAULT_BUS_TYPE_ATTRIBUTE);
 					String level = attribute(e, "cablecarPriceLevel");
 					c.level = priceLevel(level, "costs file " + file + ", scenario", problems);
 				}
@@ -302,6 +336,7 @@ public final class CostParametersReader {
 
 	private static void parseFinance(Element e, String file, Content c, List<ValidationProblem> problems) {
 		String where = "costs file " + file + ", finance";
+		checkAttributes(e, FINANCE_ATTRIBUTES, where, problems);
 		String rate = attribute(e, "interestRate");
 		if (rate != null) {
 			c.interestRate = number(rate, "interestRate", where, problems);
@@ -352,6 +387,7 @@ public final class CostParametersReader {
 			problems.add(problem("costs file " + file, "a busType element has no id"));
 			return;
 		}
+		checkAttributes(e, BUS_TYPE_ATTRIBUTES, "costs file " + file + ", busType " + id, problems);
 		parseParams(e, "busType " + id, file, c.busTypes.computeIfAbsent(id, k -> new LinkedHashMap<>()),
 				CostParameters.KNOWN_BUS, problems);
 	}
@@ -363,6 +399,7 @@ public final class CostParametersReader {
 			problems.add(problem("costs file " + file + ", lineType", "needs the attributes vehicleType and busType"));
 			return;
 		}
+		checkAttributes(e, LINE_TYPE_ATTRIBUTES, "costs file " + file + ", lineType " + vehicleType, problems);
 		if (!seen.add(vehicleType)) {
 			problems.add(problem("costs file " + file + ", lineType " + vehicleType, "is given twice"));
 		}
@@ -379,6 +416,7 @@ public final class CostParametersReader {
 			}
 			String name = attribute(e, "name");
 			String where = "costs file " + file + ", " + blockName + ", param " + name;
+			checkAttributes(e, PARAM_ATTRIBUTES, where, problems);
 			if (name == null || name.isBlank()) {
 				problems.add(problem("costs file " + file + ", " + blockName, "a param has no name"));
 				continue;
@@ -470,6 +508,16 @@ public final class CostParametersReader {
 		} catch (IllegalArgumentException ex) {
 			problems.add(problem(where, "price level '" + text + "' is not EU or US"));
 			return null;
+		}
+	}
+
+	/** A COSTS problem for every attribute of {@code e} that is not in {@code allowed}. */
+	private static void checkAttributes(Element e, List<String> allowed, String where, List<ValidationProblem> problems) {
+		for (int i = 0; i < e.getAttributes().getLength(); i++) {
+			String name = e.getAttributes().item(i).getNodeName();
+			if (!allowed.contains(name)) {
+				problems.add(problem(where, "unknown attribute '" + name + "'; a " + e.getTagName() + " element takes " + allowed));
+			}
 		}
 	}
 
