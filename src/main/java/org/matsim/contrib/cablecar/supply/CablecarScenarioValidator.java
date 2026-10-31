@@ -20,7 +20,9 @@
 package org.matsim.contrib.cablecar.supply;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
@@ -521,6 +523,45 @@ public final class CablecarScenarioValidator {
 		for (Route route : line.routes()) {
 			checkRoute(spec, line, cabin.map(CabinType::capacity), route, problems);
 		}
+		checkOneHeadway(line, problems);
+		checkOneRoutePerDirection(line, problems);
+	}
+
+	/**
+	 * A line runs at one headway all day, as a cable car runs in daily operation: its cabins share one rope. The routes
+	 * whose headway is positive are compared (a headway of 0 or less is reported on its route). The check sees the
+	 * headways after the expansion of technologies and {@code cabins}.
+	 */
+	private static void checkOneHeadway(Line line, List<ValidationProblem> problems) {
+		List<Route> timed = line.routes().stream().filter(r -> r.headwaySeconds() > 0).toList();
+		if (timed.stream().mapToDouble(Route::headwaySeconds).distinct().count() > 1) {
+			problems.add(new ValidationProblem(Code.HEADWAY, "line " + line.id(), "a line runs at one headway all day, as its "
+					+ "cabins share one rope, but its routes have " + String.join(", ", timed.stream()
+							.map(r -> "route " + r.id() + " " + seconds(r.headwaySeconds()) + " s").toList())));
+		}
+	}
+
+	/** A line has one route per direction, the direction being the first and the last station of the route. */
+	private static void checkOneRoutePerDirection(Line line, List<ValidationProblem> problems) {
+		Map<String, List<String>> byDirection = new LinkedHashMap<>();
+		for (Route route : line.routes()) {
+			if (route.stops().isEmpty()) {
+				continue;
+			}
+			String direction = "from " + route.stops().getFirst().stationId() + " to " + route.stops().getLast().stationId();
+			byDirection.computeIfAbsent(direction, d -> new ArrayList<>()).add(route.id());
+		}
+		byDirection.forEach((direction, routes) -> {
+			if (routes.size() > 1) {
+				problems.add(new ValidationProblem(Code.ROUTE_DIRECTION, "line " + line.id(), "a line has one route per "
+						+ "direction, but the routes " + String.join(", ", routes) + " all run " + direction));
+			}
+		});
+	}
+
+	/** Seconds without a fraction for a whole number, as the file writes them. */
+	private static String seconds(double value) {
+		return value == Math.rint(value) && Math.abs(value) < 1e15 ? Long.toString((long) value) : Double.toString(value);
 	}
 
 	private static void checkRoute(CablecarSpecification spec, Line line, Optional<Integer> capacity, Route route,

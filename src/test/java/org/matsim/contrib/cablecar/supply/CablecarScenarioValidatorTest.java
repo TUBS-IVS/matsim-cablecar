@@ -515,6 +515,30 @@ class CablecarScenarioValidatorTest {
 		assertOnly(Code.HEADWAY, "route AC");
 	}
 
+	/** A line runs at one headway all day, as its cabins share one rope: routes with different headways are a HEADWAY problem. */
+	@Test
+	void routesOfALineAtDifferentHeadwaysFail() throws Exception {
+		init();
+		spec = mapRoute(spec, "CA", r -> new Route(r.id(), r.firstDeparture(), r.lastDeparture(), 20, r.stops()));
+		assertOnly(Code.HEADWAY, "line L1");
+		assertThat(problemsOfAddCablecars()).singleElement().satisfies(p -> assertThat(p.message()).contains("one headway")
+				.contains("route AC 12 s").contains("route CA 20 s"));
+	}
+
+	/** A line has one route per direction, from its first to its last station: a second one is a ROUTE_DIRECTION problem. */
+	@Test
+	void twoRoutesInOneDirectionFail() throws Exception {
+		init();
+		Line line = spec.lines().get(0);
+		Route ac = line.routes().get(0);
+		Route again = new Route("AC2", ac.firstDeparture(), ac.lastDeparture(), ac.headwaySeconds(), ac.stops());
+		spec = with(spec, spec.profiles(), spec.sharingRules(), List.of(new Line(line.id(), line.cabinTypeId(), line.technology(),
+				line.sections(), List.of(ac, line.routes().get(1), again))));
+		assertOnly(Code.ROUTE_DIRECTION, "line L1");
+		assertThat(problemsOfAddCablecars()).singleElement().satisfies(p -> assertThat(p.message())
+				.contains("one route per direction").contains("AC, AC2").contains("from A to C"));
+	}
+
 	@Test
 	void nonPositiveTravelTimeFails() throws Exception {
 		init();

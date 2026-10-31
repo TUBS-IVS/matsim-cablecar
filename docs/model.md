@@ -6,7 +6,7 @@ How a gondola station works in the extension: the windows of a cabin visit, seri
 
 ## Terms
 
-- **Line, route.** A line has one route per direction, for example `SN` and `NS`.
+- **Line, route.** A line has one route per direction, from its first to its last station, for example `SN` and `NS`, and all its routes run at one headway all day, as a cable car runs in daily operation: its cabins share one rope. The validator enforces both (`ROUTE_DIRECTION`, `HEADWAY`).
 - **Station and direction.** Each stop of a route has its own stop facility, and so its own queue. One stop facility is one station and direction.
 - **Visit.** One stop of one cabin at one station.
 - **Queue head.** The first person in queue order who is not yet in service.
