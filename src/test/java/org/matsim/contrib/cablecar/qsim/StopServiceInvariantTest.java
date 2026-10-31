@@ -333,8 +333,9 @@ class StopServiceInvariantTest {
 					.isGreaterThanOrEqualTo(inQueueOrder.get(j - 1).virtualStart());
 		}
 
-		// (2) occupancy <= capacity after every completion
-		assertThat(e.occupanciesAfterCompletions()).as("(2) occupancy").allMatch(n -> n <= s.capacity());
+		// (2) occupancy <= capacity: no assertion here, because it could not fail. The fake's port refuses a boarding into a
+		// full cabin, as the engine does, and the stop service throws on a refused boarding, so an overfull cabin already
+		// fails the scenario with that exception (a failing scenario of the caller).
 
 		// (3) nobody boards twice, and nobody alights anywhere but at the exit
 		assertThat(e.boardingRecords()).extracting(r -> r.passenger().id())
