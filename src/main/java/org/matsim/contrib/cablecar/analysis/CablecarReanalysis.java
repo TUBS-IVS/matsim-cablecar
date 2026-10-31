@@ -19,13 +19,17 @@
 
 package org.matsim.contrib.cablecar.analysis;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -50,6 +54,8 @@ import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.ConfigWriter;
+import org.matsim.core.config.groups.ControllerConfigGroup;
+import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.events.EventsUtils;
 import org.matsim.core.events.MatsimEventsReader;
 import org.matsim.core.network.io.MatsimNetworkReader;
@@ -93,6 +99,8 @@ public final class CablecarReanalysis {
 	/** The effective config of the reanalysis, the run's output config with the overrides, in the output directory. */
 	public static final String OUTPUT_CONFIG = "output_config.xml";
 
+	/** The per-iteration directory of the output directory, {@code it.N}: MATSim's, but without the {@code ITERS} level. */
+	private static final String DIRECTORY_ITERATION = "it.";
 	private static final String OVERRIDE_PREFIX = "--config:";
 	private static final String USAGE = "usage: --run <dir> --iterations 0,50,100 [--out <dir>]"
 			+ " [--config:<module>.<param>=<value> ...]";
@@ -168,6 +176,8 @@ public final class CablecarReanalysis {
 		AnalysisSettings settings = AnalysisSettings.of(config);
 		settings.modeShiftBaselineTrips().ifPresent(CablecarReanalysis::requireBaseline);
 		String prefix = config.controller().getRunId() == null ? "" : config.controller().getRunId() + ".";
+		// the run id prefix of the output files, as MATSim builds it: the hierarchy decides, not this class
+		FileNames names = new FileNames(config.controller().getRunId());
 		Scenario scenario = ScenarioUtils.createScenario(config);
 		new MatsimNetworkReader(scenario.getNetwork()).readFile(find(runDirectory, prefix + "output_network.xml", ".zst", ".gz", "").toString());
 		new TransitScheduleReader(scenario).readFile(find(runDirectory, prefix + "output_transitSchedule.xml", ".zst", ".gz", "").toString());
@@ -219,12 +229,12 @@ public final class CablecarReanalysis {
 				config.global().getDefaultDelimiter(), new CablecarIterationWriter.Files() {
 					@Override
 					public String output(String name) {
-						return outputDirectory.resolve(prefix + name).toString();
+						return outputDirectory.resolve(names.output(name)).toString();
 					}
 
 					@Override
 					public String iteration(int iteration, String name) {
-						return outputDirectory.resolve("it." + iteration).resolve(prefix + iteration + "." + name).toString();
+						return outputDirectory.resolve(DIRECTORY_ITERATION + iteration).resolve(names.iteration(iteration, name)).toString();
 					}
 				}, settings);
 
@@ -233,7 +243,7 @@ public final class CablecarReanalysis {
 			int iteration = iterations.get(k);
 			Path eventsFile = eventsFiles.get(k);
 			try {
-				Files.createDirectories(outputDirectory.resolve("it." + iteration));
+				Files.createDirectories(outputDirectory.resolve(DIRECTORY_ITERATION + iteration));
 			} catch (IOException e) {
 				throw new UncheckedIOException("cannot create " + outputDirectory, e);
 			}
@@ -286,7 +296,6 @@ public final class CablecarReanalysis {
 		return CostParametersReader.readDefaults();
 	}
 
-	/** {@code output_config.xml}, or with a run id {@code <runId>.output_config.xml}, which must then be the only one. */
 	/**
 	 * Fails before anything is written if the baseline trips are a file that does not exist. The output config holds
 	 * {@code modeShiftBaselineTrips} as the run's config gave it; a path relative to the run's config file then usually
@@ -297,8 +306,7 @@ public final class CablecarReanalysis {
 			return;
 		}
 		// the path of a resolved URL may mix %20 (from the config's location) and plain spaces (from the relative path)
-		java.io.File file = new java.io.File(java.net.URLDecoder.decode(trips.getPath().replace("+", "%2B"),
-				java.nio.charset.StandardCharsets.UTF_8));
+		File file = new File(URLDecoder.decode(trips.getPath().replace("+", "%2B"), StandardCharsets.UTF_8));
 		if (!file.isFile()) {
 			throw new IllegalArgumentException("the baseline trips " + file + " of cablecar.evaluation.modeShiftBaselineTrips do not "
 					+ "exist; a relative path is resolved against the directory of " + OUTPUT_CONFIG + " of the run. Give the file "
@@ -306,6 +314,7 @@ public final class CablecarReanalysis {
 		}
 	}
 
+	/** {@code output_config.xml}, or with a run id {@code <runId>.output_config.xml}, which must then be the only one. */
 	private static Path findConfig(Path runDirectory) {
 		Path plain = runDirectory.resolve("output_config.xml");
 		if (Files.isRegularFile(plain)) {
@@ -343,6 +352,51 @@ public final class CablecarReanalysis {
 			}
 		}
 		throw new IllegalArgumentException("no " + base + "[" + String.join("|", extensions) + "] in " + directory);
+	}
+
+	/**
+	 * The file names of the output: a real {@link OutputDirectoryHierarchy} builds them, so the run id prefix and the
+	 * iteration number are placed as MATSim places them. The hierarchy lives in a scratch directory that is removed at once,
+	 * because it would create {@code ITERS} and {@code tmp} where the reanalysis writes {@code it.N} directly; only the
+	 * file name part is used.
+	 */
+	private static final class FileNames {
+
+		private final OutputDirectoryHierarchy hierarchy;
+
+		FileNames(String runId) {
+			Path scratch;
+			try {
+				scratch = Files.createTempDirectory("cablecar-reanalysis-names");
+			} catch (IOException e) {
+				throw new UncheckedIOException("cannot create a scratch directory", e);
+			}
+			try {
+				this.hierarchy = new OutputDirectoryHierarchy(scratch.resolve("out").toString(), runId,
+						OutputDirectoryHierarchy.OverwriteFileSetting.overwriteExistingFiles,
+						ControllerConfigGroup.CompressionType.none);
+			} finally {
+				deleteRecursively(scratch);
+			}
+		}
+
+		String output(String name) {
+			return Path.of(hierarchy.getOutputFilename(name)).getFileName().toString();
+		}
+
+		String iteration(int iteration, String name) {
+			return Path.of(hierarchy.getIterationFilename(iteration, name)).getFileName().toString();
+		}
+
+		private static void deleteRecursively(Path directory) {
+			try (Stream<Path> tree = Files.walk(directory)) {
+				for (Path path : tree.sorted(Comparator.reverseOrder()).toList()) {
+					Files.delete(path);
+				}
+			} catch (IOException e) {
+				LOG.warn("cannot remove the scratch directory {}", directory, e);
+			}
+		}
 	}
 
 	private static URL toUrl(Path file) {
