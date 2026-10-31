@@ -291,10 +291,10 @@ public final class CablecarDashboard implements Dashboard {
 			v.show = List.of("station", "areaLos", "requiredArea (m2)", "areaPerPersonAtPeak (m2)");
 			v.enableFilter = false;
 		}).el(Bar.class, (v, d) -> {
-			v.title = "Arrivals (lambda) against the service rate (mu), persons per minute at the peak";
+			v.title = "Arrivals (lambda) against the service rate (mu), persons per minute at the busiest minute";
 			v.dataset = extra(d, DashboardData.STATION_SUMMARY);
 			v.x = "station";
-			v.columns = List.of("arrivals per minute, busiest minute (λ)", "boardings per minute at peak (achieved mu)",
+			v.columns = List.of("arrivals per minute, busiest minute (λ)", "boardings per minute at busiest minute (achieved mu)",
 				"nominal mu per minute");
 			v.stacked = false;
 		});

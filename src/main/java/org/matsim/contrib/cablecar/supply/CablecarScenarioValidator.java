@@ -226,14 +226,14 @@ public final class CablecarScenarioValidator {
 
 	/**
 	 * Advice about the sample size that never stops a run: {@link Code#SAMPLE_SIZE} if {@code cablecar.sampleSize}
-	 * differs from {@code qsim.flowCapFactor} (§11.2). The cable car then runs at another scale than the roads.
+	 * differs from {@code qsim.flowCapacityFactor} (§11.2). The cable car then runs at another scale than the roads.
 	 */
 	public static List<ValidationProblem> sampleSizeWarnings(Config config) {
 		List<ValidationProblem> warnings = new ArrayList<>();
 		double f = sampleSize(config);
 		if (f != config.qsim().getFlowCapFactor()) {
 			warnings.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize " + f
-					+ " differs from qsim.flowCapFactor " + config.qsim().getFlowCapFactor()));
+					+ " differs from qsim.flowCapacityFactor " + config.qsim().getFlowCapFactor()));
 		}
 		return warnings;
 	}

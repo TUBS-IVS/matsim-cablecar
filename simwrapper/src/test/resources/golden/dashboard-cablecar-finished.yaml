@@ -540,12 +540,12 @@ layout:
     - areaPerPersonAtPeak (m2)
   - type: bar
     title: "Arrivals (lambda) against the service rate (mu), persons per minute at\
-      \ the peak"
+      \ the busiest minute"
     dataset: analysis/cablecar/cablecar_station_summary.csv
     x: station
     columns:
     - arrivals per minute, busiest minute (λ)
-    - boardings per minute at peak (achieved mu)
+    - boardings per minute at busiest minute (achieved mu)
     - nominal mu per minute
     useLastRow: false
     stacked: false
