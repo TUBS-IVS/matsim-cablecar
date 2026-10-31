@@ -78,10 +78,10 @@ import org.matsim.vehicles.Vehicles;
  * operating hours are those of the specification: the first departure of the first route to the last departure plus the
  * travel time, over all routes of the line. The hours of the energy model are the clock hours of that span, each over its
  * operating part: an hour that the span covers only partly gets the powers of that part and their energy over that time.
- * The cabins in service of a clock hour are their average over the operating part, from every run of the routes (design
- * sections 7.1 and 12.3), see {@link CablecarInputs#cabinsInService(int)}. An assumption, which the design leaves open: the
- * line runs through its whole span, so in an hour of the span in which no route runs the rope turns without cabins and the
- * stations keep their auxiliaries and their staff.
+ * The cabins in service are the round-trip time over the headway of the line (design sections 7.1 and 12.3), the same in
+ * every hour of the span, see {@link CablecarInputs#cabinsInService()}: a line runs at one headway all day, and its cabins
+ * are on the rope from before the first departure to after the last run. The rope, the cabins, the station auxiliaries
+ * and the staff run through the whole span.
  *
  * <p><b>Bus line.</b> Fleet is the peak number of vehicles. Capital is fleet x (1 + spare ratio) x (price + charging
  * infrastructure) x AF(i, life) / days; the column "staff" holds the vehicle operations, vehicle-hours x the rate per revenue
@@ -105,8 +105,6 @@ public final class CostModel {
 	public static final double KM_PER_MILE = 1.609344;
 
 	private static final double SECONDS_PER_HOUR = 3600.0;
-	/** The supply builder's tolerance on the last departure: a departure up to this much after it still runs. */
-	private static final double DEPARTURE_TOLERANCE = 1e-9;
 
 	/**
 	 * The costs of one line and day.
@@ -138,33 +136,23 @@ public final class CostModel {
 	}
 
 	/**
-	 * How one route of a cable car line runs, from the specification and the schedule.
-	 *
-	 * @param firstDeparture the first departure of the route
-	 * @param lastDeparture the last departure of the route
-	 * @param travelSeconds the arrival offset of the last stop, from the cabin's arrival at the first stop: the first stop's
-	 *            dwell and rope coupling and every section after it
-	 * @param headwaySeconds the headway of the route
-	 */
-	public record RouteService(double firstDeparture, double lastDeparture, double travelSeconds, double headwaySeconds) {
-	}
-
-	/**
 	 * What the cable car formulas need from a line.
 	 *
 	 * @param technology the technology of the cost file
 	 * @param startSeconds the start of operation, the first departure
 	 * @param endSeconds the end of operation, the last departure plus the travel time
 	 * @param ropeSpeedMps the rope speed
-	 * @param routes the routes of the line, for the cabins in service
+	 * @param roundTripSeconds the round-trip time: the sum over the routes of the arrival offset of the last stop, from the
+	 *            cabin's arrival at the first stop (the first stop's dwell and rope coupling and every section after it)
+	 * @param headwaySeconds the headway of the line, which all its routes share (validation code {@code HEADWAY})
 	 * @param loads the merged section loads, see {@link SectionHourLoad}
 	 * @param heights the height difference of every section, the "up" end being the higher
 	 */
 	public record CablecarInputs(String lineId, String technology, double lineLengthM, int stations, double startSeconds,
-			double endSeconds, double ropeSpeedMps, List<RouteService> routes, List<SectionHourLoad> loads, Map<String, Double> heights) {
+			double endSeconds, double ropeSpeedMps, double roundTripSeconds, double headwaySeconds, List<SectionHourLoad> loads,
+			Map<String, Double> heights) {
 
 		public CablecarInputs {
-			routes = List.copyOf(routes);
 			loads = List.copyOf(loads);
 			heights = Map.copyOf(heights);
 		}
@@ -180,42 +168,13 @@ public final class CostModel {
 		}
 
 		/**
-		 * The cabins in service in the clock hour: the average number of cabins on the line during the operating part of the
-		 * hour (design sections 7.1 and 12.3), {@link #cabinSeconds} over {@link #operatingSeconds}. In a steady hour, with a
-		 * departure every headway through the hour and for one travel time before it, a route adds its travel time over its
-		 * headway, so the two directions of a line at one headway give the round trip over the headway. The hour in which the
-		 * line starts fills up and the time after the last departure empties, so the cabins times the operating time add up to
-		 * the departures times the travel time. Not a whole number in general; 0 outside the operation.
+		 * The cabins in service: the round-trip time over the headway of the line (design sections 7.1 and 12.3), the same in
+		 * every hour of the operation. The cabins are put on the rope before the first departure and taken off after the last
+		 * run, so the first and the last hour have them all, over their operating seconds. Not a whole number in general; 0
+		 * for a line without a positive headway.
 		 */
-		public double cabinsInService(int hour) {
-			double operating = operatingSeconds(hour);
-			return operating > 0 ? cabinSeconds(hour) / operating : 0;
-		}
-
-		/**
-		 * The time all runs of the line spend in the operating part of the clock hour, in seconds. A route departs as the
-		 * supply builder departs it, at its first departure and then every headway up to its last departure, and each run
-		 * lasts from its departure d to d + travel. A route without a positive headway or travel time runs no cabins.
-		 */
-		public double cabinSeconds(int hour) {
-			double from = Math.max(startSeconds, hour * SECONDS_PER_HOUR);
-			double to = Math.min(endSeconds, (hour + 1) * SECONDS_PER_HOUR);
-			double seconds = 0;
-			for (RouteService r : routes) {
-				double headway = r.headwaySeconds();
-				double travel = r.travelSeconds();
-				if (!(to > from) || !(headway > 0) || !(travel > 0)) {
-					continue;
-				}
-				long lastIndex = (long) Math.floor((r.lastDeparture() + DEPARTURE_TOLERANCE - r.firstDeparture()) / headway);
-				long lowest = Math.max(0, (long) Math.floor((from - travel - r.firstDeparture()) / headway));
-				long highest = Math.min(lastIndex, (long) Math.ceil((to - r.firstDeparture()) / headway));
-				for (long k = lowest; k <= highest; k++) {
-					double departure = r.firstDeparture() + k * headway;
-					seconds += Math.max(0, Math.min(to, departure + travel) - Math.max(from, departure));
-				}
-			}
-			return seconds;
+		public double cabinsInService() {
+			return headwaySeconds > 0 ? roundTripSeconds / headwaySeconds : 0;
 		}
 
 		/** The clock hour of the start. */
@@ -237,7 +196,8 @@ public final class CostModel {
 	}
 
 	private record CablecarLine(Line line, String technology, double ropeSpeedMps, double lengthM, int stations,
-			double startSeconds, double endSeconds, List<RouteService> routes, Map<String, SectionInfo> sections) {
+			double startSeconds, double endSeconds, double roundTripSeconds, double headwaySeconds,
+			Map<String, SectionInfo> sections) {
 	}
 
 	private final CostParameters costs;
@@ -349,7 +309,7 @@ public final class CostModel {
 
 	/**
 	 * The costs and the hourly energy of one cable car line for one day. The capital is the capex per km of the line, cabins
-	 * included, so the fleet does not enter; the energy takes the cabins in service of every hour from the routes.
+	 * included, so the fleet does not enter; the energy takes the cabins in service of the line, round trip over headway.
 	 */
 	public CablecarResult cablecar(CablecarInputs in, double fareRevenue) {
 		CablecarCosts c = costs.cablecar(in.technology());
@@ -362,14 +322,13 @@ public final class CostModel {
 
 		EnergyParameters energyParameters = EnergyParameters.of(costs, in.technology());
 		// an hour that the operation covers only partly gets the powers of its operating part, and the energy of that time
-		Map<Integer, Double> cabins = new HashMap<>();
 		Map<Integer, Double> operating = new HashMap<>();
 		for (int hour = in.firstHour(); hour <= in.lastHour(); hour++) {
-			cabins.put(hour, in.cabinsInService(hour));
 			operating.put(hour, in.operatingSeconds(hour));
 		}
-		List<HourEnergy> hours = CablecarEnergyModel.perHour(new EnergyInputs(in.lineLengthM(), in.stations(), cabins, operating,
-				in.ropeSpeedMps(), in.loads(), in.heights(), in.firstHour(), in.lastHour()), energyParameters);
+		List<HourEnergy> hours = CablecarEnergyModel.perHour(new EnergyInputs(in.lineLengthM(), in.stations(),
+				in.cabinsInService(), operating, in.ropeSpeedMps(), in.loads(), in.heights(), in.firstHour(), in.lastHour()),
+				energyParameters);
 		double kWh = hours.stream().mapToDouble(HourEnergy::kWh).sum();
 		double energy = kWh * c.electricityPricePerKWh().value();
 		double overhead = c.overheadShareOfDirectCosts().value() * (staff + maintenance + insurance + energy);
@@ -537,7 +496,8 @@ public final class CostModel {
 		Map<String, Double> heights = new HashMap<>();
 		built.sections().forEach((id, info) -> heights.put(id, info.heightDifferenceM()));
 		return new CablecarInputs(built.line().id(), built.technology(), built.lengthM(), built.stations(),
-				built.startSeconds(), built.endSeconds(), built.ropeSpeedMps(), built.routes(), loads, heights);
+				built.startSeconds(), built.endSeconds(), built.ropeSpeedMps(), built.roundTripSeconds(), built.headwaySeconds(),
+				loads, heights);
 	}
 
 	// --- the scenario ------------------------------------------------------------------------------------------
@@ -583,17 +543,23 @@ public final class CostModel {
 			TransitSchedule schedule) {
 		Map<String, SectionInfo> sections = new LinkedHashMap<>();
 		Set<String> stations = new TreeSet<>();
-		List<RouteService> routes = new ArrayList<>();
+		double roundTrip = 0;
+		double headway = line.routes().isEmpty() ? 0 : line.routes().getFirst().headwaySeconds();
 		double firstDeparture = Double.POSITIVE_INFINITY;
 		double end = Double.NEGATIVE_INFINITY;
 		TransitLine transitLine = schedule.getTransitLines().get(CablecarIds.line(line.id()));
 		for (Route route : line.routes()) {
+			if (route.headwaySeconds() != headway) {
+				// the validator reports it (HEADWAY); a specification that skipped it cannot be costed
+				throw new IllegalStateException("line " + line.id() + " runs at one headway, but route " + route.id() + " has "
+						+ route.headwaySeconds() + " s and route " + line.routes().getFirst().id() + " " + headway + " s");
+			}
 			firstDeparture = Math.min(firstDeparture, route.firstDeparture());
 			TransitRoute transitRoute = transitLine == null ? null : transitLine.getRoutes().get(CablecarIds.route(route.id()));
 			double travel = transitRoute == null || transitRoute.getStops().isEmpty() ? 0
 					: transitRoute.getStops().getLast().getArrivalOffset().orElse(0);
 			end = Math.max(end, route.lastDeparture() + travel);
-			routes.add(new RouteService(route.firstDeparture(), route.lastDeparture(), travel, route.headwaySeconds()));
+			roundTrip += travel;
 			for (int k = 0; k < route.stops().size(); k++) {
 				stations.add(route.stops().get(k).stationId());
 				if (k + 1 < route.stops().size()) {
@@ -630,7 +596,8 @@ public final class CostModel {
 			firstDeparture = 0;
 			end = 0;
 		}
-		return new CablecarLine(line, technology, speedMps, length, stations.size(), firstDeparture, end, routes, sections);
+		return new CablecarLine(line, technology, speedMps, length, stations.size(), firstDeparture, end, roundTrip, headway,
+				sections);
 	}
 
 	private static Section section(Line line, String a, String b) {

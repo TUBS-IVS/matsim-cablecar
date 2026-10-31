@@ -41,7 +41,7 @@ import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
  * seconds {@code t(h)} of the hour (3,600 in a whole hour of operation):
  *
  * <pre>
- * m_mov(h)  = ropeMass * 2L + cabinsInService(h) * (cabinMass + passengersPerCabin(h) * paxMass)
+ * m_mov(h)  = ropeMass * 2L + cabinsInService * (cabinMass + passengersPerCabin(h) * paxMass)
  * mu(v)     = rollingResistanceBase + rollingResistancePerMps * v
  * P_roll(h) = mu(v) * g * m_mov(h) * v * (1 + airDragShareOfRolling)
  * P_grav(h) = g * paxMass * sum over sections of dh_s * (up_s(h) - down_s(h)) / t(h)
@@ -120,8 +120,8 @@ public final class CablecarEnergyModel {
 	 *
 	 * @param lineLengthM the length of the line in metres (one direction)
 	 * @param stations the number of stations
-	 * @param cabinsInService the cabins in service by clock hour, the average over the operating part of the hour (not a
-	 *            whole number in general); an hour without an entry has none
+	 * @param cabinsInService the cabins in service, round-trip time over headway, the same in every hour of operation (not
+	 *            a whole number in general)
 	 * @param operatingSeconds the seconds of each clock hour in which the line runs, at most 3,600; an hour without an entry
 	 *            runs the whole hour
 	 * @param ropeSpeedMps the rope speed in m/s
@@ -131,9 +131,9 @@ public final class CablecarEnergyModel {
 	 * @param firstHour the first clock hour of operation
 	 * @param lastHour the last clock hour of operation, inclusive
 	 */
-	public record EnergyInputs(double lineLengthM, int stations, Map<Integer, Double> cabinsInService,
-			Map<Integer, Double> operatingSeconds, double ropeSpeedMps, List<SectionHourLoad> loads,
-			Map<String, Double> sectionHeightDifferenceM, int firstHour, int lastHour) {
+	public record EnergyInputs(double lineLengthM, int stations, double cabinsInService, Map<Integer, Double> operatingSeconds,
+			double ropeSpeedMps, List<SectionHourLoad> loads, Map<String, Double> sectionHeightDifferenceM, int firstHour,
+			int lastHour) {
 
 		public EnergyInputs {
 			if (!(ropeSpeedMps > 0)) {
@@ -142,47 +142,31 @@ public final class CablecarEnergyModel {
 			if (firstHour > lastHour) {
 				throw new IllegalArgumentException("the first hour " + firstHour + " is after the last hour " + lastHour);
 			}
-			cabinsInService.forEach((hour, cabins) -> {
-				if (!(cabins >= 0) || Double.isInfinite(cabins)) {
-					throw new IllegalArgumentException("the cabins in service of hour " + hour + " must be finite and at least 0, but are "
-							+ cabins);
-				}
-			});
+			if (!(cabinsInService >= 0) || Double.isInfinite(cabinsInService)) {
+				throw new IllegalArgumentException("the cabins in service must be finite and at least 0, but are "
+						+ cabinsInService);
+			}
 			operatingSeconds.forEach((hour, seconds) -> {
 				if (!(seconds >= 0 && seconds <= SECONDS_PER_HOUR)) {
 					throw new IllegalArgumentException("the operating seconds of hour " + hour + " must lie in [0, 3600], but are "
 							+ seconds);
 				}
 			});
-			cabinsInService = Map.copyOf(cabinsInService);
 			operatingSeconds = Map.copyOf(operatingSeconds);
 			loads = List.copyOf(loads);
 			sectionHeightDifferenceM = Map.copyOf(sectionHeightDifferenceM);
 		}
 
-		/** The same cabins in service in every hour from the first to the last, each hour run in full. */
+		/** Every hour from the first to the last run in full. */
 		public EnergyInputs(double lineLengthM, int stations, double cabinsInService, double ropeSpeedMps, List<SectionHourLoad> loads,
 				Map<String, Double> sectionHeightDifferenceM, int firstHour, int lastHour) {
-			this(lineLengthM, stations, everyHour(cabinsInService, firstHour, lastHour), Map.of(), ropeSpeedMps, loads,
-					sectionHeightDifferenceM, firstHour, lastHour);
-		}
-
-		/** The cabins in service in the clock hour; 0 for an hour without an entry. */
-		public double cabinsInService(int hour) {
-			return cabinsInService.getOrDefault(hour, 0.0);
+			this(lineLengthM, stations, cabinsInService, Map.of(), ropeSpeedMps, loads, sectionHeightDifferenceM, firstHour,
+					lastHour);
 		}
 
 		/** The seconds of the clock hour in which the line runs; 3,600 for an hour without an entry. */
 		public double operatingSeconds(int hour) {
 			return operatingSeconds.getOrDefault(hour, SECONDS_PER_HOUR);
-		}
-
-		private static Map<Integer, Double> everyHour(double cabins, int firstHour, int lastHour) {
-			Map<Integer, Double> byHour = new HashMap<>();
-			for (int hour = firstHour; hour <= lastHour; hour++) {
-				byHour.put(hour, cabins);
-			}
-			return byHour;
 		}
 	}
 
@@ -284,7 +268,7 @@ public final class CablecarEnergyModel {
 			}
 			result.add(switch (parameters.mode()) {
 				case PHYSICS -> physics(hour, seconds, byHour.getOrDefault(hour, List.of()), inputs, parameters);
-				case PER_CABIN_HOUR -> empirical(hour, seconds, parameters.kwhPerCabinHour() * inputs.cabinsInService(hour));
+				case PER_CABIN_HOUR -> empirical(hour, seconds, parameters.kwhPerCabinHour() * inputs.cabinsInService());
 				case KW_PER_KM -> empirical(hour, seconds, parameters.kwPerKmOfLine() * inputs.lineLengthM() / 1000.0);
 			});
 		}
@@ -328,7 +312,7 @@ public final class CablecarEnergyModel {
 			passengersOnLine += (l.upPassengers() + l.downPassengers()) / seconds * l.lengthM() / v;
 			netUpMetres += (l.upPassengers() - l.downPassengers()) * in.sectionHeightDifferenceM().getOrDefault(l.sectionId(), 0.0);
 		}
-		double cabins = in.cabinsInService(hour);
+		double cabins = in.cabinsInService();
 		double passengersPerCabin = cabins > 0 ? passengersOnLine / cabins : 0;
 		double massKg = p.ropeMassKgPerM() * 2 * in.lineLengthM() + cabins * (p.cabinMassKg() + passengersPerCabin * p.paxMassKg());
 		double mu = p.rollingResistanceBase() + p.rollingResistancePerMps() * v;

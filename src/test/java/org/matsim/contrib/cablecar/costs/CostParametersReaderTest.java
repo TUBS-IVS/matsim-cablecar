@@ -387,13 +387,13 @@ class CostParametersReaderTest {
 	void aCompleteUserTechnologyCostsALine() throws IOException {
 		CostParameters costs = CostParametersReader.read(userTechnology("y-line.xml", "Y", "energyMode=\"perCabinHour\"",
 				COSTS_OF_A_TECHNOLOGY + KWH_PER_CABIN_HOUR));
-		CostModel.CablecarInputs line = new CostModel.CablecarInputs("L", "Y", 2000, 2, 8 * 3600, 10 * 3600, 6.0,
-				List.of(new CostModel.RouteService(8 * 3600, 10 * 3600 - 400, 400, 20)), List.of(), java.util.Map.of());
+		CostModel.CablecarInputs line = new CostModel.CablecarInputs("L", "Y", 2000, 2, 8 * 3600, 10 * 3600, 6.0, 400, 20,
+				List.of(), java.util.Map.of());
 
 		CostModel.LineCosts c = new CostModel(costs).cablecar(line, 0).costs();
 
-		// 9 kWh per cabin-hour: 341 departures from 08:00 to 09:53:20, each 400 s on the line
-		assertThat(c.kWh()).isCloseTo(9.0 * 341 * 400 / 3600, within(1e-9));
+		// 9 kWh per cabin-hour: 400 / 20 = 20 cabins for 2 hours
+		assertThat(c.kWh()).isCloseTo(9.0 * 20 * 2, within(1e-9));
 		// the energy rests on the price and the rate, both derived: only the capital (the unsourced split) is unsourced
 		assertThat(c.unsourcedShare()).isEqualTo(c.capital() / c.total());
 	}
