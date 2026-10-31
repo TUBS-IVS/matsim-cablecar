@@ -47,7 +47,7 @@ import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.analysis.CablecarReanalysis;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
@@ -336,6 +336,82 @@ class CablecarDashboardTest {
 			"--iteration", "2" })).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("iteration 2");
 	}
 
+	/**
+	 * {@code --iteration 0} on a run of two iterations shows iteration 0 but keeps the run's last iteration for the charts over
+	 * the iterations: every chart still has one color per bar, and the tiles name the iteration they show.
+	 */
+	@Test
+	void anEarlierIterationKeepsTheColorsOfTheChartsOverTheIterations() throws IOException {
+		Path run = gridRun("cli-iteration-colors", false, 3, endsAfterIteration(1), withFewerRidersInIteration(1, 3));
+		Path out = Path.of(utils.getOutputDirectory(), "cli-iteration-colors-dashboard");
+
+		CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--out", out.toString(), "--iteration", "0" });
+
+		Path yaml = out.resolve("dashboard-cablecar.yaml");
+		assertColorsMatchTheRows(yaml);
+		assertThat(Files.readString(yaml)).contains("Key figures of iteration 0").doesNotContain("last iteration");
+	}
+
+	/** {@code --iteration N} for an iteration the run does not have fails before any reanalysis. */
+	@Test
+	void anIterationTheRunDoesNotHaveFailsBeforeAReanalysis() throws IOException {
+		Path run = gridRun("cli-iteration-unknown");
+		try (Stream<Path> files = Files.walk(run)) {
+			for (Path file : files.filter(p -> p.getFileName().toString().contains("cablecar_")).toList()) {
+				if (!file.getFileName().toString().equals("output_cablecar.xml")
+					&& !file.getFileName().toString().equals("cablecar_geometry.geojson")) {
+					Files.delete(file);
+				}
+			}
+		}
+		assertThatThrownBy(() -> CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--iteration", "7" }))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("iteration 7").hasMessageContaining("[0]");
+		assertThat(run.resolve(CablecarReanalysis.DEFAULT_OUTPUT)).doesNotExist();
+	}
+
+	/** A wrong dashboard value in the output config does not cost the analysis its settings, and the other way round. */
+	@Test
+	void aWrongSettingOfOneParameterSetKeepsTheOthersValues() throws IOException {
+		Path run = Path.of(utils.getOutputDirectory(), "settings-independent");
+		Files.createDirectories(run);
+		String head = String.join("\n", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+			"<!DOCTYPE config SYSTEM \"http://www.matsim.org/files/dtd/config_v2.dtd\">", "<config>",
+			"	<module name=\"cablecar\">", "");
+		String set = "		<parameterset type=\"%s\">\n			<param name=\"%s\" value=\"%s\" />\n		</parameterset>\n";
+		String evaluation = set.formatted("evaluation", "binMinutes", "%s");
+		String dashboard = set.formatted("dashboard", "flowMapZoom", "%s");
+		String tail = "	</module>\n</config>\n";
+
+		Files.writeString(run.resolve("output_config.xml"), head + evaluation.formatted("30") + dashboard.formatted("99") + tail);
+		RunFiles badDashboard = new RunFiles(run, run);
+		assertThat(badDashboard.analysisSettings().binMinutes()).isEqualTo(30);
+		assertThat(badDashboard.dashboardSettings()).isEqualTo(org.matsim.contrib.cablecar.config.DashboardSettings.DEFAULTS);
+
+		Files.writeString(run.resolve("output_config.xml"), head + evaluation.formatted("25") + dashboard.formatted("9") + tail);
+		RunFiles badEvaluation = new RunFiles(run, run);
+		assertThat(badEvaluation.analysisSettings()).isEqualTo(org.matsim.contrib.cablecar.config.AnalysisSettings.DEFAULTS);
+		assertThat(badEvaluation.dashboardSettings().flowMapZoom()).isEqualTo(9);
+	}
+
+	/**
+	 * The dashboard the command writes for a finished run with the default settings has the values of the one of a run that
+	 * starts (zoom, radius, breakpoints, colors); the file is pinned as the tree it holds (see the startup pin).
+	 */
+	@Test
+	void theDashboardFileOfAFinishedDefaultRunIsPinned() throws IOException {
+		Path run = gridRun("finished-pinned");
+		Path yaml = CablecarDashboardCli.write(run, run);
+
+		try (var golden = getClass().getResourceAsStream("/golden/dashboard-cablecar-finished.yaml")) {
+			assertThat(golden).as("the golden file").isNotNull();
+			YAMLMapper mapper = new YAMLMapper();
+			assertThat(mapper.readTree(yaml.toFile())).isEqualTo(mapper.readTree(golden));
+		}
+		String text = Files.readString(yaml);
+		assertThat(text).contains("zoom: 11", "radius: 50.0", "color: \"#00E5FF\"", "color: \"#888888\"",
+			"The dots are 50 m in radius");
+	}
+
 	/** {@code --no-reanalysis} fails on a run without analysis files, and writes nothing; a run with them is not affected. */
 	@Test
 	void theCliFailsWithoutReanalysisOnARunWithoutAnalysisFiles() throws IOException {
@@ -373,7 +449,7 @@ class CablecarDashboardTest {
 		Files.createDirectories(out);
 		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
 		config.controller().setLastIteration(3);
-		CablecarSpecification spec = CablecarReader.read(
+		CablecarSpecification spec = CablecarReaderXMLv1.read(
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getCablecarFileURL(config.getContext()));
 		int stops = spec.lines().stream().flatMap(line -> line.routes().stream()).mapToInt(route -> route.stops().size()).sum();
 		assertThat(stops).isGreaterThan(1);
@@ -840,7 +916,11 @@ class CablecarDashboardTest {
 	@Test
 	void everyLosTraceHasOneColorPerBarAndNoPaddedMarkerSize() throws IOException {
 		Path run = gridRun("colors");
-		Path yaml = CablecarDashboardCli.write(run, run);
+		assertColorsMatchTheRows(CablecarDashboardCli.write(run, run));
+	}
+
+	/** Every colored trace of a chart has one color per row of its dataset (the bars), and no padded marker sizes. */
+	private static void assertColorsMatchTheRows(Path yaml) throws IOException {
 		JsonNode root = new YAMLMapper().readTree(yaml.toFile());
 		int checked = 0;
 		for (JsonNode views : root.get("layout")) {

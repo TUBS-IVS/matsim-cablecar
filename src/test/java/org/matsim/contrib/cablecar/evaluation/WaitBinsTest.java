@@ -27,7 +27,7 @@ import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State;
 import org.matsim.contrib.cablecar.evaluation.WaitBins.WaitBin;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 
 /** The waits per 15 minutes of queue entry, from the passenger rows of the grid scenario. */
@@ -37,7 +37,7 @@ class WaitBinsTest {
 
 	@BeforeEach
 	void setUp() {
-		spec = CablecarReader.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
+		spec = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
 	}
 
 	@Test

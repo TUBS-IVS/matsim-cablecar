@@ -118,10 +118,11 @@ public final class CablecarDashboardCli {
 		if (!Files.isDirectory(run)) {
 			throw new IllegalArgumentException("not a run directory: " + run);
 		}
+		iteration.ifPresent(n -> checkIteration(run, n));
 		Path data = dataDirectory(run, reanalysis);
 		LOG.info("the dashboard reads the cable car files of {}", data);
 		RunFiles runFiles = new RunFiles(run, data, iteration);
-		if (iteration.isPresent() && runFiles.lastIteration().isEmpty()) {
+		if (iteration.isPresent() && runFiles.shownIteration().isEmpty()) {
 			throw new IllegalArgumentException("the run " + run + " has no cable car analysis files for iteration "
 				+ iteration.getAsInt() + " (--iteration) in " + data);
 		}
@@ -146,6 +147,29 @@ public final class CablecarDashboardCli {
 			}
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot write the dashboard to " + out, e);
+		}
+	}
+
+	/**
+	 * Fails if the run has neither an events file nor analysis files of iteration {@code n}, before anything is analysed or written.
+	 * The files of that iteration may still be missing after the check (the analysis interval skips iterations); the caller checks that.
+	 */
+	static void checkIteration(Path run, int n) {
+		List<Integer> known = new ArrayList<>(iterationsWithEvents(run));
+		for (Path directory : List.of(run, run.resolve(CablecarReanalysis.DEFAULT_OUTPUT))) {
+			for (Path dir : iterationDirectories(directory)) {
+				try (Stream<Path> files = Files.list(dir)) {
+					if (files.anyMatch(p -> p.getFileName().toString().endsWith("cablecar_stations.csv"))) {
+						known.add(Integer.parseInt(dir.getFileName().toString().substring("it.".length())));
+					}
+				} catch (IOException e) {
+					throw new UncheckedIOException("cannot list " + dir, e);
+				}
+			}
+		}
+		if (!known.contains(n)) {
+			throw new IllegalArgumentException("the run " + run + " has no events file and no cable car analysis files for iteration " + n
+				+ " (--iteration); the run has " + known.stream().distinct().sorted().toList());
 		}
 	}
 

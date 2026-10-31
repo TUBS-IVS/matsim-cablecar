@@ -322,7 +322,7 @@ public final class DashboardData {
 	}
 
 	private String currency() {
-		Optional<Path> costs = files.runFile("output_cablecar-costs.xml");
+		Optional<Path> costs = files.runFile("output_cablecarCosts.xml");
 		if (costs.isPresent()) {
 			String currency = parseXml(costs.get()).getDocumentElement().getAttribute("currency");
 			if (!currency.isEmpty()) {
@@ -735,7 +735,7 @@ public final class DashboardData {
 	/**
 	 * Copies the files of the last iteration that the views show as they are ({@link #ITERATION_FILES}) to {@code out},
 	 * under their names without the iteration number and the run id. The last iteration is the highest one that has its
-	 * station file ({@link RunFiles#lastIteration()}), which is the one a termination criterion ended the run in, if it did.
+	 * station file ({@link RunFiles#shownIteration()}), which is the one a termination criterion ended the run in, if it did.
 	 */
 	private void iterationFiles() throws IOException {
 		for (String name : ITERATION_FILES) {
@@ -801,7 +801,7 @@ public final class DashboardData {
 				}
 			}
 		});
-		files.runFile("output_cablecar-costs.xml").ifPresent(p -> flatten("Costs", parseXml(p).getDocumentElement(), rows, false));
+		files.runFile("output_cablecarCosts.xml").ifPresent(p -> flatten("Costs", parseXml(p).getDocumentElement(), rows, false));
 		if (!rows.isEmpty()) {
 			write(SETUP, List.of("item", "value"), rows);
 		}
@@ -844,9 +844,12 @@ public final class DashboardData {
 		return result;
 	}
 
+	/** Parses without loading the DTD a DOCTYPE names: the files are read for their content, not validated. */
 	private static Document parseXml(Path file) {
 		try {
-			return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+			DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+			factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+			return factory.newDocumentBuilder().parse(file.toFile());
 		} catch (Exception e) {
 			throw new IllegalStateException("cannot read " + file, e);
 		}

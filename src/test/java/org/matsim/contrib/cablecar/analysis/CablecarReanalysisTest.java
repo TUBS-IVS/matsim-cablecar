@@ -36,9 +36,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
@@ -163,7 +164,7 @@ class CablecarReanalysisTest {
 					</cablecar>
 				</costParameters>""");
 		Path run = liveRun("usercosts", null, ";", 13, 0, 1.0, user);
-		assertThat(Files.readString(run.resolve("output_cablecar-costs.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
+		assertThat(Files.readString(run.resolve("output_cablecarCosts.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
 		Path out = Path.of(utils.getOutputDirectory(), "re-usercosts");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
@@ -187,7 +188,7 @@ class CablecarReanalysisTest {
 					</cablecar>
 				</costParameters>""");
 		Path run = liveRun("oldrun", null, ";", 13, 0, 1.0, user);
-		Files.delete(run.resolve("output_cablecar-costs.xml"));
+		Files.delete(run.resolve("output_cablecarCosts.xml"));
 		Path out = Path.of(utils.getOutputDirectory(), "re-oldrun");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
@@ -294,6 +295,28 @@ class CablecarReanalysisTest {
 		baselineRoundTrip("spacey run", "reference trips");
 	}
 
+	/**
+	 * A baseline that is a URL already, with a plain or an encoded space, is left as written in the config and resolved at the
+	 * read site to the same file, which the analysis reads.
+	 */
+	@Test
+	void aBaselineThatIsAUrlAlreadyIsLeftAsWrittenAndRead() throws IOException {
+		Path dir = Files.createDirectories(Path.of(utils.getOutputDirectory(), "with space"));
+		Path trips = dir.resolve("output_trips.csv");
+		Files.writeString(trips, "person;trip_number;main_mode\nfixed_0;1;car\n");
+		String encoded = trips.toUri().toURL().toString();
+		for (String written : List.of(encoded, encoded.replace("%20", " "))) {
+			Config config = ConfigUtils.createConfig();
+			config.setContext(Path.of(utils.getOutputDirectory(), "elsewhere", "config.xml").toUri().toURL());
+			CablecarConfigGroup.EvaluationParameterSet evaluation = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
+					.getEvaluationParameters();
+			evaluation.setModeShiftBaselineTrips(written);
+			AnalysisSettings settings = AnalysisSettings.of(config);
+			assertThat(evaluation.getModeShiftBaselineTrips()).as(written).isEqualTo(written);
+			assertThat(CablecarRideAnalysis.readReferenceTrips(settings.modeShiftBaselineTrips().orElseThrow())).as(written).hasSize(1);
+		}
+	}
+
 	private void baselineRoundTrip(String name, String referenceDirectory) throws IOException {
 		Path input = Files.createDirectories(Path.of(utils.getOutputDirectory(), name + "-input", referenceDirectory));
 		Path trips = input.resolve("output_trips.csv.gz");
@@ -382,7 +405,7 @@ class CablecarReanalysisTest {
 		SimulationRun.run(scenario, new CablecarModule());
 		Path run = Path.of(utils.getOutputDirectory(), name);
 		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml
-		CablecarWriter.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
+		CablecarWriterXMLv1.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
 				run.resolve("cablecar.xml").toString());
 		return run;
 	}

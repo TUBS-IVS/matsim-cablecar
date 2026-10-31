@@ -29,7 +29,7 @@ import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.config.DashboardSettings;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -83,6 +83,11 @@ public abstract class DashboardPlan {
 			}
 
 			@Override
+			public OptionalInt shownIteration() {
+				return OptionalInt.empty();
+			}
+
+			@Override
 			public boolean hasIterationFile(String name) {
 				return analysis && (!name.equals(DashboardData.VEHICLES) || settings.writeVehicleAnimation());
 			}
@@ -122,7 +127,7 @@ public abstract class DashboardPlan {
 	 */
 	private static Stations readStations(Config config, CablecarConfigGroup group) {
 		try {
-			CablecarSpecification spec = CablecarReader.read(group.getCablecarFileURL(config.getContext()),
+			CablecarSpecification spec = CablecarReaderXMLv1.read(group.getCablecarFileURL(config.getContext()),
 				group.getAutoAreaPerPersonSquareMeters());
 			int stops = spec.lines().stream().flatMap(line -> line.routes().stream()).mapToInt(route -> route.stops().size())
 				.sum();
@@ -165,12 +170,18 @@ public abstract class DashboardPlan {
 		return new DashboardPlan(analysisDir) {
 			@Override
 			public boolean analysis() {
-				return files.lastIteration().isPresent();
+				return files.shownIteration().isPresent();
 			}
 
 			@Override
 			public int iteration() {
+				// the run's last iteration, also when an earlier one is shown: it sizes the colors of the charts over the iterations
 				return files.lastIteration().orElse(0);
+			}
+
+			@Override
+			public OptionalInt shownIteration() {
+				return files.shownIteration().map(OptionalInt::of).orElse(OptionalInt.empty());
 			}
 
 			@Override
@@ -205,6 +216,9 @@ public abstract class DashboardPlan {
 
 	/** The last iteration of the run (the planned one while the run starts), which sizes the charts over the iterations. */
 	public abstract int iteration();
+
+	/** The iteration whose files the per-iteration views show, if the plan knows it: a finished run's, not that of a run that starts. */
+	public abstract OptionalInt shownIteration();
 
 	/**
 	 * Whether the run has, or will write, the file {@code name} (such as {@code cablecar_costs.csv}) in its last iteration.

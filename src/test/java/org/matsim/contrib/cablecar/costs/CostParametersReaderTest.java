@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.costs;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.within;
 
@@ -42,6 +43,7 @@ import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.Param;
 import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
 import org.matsim.contrib.cablecar.costs.CostParameters.Status;
+import org.matsim.contrib.cablecar.io.CablecarFormatException;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
 import org.matsim.contrib.cablecar.supply.ValidationProblem;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
@@ -588,5 +590,62 @@ class CostParametersReaderTest {
 		assertThat(onlyBus.defaultBusType()).isEqualTo("battery40ft_US");
 		assertThat(onlyTechnology.defaultTechnology()).isEqualTo("TDG");
 		assertThat(onlyTechnology.defaultBusType()).isEqualTo("diesel40ft_US");
+	}
+
+	/** The DOCTYPE of a version 1 cost parameter file. */
+	private static final String DOCTYPE = "<!DOCTYPE costParameters SYSTEM \"cablecar_costs_v1.dtd\">";
+
+	@Test
+	void theDefaultsAndTheWrittenFileDeclareTheDtd() throws Exception {
+		try (var in = CostParametersReader.class.getResourceAsStream(CostParametersReader.DEFAULTS_RESOURCE)) {
+			assertThat(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().toList().get(1)).isEqualTo(DOCTYPE);
+		}
+		Path written = Path.of(utils.getOutputDirectory()).resolve("doctype.xml");
+		CostParametersWriter.write(CostParametersReader.readDefaults(), written.toString());
+		assertThat(Files.readAllLines(written).get(1)).isEqualTo(DOCTYPE);
+	}
+
+	@Test
+	void aFileWithTheDoctypeStillCollectsItsProblems() throws IOException {
+		List<String> messages = problems(file("doctype-problems.xml", """
+				<?xml version="1.0" encoding="UTF-8"?>
+				%s
+				<costParameters currency="USD" priceYear="2025">
+					<finance interestRate="2" status="derived" source="s"/>
+					<cablecar technology="MDG" priceLevel="US">
+						<param name="stationAuxKw" value="-1" unit="kW" status="maybe" source="s"/>
+					</cablecar>
+				</costParameters>
+				""".formatted(DOCTYPE)));
+
+		assertThat(messages).anyMatch(m -> m.contains("interestRate must be in [0, 1)"));
+		assertThat(messages).anyMatch(m -> m.contains("status 'maybe'"));
+		assertThat(messages).anyMatch(m -> m.contains("must not be negative"));
+	}
+
+	@Test
+	void theDtdRejectsAnUnknownAttributeOfAFileWithTheDoctype() throws IOException {
+		URL url = file("doctype-unknown.xml", """
+				<?xml version="1.0" encoding="UTF-8"?>
+				%s
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" colour="red"/>
+				</costParameters>
+				""".formatted(DOCTYPE));
+
+		assertThatThrownBy(() -> CostParametersReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("doctype-unknown.xml").hasMessageContaining("line 4").hasMessageContaining("colour");
+	}
+
+	@Test
+	void anotherVersionOfTheFormatFails() throws IOException {
+		URL url = file("doctype-v2.xml", """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<!DOCTYPE costParameters SYSTEM "cablecar_costs_v2.dtd">
+				<costParameters currency="USD" priceYear="2025"/>
+				""");
+
+		assertThatThrownBy(() -> CostParametersReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("cablecar_costs_v2.dtd").hasMessageContaining("cablecar_costs_v1.dtd");
 	}
 }

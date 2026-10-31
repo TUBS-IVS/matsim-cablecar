@@ -35,7 +35,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Coord;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.GeoAnchor;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
@@ -53,7 +53,7 @@ class CablecarGeometryExporterTest {
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
 
-	private final CablecarSpecification spec = CablecarReader.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
+	private final CablecarSpecification spec = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
 	private final GeoAnchor anchor = spec.geoAnchor();
 
 	@Test

@@ -48,38 +48,40 @@ import org.matsim.core.utils.collections.Tuple;
 import org.matsim.core.utils.io.MatsimXmlWriter;
 
 /**
- * Writes a {@link CablecarSpecification} as {@code cablecar.xml}. Numbers are printed with
+ * Writes a {@link CablecarSpecification} as {@code cablecar.xml} of version 1, with the DOCTYPE of
+ * {@value CablecarReaderXMLv1#DTD}. Numbers are printed with
  * {@link Double#toString(double)} and times as hh:mm:ss, so that reading the file gives an equal specification.
  * Technologies and the technology of a line are written only when present, so a v1 specification gives a v1 file.
  */
-public final class CablecarWriter extends MatsimXmlWriter {
+public final class CablecarWriterXMLv1 extends MatsimXmlWriter {
 
 	private final CablecarSpecification spec;
 
-	private CablecarWriter(CablecarSpecification spec) {
+	private CablecarWriterXMLv1(CablecarSpecification spec) {
 		this.spec = spec;
 	}
 
 	public static void write(CablecarSpecification spec, String filename) {
-		new CablecarWriter(spec).writeFile(filename);
+		new CablecarWriterXMLv1(spec).writeFile(filename);
 	}
 
 	private void writeFile(String filename) {
 		openFile(filename);
 		try {
 			writeXmlHead();
-			writeStartTag(CablecarReader.CABLECAR, List.of());
+			writeDoctype(CablecarReaderXMLv1.CABLECAR, CablecarReaderXMLv1.DTD);
+			writeStartTag(CablecarReaderXMLv1.CABLECAR, List.of());
 			if (spec.geoAnchor() != null) {
-				writeStartTag(CablecarReader.GEO_ANCHOR, attrs(num("lon", spec.geoAnchor().lon()),
+				writeStartTag(CablecarReaderXMLv1.GEO_ANCHOR, attrs(num("lon", spec.geoAnchor().lon()),
 						num("lat", spec.geoAnchor().lat())), true);
 			}
 			for (CabinType c : spec.cabinTypes()) {
-				writeStartTag(CablecarReader.CABIN_TYPE,
+				writeStartTag(CablecarReaderXMLv1.CABIN_TYPE,
 						attrs(createTuple("id", c.id()), createTuple("capacity", c.capacity())), true);
 			}
 			spec.profiles().forEach(this::writeProfile);
 			for (SharingRule r : spec.sharingRules()) {
-				writeStartTag(CablecarReader.SHARING_RULE,
+				writeStartTag(CablecarReaderXMLv1.SHARING_RULE,
 						attrs(createTuple("id", r.id()), createTuple("partySize", r.partySize()),
 								createTuple("aloneUpToQueue", r.aloneUpToQueue()),
 								createTuple("fullFromQueue", r.fullFromQueue())),
@@ -88,7 +90,7 @@ public final class CablecarWriter extends MatsimXmlWriter {
 			spec.technologies().forEach(this::writeTechnology);
 			spec.stations().forEach(this::writeStation);
 			spec.lines().forEach(this::writeLine);
-			writeEndTag(CablecarReader.CABLECAR);
+			writeEndTag(CablecarReaderXMLv1.CABLECAR);
 		} finally {
 			close();
 		}
@@ -103,7 +105,7 @@ public final class CablecarWriter extends MatsimXmlWriter {
 		t.boardingProfile().ifPresent(p -> a.add(createTuple("boardingProfile", p)));
 		t.alightingProfile().ifPresent(p -> a.add(createTuple("alightingProfile", p)));
 		optional(a, "ropeCouplingSeconds", t.ropeCouplingSeconds());
-		writeStartTag(CablecarReader.TECHNOLOGY, a, true);
+		writeStartTag(CablecarReaderXMLv1.TECHNOLOGY, a, true);
 	}
 
 	private void writeStation(Station s) {
@@ -116,7 +118,7 @@ public final class CablecarWriter extends MatsimXmlWriter {
 		if (s.egressSeconds() != s.accessSeconds()) {
 			a.add(num("egressSeconds", s.egressSeconds()));
 		}
-		writeStartTag(CablecarReader.STATION, a, true);
+		writeStartTag(CablecarReaderXMLv1.STATION, a, true);
 	}
 
 	private void writeProfile(ProfileSpec p) {
@@ -158,24 +160,24 @@ public final class CablecarWriter extends MatsimXmlWriter {
 			a.add(num("truncMax", t.max()));
 		});
 		if (points.isEmpty()) {
-			writeStartTag(CablecarReader.PROFILE, a, true);
+			writeStartTag(CablecarReaderXMLv1.PROFILE, a, true);
 		} else {
-			writeStartTag(CablecarReader.PROFILE, a);
+			writeStartTag(CablecarReaderXMLv1.PROFILE, a);
 			for (CdfPoint point : points) {
-				writeStartTag(CablecarReader.POINT, attrs(num("value", point.value()),
+				writeStartTag(CablecarReaderXMLv1.POINT, attrs(num("value", point.value()),
 						num("cumulativeProbability", point.cumulativeProbability())), true);
 			}
-			writeEndTag(CablecarReader.PROFILE);
+			writeEndTag(CablecarReaderXMLv1.PROFILE);
 		}
 	}
 
 	private void writeLine(Line line) {
 		List<Tuple<String, String>> a = attrs(createTuple("id", line.id()), createTuple("cabinType", line.cabinTypeId()));
 		line.technology().ifPresent(t -> a.add(createTuple("technology", t)));
-		writeStartTag(CablecarReader.LINE, a);
+		writeStartTag(CablecarReaderXMLv1.LINE, a);
 		line.sections().forEach(this::writeSection);
 		line.routes().forEach(this::writeRoute);
-		writeEndTag(CablecarReader.LINE);
+		writeEndTag(CablecarReaderXMLv1.LINE);
 	}
 
 	private void writeSection(Section s) {
@@ -183,35 +185,35 @@ public final class CablecarWriter extends MatsimXmlWriter {
 				createTuple("to", s.toStation()), num("travelTimeSeconds", s.travelTimeSeconds()));
 		s.distanceMeters().ifPresent(d -> a.add(num("distanceMeters", d)));
 		if (s.geometry().isEmpty()) {
-			writeStartTag(CablecarReader.SECTION, a, true);
+			writeStartTag(CablecarReaderXMLv1.SECTION, a, true);
 			return;
 		}
-		writeStartTag(CablecarReader.SECTION, a);
-		writeStartTag(CablecarReader.GEOMETRY, List.of());
+		writeStartTag(CablecarReaderXMLv1.SECTION, a);
+		writeStartTag(CablecarReaderXMLv1.GEOMETRY, List.of());
 		for (Vertex v : s.geometry().get().vertices()) {
 			switch (v) {
 				case StationVertex sv ->
-					writeStartTag(CablecarReader.VERTEX, attrs(createTuple("station", sv.stationId())), true);
+					writeStartTag(CablecarReaderXMLv1.VERTEX, attrs(createTuple("station", sv.stationId())), true);
 				case PointVertex pv -> {
 					List<Tuple<String, String>> va = attrs(num("x", pv.x()), num("y", pv.y()));
 					pv.z().ifPresent(z -> va.add(num("z", z)));
 					if (pv.supportHeight().isPresent()) {
-						writeStartTag(CablecarReader.VERTEX, va);
-						writeStartTag(CablecarReader.SUPPORT, attrs(num("height", pv.supportHeight().getAsDouble())),
+						writeStartTag(CablecarReaderXMLv1.VERTEX, va);
+						writeStartTag(CablecarReaderXMLv1.SUPPORT, attrs(num("height", pv.supportHeight().getAsDouble())),
 								true);
-						writeEndTag(CablecarReader.VERTEX);
+						writeEndTag(CablecarReaderXMLv1.VERTEX);
 					} else {
-						writeStartTag(CablecarReader.VERTEX, va, true);
+						writeStartTag(CablecarReaderXMLv1.VERTEX, va, true);
 					}
 				}
 			}
 		}
-		writeEndTag(CablecarReader.GEOMETRY);
-		writeEndTag(CablecarReader.SECTION);
+		writeEndTag(CablecarReaderXMLv1.GEOMETRY);
+		writeEndTag(CablecarReaderXMLv1.SECTION);
 	}
 
 	private void writeRoute(Route r) {
-		writeStartTag(CablecarReader.ROUTE,
+		writeStartTag(CablecarReaderXMLv1.ROUTE,
 				attrs(createTuple("id", r.id()), createTimeTuple("firstDeparture", r.firstDeparture()),
 						createTimeTuple("lastDeparture", r.lastDeparture()), num("headwaySeconds", r.headwaySeconds())));
 		for (RouteStop s : r.stops()) {
@@ -230,9 +232,9 @@ public final class CablecarWriter extends MatsimXmlWriter {
 			if (Double.compare(s.walkInSeconds(), RouteStop.DEFAULT_WALK_IN_SECONDS) != 0) {
 				a.add(num("walkInSeconds", s.walkInSeconds()));
 			}
-			writeStartTag(CablecarReader.STOP, a, true);
+			writeStartTag(CablecarReaderXMLv1.STOP, a, true);
 		}
-		writeEndTag(CablecarReader.ROUTE);
+		writeEndTag(CablecarReaderXMLv1.ROUTE);
 	}
 
 	private static void optional(List<Tuple<String, String>> attributes, String name, OptionalDouble value) {

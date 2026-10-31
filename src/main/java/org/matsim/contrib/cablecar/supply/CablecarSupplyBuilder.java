@@ -36,7 +36,7 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.network.NetworkFactory;
 import org.matsim.api.core.v01.network.Node;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
@@ -89,7 +89,7 @@ public final class CablecarSupplyBuilder {
 	public static void addCablecars(Scenario scenario) {
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(scenario.getConfig(), CablecarConfigGroup.class);
 		URL url = group.getCablecarFileURL(scenario.getConfig().getContext());
-		CablecarSpecification spec = CablecarReader.read(url, group.getAutoAreaPerPersonSquareMeters());
+		CablecarSpecification spec = CablecarReaderXMLv1.read(url, group.getAutoAreaPerPersonSquareMeters());
 		CablecarScenarioValidator.requireValid(CablecarScenarioValidator.validate(scenario.getConfig(), spec));
 		CablecarScenarioValidator.warnings(spec).forEach(w -> LOG.warn("warning in the cable car specification, {}", w));
 		CablecarScenarioValidator.fareWarnings(scenario.getConfig()).forEach(w -> LOG.warn("warning in the fare settings, {}", w));

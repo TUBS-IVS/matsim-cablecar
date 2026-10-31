@@ -165,26 +165,33 @@ $env:MAVEN_OPTS = '-Xmx8g'
 .\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls" "-Dexec.args=--output output/siouxfalls-example --iterations 100"
 ```
 
-Command line, the protocol of the calibration scripts:
+`RunCablecarSiouxFalls` is a `MATSimApplication` (MATSim's command line for scenarios, built on picocli, as in matsim-berlin's `OpenBerlinScenario`). Its command line, the protocol of the calibration scripts:
 
 ```
-[run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
+[run] [--config <file>] [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
       [--runId <id>] [--sample <f>] --iterations <n> [--config:<module>.<param>=<value> ...]
 ```
 
 | Option | Meaning |
 |---|---|
-| `run` | A leading `run` is accepted and ignored. |
+| `run` | The MATSimApplication command that runs the scenario. The runner adds it when it is missing. |
 | `--config <file>` | The MATSim config, default `scenarios/siouxfalls/config.xml`. |
+| `--output <dir>` | The output directory, `controller.outputDirectory`. Required. |
+| `--iterations <n>` | The last iteration, `controller.lastIteration`. Required. |
 | `--cablecar <file>` | The cable car file, replaces `cablecarFile` of the `cablecar` module. |
 | `--no-cablecar` | Runs without a cable car. The fare of the config stays, so this is the base run of a calibration with prices but without the cable car. Not combinable with `--cablecar`. |
-| `--yaml <file>` | Sets the mode constants from `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`). |
+| `--yaml <file>` | Config values in the YAML form of MATSimApplication, for example the mode constants of the calibration in `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`); a parameter set is matched by its values, a mode by `mode`. The run stops before it starts if the file names a module, parameter set or parameter that the config does not know, if it holds no value, or if it sets a value that `--iterations`, `--output` or `--runId` replaces. The run logs the mode constants it uses. |
 | `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
 | `--runId <id>` | Run id; it prefixes the output files. |
 | `--sample <f>` | Runs a population sample *f*, 0.001 to 1, for example `--sample 0.1`. See [Samples](samples.md). |
-| `--config:<module>.<param>=<value>` | Sets any config parameter, applied last. |
+| `--config:<module>.<param>=<value>` | Sets any config parameter. `controller.lastIteration` and `controller.outputDirectory`, and `controller.runId` together with `--runId`, are refused, because the option would replace them; use the option. |
+| `--post-processing <enabled\|disabled\|post_process_only>` | From MATSimApplication, default `enabled`. The runner has no post-processing commands, so only `post_process_only` changes anything: it skips the simulation. |
+| `--help`, `-h` | Prints the options and exits. |
+| `--version`, `-V` | From MATSimApplication; prints the version information, which the runner does not set, and exits. |
 
-The config file wins over the runner. Before it reads the file, the runner sets `controller.overwriteFiles` to `deleteDirectoryIfExists`, `controller.compressionType` to `gzip`, `controller.writeEventsInterval` and `controller.writePlansInterval` to 50 and `cablecar.writeAnalysisInterval` to 10; a value the config file gives replaces each of them (`scenarios/siouxfalls/config.xml` sets the two intervals to 50 and leaves the rest to the runner). After the file the runner sets what its command line asks for: `controller.outputDirectory` (`--output`), `controller.lastIteration` (`--iterations`) and the values of the options above (`--sample` sets the values listed in [Samples](samples.md)), and what the cable car needs: `transit.routingAlgorithmType` `SwissRailRaptor` and `cablecar` as the only mode of `SBBPt.deterministicServiceModes`. The `--config:` overrides come last and win over all of these. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+The config file wins over the runner. Before it reads the file, the runner sets `controller.overwriteFiles` to `deleteDirectoryIfExists`, `controller.compressionType` to `gzip`, `controller.writeEventsInterval` and `controller.writePlansInterval` to 50 and `cablecar.writeAnalysisInterval` to 10; a value the config file gives replaces each of them (`scenarios/siouxfalls/config.xml` sets the two intervals to 50 and leaves the rest to the runner). After the file the runner sets the values of its own options (`--cablecar`, `--plans`, `--sample`; `--sample` sets the values listed in [Samples](samples.md)) and what the cable car needs: `transit.routingAlgorithmType` `SwissRailRaptor` and `cablecar` as the only mode of `SBBPt.deterministicServiceModes`. Then MATSimApplication applies, in this order, the `--yaml` file, the `--config:` overrides, and `--iterations`, `--output` and `--runId`; each step wins over the ones before it. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+
+Besides `run`, MATSimApplication offers the commands `gui` (the MATSim GUI), `help <command>` and `generate-completion` (a bash/zsh completion script). A wrong option or value, or a refused `--yaml` or `--config:` value, stops the runner before the simulation with a non-zero exit code.
 
 The prices of the config are the v2 prices of design section 9: car `monetaryDistanceRate` -0.00015, a pt fare of 1.5 per trip (`cablecar` module, parameter set `fare`), and the mode constants car -0.246 and pt 0.052. The constants are start values for the calibration (section 9.4), not calibrated ones. See [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
 
@@ -201,7 +208,7 @@ Everything goes to the directory given by `--output`, the controller output dire
 | `cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv` and the charts `cablecar_stats_*_<line>.png` | Output directory | The files in every iteration. The charts in the last iteration and every `controller.createGraphsInterval`-th iteration, once the run has two iterations. See [Analysis](analysis.md#over-the-iterations). |
 | `N.cablecar_stations.csv`, `N.cablecar_queue_per_minute.csv`, `N.cablecar_passengers.csv.gz`, `N.cablecar_trajectories.json` | `ITERS/it.N/` | In the first iteration, in the last one as the controller reports it (also after an early end by a termination criterion) and every `cablecar.writeAnalysisInterval`-th iteration. Not at all if the interval is 0. |
 | `N.cablecar_boardings.csv`, `N.cablecar_waits.csv`, `N.cablecar_section_loads.csv`, `N.cablecar_transfers.csv`, `N.cablecar_od.csv`, `N.cablecar_operation.csv` and the charts `N.cablecar_*_<line>.png` | `ITERS/it.N/` | The files in the same iterations as the files above. The charts in those iterations that `controller.createGraphsInterval` also selects. See [Analysis](analysis.md#one-day-in-detail). |
-| `output_cablecar-costs.xml` | Output directory | Once at startup. The effective cost parameters of the run; the re-analysis reads them. See [Costs](costs.md). |
+| `output_cablecarCosts.xml` | Output directory | Once at startup. The effective cost parameters of the run; the re-analysis reads them. See [Costs](costs.md). |
 | `N.cablecar_costs.csv`, `N.cablecar_energy.csv` | `ITERS/it.N/` | In the same iterations as the other day files; not with `cablecar.analysis` off. See [Costs](costs.md#output-files). |
 | `N.cablecar_vehicles.json.gz` | `ITERS/it.N/` | In the same iterations as the trajectories; the cabin animation of the [dashboard](dashboard.md). |
 | `N.events.xml.zst` and `output_events.xml.zst` | `ITERS/it.N/` and the output directory | As `controller.writeEventsInterval` says. The analysis files do not depend on it. |

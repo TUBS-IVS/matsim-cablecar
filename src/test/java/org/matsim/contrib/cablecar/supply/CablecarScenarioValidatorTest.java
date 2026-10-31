@@ -42,8 +42,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
-import org.matsim.contrib.cablecar.io.CablecarReader;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
@@ -82,7 +82,7 @@ class CablecarScenarioValidatorTest {
 
 	private void init() throws MalformedURLException {
 		config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml");
-		spec = CablecarReader.read(Path.of(file()).toUri().toURL());
+		spec = CablecarReaderXMLv1.read(Path.of(file()).toUri().toURL());
 	}
 
 	private static CablecarSpecification with(CablecarSpecification s, List<ProfileSpec> profiles, List<SharingRule> rules,
@@ -161,7 +161,7 @@ class CablecarScenarioValidatorTest {
 	 * with a validation exception and that the scenario holds no cable car element, and returns the problems.
 	 */
 	private List<ValidationProblem> problemsOfAddCablecars() {
-		CablecarWriter.write(spec, file());
+		CablecarWriterXMLv1.write(spec, file());
 		Scenario scenario = CreateCablecarGridExample.createBaseScenario(config);
 		CablecarValidationException[] caught = new CablecarValidationException[1];
 		assertThatThrownBy(() -> {
@@ -249,7 +249,7 @@ class CablecarScenarioValidatorTest {
 
 	@Test
 	void theShortWindowsOfTheS3FixtureAreWarnedAbout() {
-		CablecarSpecification s3 = CablecarReader.read(getClass().getResource("/cablecar/fixture-s3.xml"));
+		CablecarSpecification s3 = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/fixture-s3.xml"));
 		assertThat(CablecarScenarioValidator.warnings(s3)).extracting(ValidationProblem::code, ValidationProblem::location)
 				.containsExactly(tuple(Code.BOARDING_BUDGET, "route AB, stop A"));
 	}
@@ -627,7 +627,7 @@ class CablecarScenarioValidatorTest {
 		Files.writeString(file, text.replace(b, "alightingProfile=\"alight\" boardingProfile=\"board\" waitingAreaCapacity=\"auto\"/>"),
 				StandardCharsets.UTF_8);
 		URL url = file.toUri().toURL();
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOfSatisfying(CablecarValidationException.class,
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOfSatisfying(CablecarValidationException.class,
 				e -> assertThat(e.problems()).extracting(ValidationProblem::code, ValidationProblem::location)
 						.containsExactly(tuple(Code.WAITING_AREA, "line L1, route AC, stop B"),
 								tuple(Code.WAITING_AREA, "line L1, route CA, stop B")));

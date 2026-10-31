@@ -36,8 +36,8 @@ import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.population.Population;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
-import org.matsim.contrib.cablecar.io.CablecarReader;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
@@ -89,9 +89,9 @@ class GeometryInvarianceTest {
 		String output = utils.getOutputDirectory() + name + "/";
 		Config config = CreateCablecarGridExample.createConfig(output, "grid-cablecar.xml");
 		if (withoutGeometry) {
-			CablecarSpecification spec = CablecarReader.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
+			CablecarSpecification spec = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
 			String file = output + "without-geometry.xml";
-			CablecarWriter.write(stripGeometry(spec), file);
+			CablecarWriterXMLv1.write(stripGeometry(spec), file);
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(Path.of(file).toAbsolutePath().toString());
 		}
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteGeometry(writeGeometry);
