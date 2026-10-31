@@ -27,26 +27,27 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRowSink;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 
 /**
- * Waits per 15-minute bin of queue entry and stop facility. Every row counts in the queue entries of its bin; only
+ * Waits per bin of queue entry ({@code cablecar.analysis.binMinutes}, default 15 min) and stop facility. Every row counts in the queue entries of its bin; only
  * boarded rows count in the boardings and in the wait statistics, and censored rows also in the longest wait.
  * Statistics of an empty sample are {@code NaN}.
  */
 public final class WaitBins implements PassengerRowSink {
 
-	public static final int BIN_SECONDS = 900;
-
+	private final int binSeconds;
 	private final Map<String, String> lineOfRoute = new HashMap<>();
 	/** Rank of each stop in the order of the specification: lines, routes, then stops of the route. */
 	private final Map<StopKey, Integer> stopRank = new HashMap<>();
 	private final Map<CellKey, Cell> cells = new HashMap<>();
 
-	public WaitBins(CablecarSpecification spec) {
+	public WaitBins(CablecarSpecification spec, AnalysisSettings settings) {
+		this.binSeconds = settings.binSeconds();
 		int rank = 0;
 		for (Line line : spec.lines()) {
 			for (Route route : line.routes()) {
@@ -65,7 +66,7 @@ public final class WaitBins implements PassengerRowSink {
 			throw new NoSuchElementException(
 					"route '" + row.route() + "' has no stop at station '" + row.station() + "'");
 		}
-		int bin = (int) Math.floor(row.queueEntry() / BIN_SECONDS);
+		int bin = (int) Math.floor(row.queueEntry() / binSeconds);
 		Cell cell = cells.computeIfAbsent(new CellKey(stop, bin), k -> new Cell(row.stopFacility()));
 		cell.queueEntries++;
 		if (row.state() == PassengerRow.State.BOARDED) {
@@ -97,7 +98,7 @@ public final class WaitBins implements PassengerRowSink {
 	/**
 	 * Waits of one bin at one stop facility.
 	 *
-	 * @param bin index of the 15-minute bin of queue entry, {@code floor(queueEntry / 900)}
+	 * @param bin index of the bin of queue entry, {@code floor(queueEntry / binSeconds)}
 	 * @param queueEntries all passengers who entered the queue in the bin
 	 * @param boarded passengers of the bin who boarded
 	 * @param waitMean mean wait of the boarded passengers

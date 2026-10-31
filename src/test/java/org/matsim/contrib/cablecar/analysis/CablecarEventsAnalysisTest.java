@@ -38,6 +38,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.ActivityEndEvent;
@@ -135,7 +136,7 @@ class CablecarEventsAnalysisTest {
 		StationMeasures a = result.measures().get(0);
 		assertThat(a.censoredMinimumWaits()).containsExactly(2400.0);
 		assertThat(a.waits()).isEmpty();
-		StationEvaluation evaluation = CablecarEvaluator.evaluate(result.measures(), spec).get(0);
+		StationEvaluation evaluation = CablecarEvaluator.evaluate(result.measures(), spec, AnalysisSettings.DEFAULTS).get(0);
 		assertThat(evaluation.maxWait()).isEqualTo(2400.0);
 		assertThat(evaluation.gradeShares()[Grade.F.ordinal()]).isEqualTo(1.0);
 		assertThat(a.minutes().stream().mapToInt(m -> m.entriesByGrade()[Grade.F.ordinal()]).sum()).isEqualTo(1);
@@ -229,7 +230,7 @@ class CablecarEventsAnalysisTest {
 
 	@Test
 	void rowsWaitForTheEndOfTheTrip() {
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index, AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0, rows::add);
 		EventsManager events = eventsFor(analysis);
 		process(events, activityEnd(0, "p1", "h"), waits(0, "p1"), boarding(10, "p1", 10, 11), enters(11, "p1"), departs(12));
@@ -385,7 +386,7 @@ class CablecarEventsAnalysisTest {
 
 	private CablecarEventsAnalysis started() {
 		rows.clear();
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index, AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0, rows::add);
 		return analysis;
 	}
@@ -479,7 +480,7 @@ class CablecarEventsAnalysisTest {
 			boarding(10, "p1", 10, 11), enters(11, "p1"),
 			walkedIn(20, "p2", 0, 10), boarding(20, "p2", 20, 21));
 
-		StationEvaluation a = CablecarEvaluator.evaluate(result.measures(), spec).get(0);
+		StationEvaluation a = CablecarEvaluator.evaluate(result.measures(), spec, AnalysisSettings.DEFAULTS).get(0);
 		// 1.2 m^2 for the one person inside is grade A; for both of them it would be 0.6 m^2, grade D
 		assertThat(a.areaPerPersonAtPeak().getAsDouble()).isEqualTo(1.2);
 		assertThat(a.areaGrade()).contains(Grade.A);
@@ -526,7 +527,7 @@ class CablecarEventsAnalysisTest {
 
 	private Result run(double endTime, Event... events) {
 		rows.clear();
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index, AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0, rows::add);
 		EventsManager manager = eventsFor(analysis);
 		process(manager, events);

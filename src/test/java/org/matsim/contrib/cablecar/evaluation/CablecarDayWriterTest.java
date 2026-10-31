@@ -37,6 +37,7 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.FacilityOperation;
@@ -77,13 +78,13 @@ class CablecarDayWriterTest {
 	@Test
 	void binsHaveNoGaps() throws IOException {
 		String boardings = utils.getOutputDirectory() + CablecarDayWriter.BOARDINGS_FILE;
-		CablecarDayWriter.writeBoardings(rides, boardings, ";");
+		CablecarDayWriter.writeBoardings(rides, boardings, ";", AnalysisSettings.DEFAULTS);
 		assertThat(parse(boardings, ";")).filteredOn(r -> r.get("stopFacility").equals("cc_AC_A"))
 				.extracting(r -> r.get("time"), r -> r.get("boardings"))
 				.containsExactly(tuple("06:00:00", "3"), tuple("06:15:00", "0"), tuple("06:30:00", "1"));
 
 		String waits = utils.getOutputDirectory() + CablecarDayWriter.WAITS_FILE;
-		CablecarDayWriter.writeWaits(waitBins, waits, ";");
+		CablecarDayWriter.writeWaits(waitBins, waits, ";", AnalysisSettings.DEFAULTS);
 		assertThat(parse(waits, ";").get(1).get("waitMean")).isEmpty(); // 06:15 has nobody
 
 		String loads = utils.getOutputDirectory() + CablecarDayWriter.SECTION_LOADS_FILE;
@@ -91,6 +92,21 @@ class CablecarDayWriterTest {
 		assertThat(parse(loads, ";")).extracting(r -> r.get("time"), r -> r.get("passengers"), r -> r.get("capacity"))
 				.containsExactly(tuple("06:00:00", "900", "3000"), tuple("07:00:00", "0", "3000"),
 						tuple("08:00:00", "300", "3000"));
+	}
+
+	@Test
+	void theConfiguredBinWidthSetsTheTimes() throws IOException {
+		String boardings = utils.getOutputDirectory() + "half-hour-" + CablecarDayWriter.BOARDINGS_FILE;
+		CablecarDayWriter.writeBoardings(rides, boardings, ";", new AnalysisSettings(AnalysisSettings.DEFAULTS.waitBoundsMinutes(), AnalysisSettings.DEFAULTS.areaBoundsSquareMeters(), 30, 30,
+				java.util.Optional.empty(), true, true, true));
+		assertThat(parse(boardings, ";")).filteredOn(r -> r.get("stopFacility").equals("cc_AC_A"))
+				.extracting(r -> r.get("time"), r -> r.get("boardings"))
+				.containsExactly(tuple("12:00:00", "3"), tuple("12:30:00", "0"), tuple("13:00:00", "1"));
+
+		String waits = utils.getOutputDirectory() + "half-hour-" + CablecarDayWriter.WAITS_FILE;
+		CablecarDayWriter.writeWaits(waitBins, waits, ";", new AnalysisSettings(AnalysisSettings.DEFAULTS.waitBoundsMinutes(), AnalysisSettings.DEFAULTS.areaBoundsSquareMeters(), 30, 30,
+				java.util.Optional.empty(), true, true, true));
+		assertThat(parse(waits, ";")).extracting(r -> r.get("time")).containsExactly("12:00:00", "12:30:00", "13:00:00");
 	}
 
 	@Test

@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
@@ -249,7 +250,7 @@ class CompanionsTest {
 
 		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(CablecarServiceIndex.build(
 				(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
-				scenario.getTransitSchedule()));
+				scenario.getTransitSchedule()), AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0, row -> {
 		});
 		EventsManager manager = EventsUtils.createEventsManager();

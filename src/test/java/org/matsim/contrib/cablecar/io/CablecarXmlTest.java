@@ -505,6 +505,9 @@ class CablecarXmlTest {
 		assertThat(written).contains("waitingAreaCapacity=\"133\"", "waitingAreaCapacity=\"25\"", "walkInSeconds=\"4.0\"")
 				.doesNotContain("auto").containsOnlyOnce("walkInSeconds");
 		assertThat(CablecarReader.read(fileUrl(out))).isEqualTo(spec);
+
+		// cablecar.autoAreaPerPersonSquareMeters: at 0.5 m² per person, 40 m² hold 80
+		assertThat(CablecarReader.read(url, 0.5).lines().get(0).routes().get(1).stops().get(0).waitingAreaCapacity()).hasValue(80);
 	}
 
 	@Test

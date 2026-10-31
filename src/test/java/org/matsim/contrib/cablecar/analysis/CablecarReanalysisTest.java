@@ -250,6 +250,34 @@ class CablecarReanalysisTest {
 		assertThat(out).doesNotExist();
 	}
 
+	/**
+	 * The settings of the analysis come from the run's output config (here a bin of 30 min), so the files still equal the live
+	 * ones; a {@code --config:} argument overrides them.
+	 */
+	@Test
+	void theReanalysisTakesTheSettingsOfTheRunAndTheOverrides() throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "bin30", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getAnalysisParameters().setBinMinutes(30);
+		config.controller().setLastIteration(1);
+		config.controller().setWriteEventsInterval(1);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), "bin30");
+
+		Path same = Path.of(utils.getOutputDirectory(), "re-same");
+		CablecarReanalysis.main(new String[] { "--run", run.toString(), "--iterations", "0,1", "--out", same.toString() });
+		assertThat(compare(run, same, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+
+		Path other = Path.of(utils.getOutputDirectory(), "re-other");
+		CablecarReanalysis.main(new String[] { "--run", run.toString(), "--iterations", "1", "--out", other.toString(),
+			"--config:cablecar.analysis[*=*].binMinutes=60", "--config:cablecar.writePassengerFile=false" });
+		assertThat(other.resolve("it.1/1.cablecar_passengers.csv.gz")).doesNotExist();
+		List<String> times = Files.readAllLines(other.resolve("it.1/1.cablecar_boardings.csv")).stream().skip(1)
+			.map(line -> line.split(";")[4]).distinct().toList();
+		assertThat(times).isNotEmpty().allMatch(t -> t.endsWith(":00:00"));
+	}
+
 	/** A grid run of two iterations with events in both; returns its directory. */
 	private Path liveRun(String name, String runId, String delimiter) throws IOException {
 		return liveRun(name, runId, delimiter, 13);

@@ -38,6 +38,7 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
@@ -172,7 +173,7 @@ class GridKpiTest {
 		assertThat(sumColumn(iterationFile("sampled", 0, "cablecar_waits.csv"), "queueEntries")).isEqualTo(queueEntries);
 		CablecarRideAnalysis rideAnalysis = new CablecarRideAnalysis(CablecarServiceIndex.build(
 			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
-			scenario.getTransitSchedule()), scenario);
+			scenario.getTransitSchedule()), scenario, AnalysisSettings.DEFAULTS);
 		rideAnalysis.startIteration(0);
 		EventsManager manager = EventsUtils.createEventsManager();
 		manager.addHandler(rideAnalysis);
@@ -227,6 +228,22 @@ class GridKpiTest {
 			}
 			assertThat(cablecarFiles("nographs/ITERS/it." + it)).isNotEmpty().noneMatch(n -> n.endsWith(".png"));
 		}
+	}
+
+	/** cablecar.writePassengerFile, writeTrajectories and writeVehicleAnimation switch their files off one by one. */
+	@Test
+	void outputSwitchesLeaveTheirFilesOut() {
+		Config config = config("switches", "fixture-6seat.xml");
+		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		group.setWritePassengerFile(false);
+		group.setWriteTrajectories(false);
+		group.setWriteVehicleAnimation(false);
+		run("switches", config, 13);
+
+		assertThat(cablecarFiles("switches/ITERS/it.0")).contains("0.cablecar_stations.csv", "0.cablecar_waits.csv")
+			.doesNotContain("0.cablecar_passengers.csv.gz", "0.cablecar_trajectories.json", "0.cablecar_vehicles.json.gz");
+		assertThat(parse(iterationFile("switches", 0, "cablecar_waits.csv"), ";"))
+			.extracting(r -> Integer.parseInt(r.get("queueEntries"))).contains(13);
 	}
 
 	@Test

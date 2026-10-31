@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import org.junit.jupiter.api.Test;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
@@ -70,6 +71,23 @@ class CablecarEvaluatorTest {
 		StationEvaluation e = evaluate(measures("A", 0, List.of(), minutes, 0.0), spec(8, 8, OptionalDouble.empty()));
 
 		assertThat(e.peakHourStartMinute()).isEqualTo(100);
+	}
+
+	@Test
+	void theConfiguredPeakWindowChoosesThePeak() {
+		List<MinuteStats> minutes = new ArrayList<>();
+		minutes.add(minute(0, 30, 0, 0, new int[6]));
+		for (int m = 100; m <= 159; m++) {
+			minutes.add(minute(m, 1, 0, 0, new int[6]));
+		}
+		AnalysisSettings halfHour = new AnalysisSettings(AnalysisSettings.DEFAULTS.waitBoundsMinutes(),
+				AnalysisSettings.DEFAULTS.areaBoundsSquareMeters(), 30, 15, Optional.empty(), true, true, true);
+
+		// 30 entries in every 30-minute window from minute 100 on tie with minute 0: the earliest wins
+		StationEvaluation e = CablecarEvaluator.evaluate(List.of(measures("A", 0, List.of(), minutes, 0.0)),
+				spec(8, 8, OptionalDouble.empty()), halfHour).get(0);
+
+		assertThat(e.peakHourStartMinute()).isEqualTo(0);
 	}
 
 	@Test
@@ -223,6 +241,6 @@ class CablecarEvaluatorTest {
 	}
 
 	private static StationEvaluation evaluate(StationMeasures m, CablecarSpecification spec) {
-		return CablecarEvaluator.evaluate(List.of(m), spec).get(0);
+		return CablecarEvaluator.evaluate(List.of(m), spec, AnalysisSettings.DEFAULTS).get(0);
 	}
 }

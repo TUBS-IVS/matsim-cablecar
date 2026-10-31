@@ -43,6 +43,7 @@ import org.matsim.api.core.v01.events.handler.ActivityStartEventHandler;
 import org.matsim.api.core.v01.events.handler.PersonEntersVehicleEventHandler;
 import org.matsim.api.core.v01.events.handler.TransitDriverStartsEventHandler;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService;
 import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService.Grade;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures;
@@ -165,9 +166,11 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	private int lateEvents;
 	private int unmatchedEvents;
 	private final CablecarServiceIndex index;
+	private final AnalysisSettings settings;
 
 	@Inject
-	public CablecarEventsAnalysis(CablecarServiceIndex index) {
+	public CablecarEventsAnalysis(CablecarServiceIndex index, AnalysisSettings settings) {
+		this.settings = settings;
 		this.index = index;
 		this.horizon = index.maxBoardingWindow() + 1;
 		for (RouteTemplate route : index.routes()) {
@@ -482,7 +485,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			e.facility.censoredMinimumWaits.add(wait);
 			// K8: a censored wait counts in the LOS shares as a lower bound; the 60-minute trip rule needs a closed
 			// trip, so it is skipped
-			Grade grade = FlesserLevelOfService.waitingTime(wait);
+			Grade grade = FlesserLevelOfService.waitingTime(settings, wait);
 			MinuteAccumulator minute = e.facility.minute(minuteOf(e.entry));
 			minute.entriesByGrade[grade.ordinal()]++;
 			minute.maxWait = Math.max(minute.maxWait, wait);
@@ -545,7 +548,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		if (Double.isNaN(tripDuration)) {
 			f.waitsOfOpenTrips++;
 		} else if (tripDuration < FlesserLevelOfService.MAX_TRIP_SECONDS) {
-			Grade grade = FlesserLevelOfService.waitingTime(wait);
+			Grade grade = FlesserLevelOfService.waitingTime(settings, wait);
 			m.entriesByGrade[grade.ordinal()]++;
 			los = grade.name();
 		} else {

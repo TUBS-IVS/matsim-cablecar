@@ -28,6 +28,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarTrajectoryExporter;
 import org.matsim.contrib.cablecar.analysis.MobsimEndTime;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.costs.CostModule;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryListener;
@@ -70,8 +71,12 @@ public final class CablecarModule extends AbstractModule {
 		}
 	}
 
-	/** The analysis handlers, the mobsim end time and the analysis listener; none of them is bound with the switch off. */
+	/**
+	 * The analysis handlers, the mobsim end time and the analysis listener, and the {@link AnalysisSettings} of the config;
+	 * none of them is bound with the switch off.
+	 */
 	private void installAnalysis() {
+		bind(AnalysisSettings.class).toInstance(AnalysisSettings.of(getConfig()));
 		bind(CablecarEventsAnalysis.class).in(Singleton.class);
 		addEventHandlerBinding().to(CablecarEventsAnalysis.class);
 		bind(CablecarRideAnalysis.class).in(Singleton.class);

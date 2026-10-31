@@ -22,13 +22,18 @@ package org.matsim.contrib.cablecar.config;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
-/** The {@code cablecar} config group. */
+/**
+ * The {@code cablecar} config group, with the parameter sets {@code fare} (the pt fare) and {@code analysis} (the settings of
+ * the analysis; it is always there, with today's values as defaults, so that {@code --config:cablecar.analysis[*=*].<param>}
+ * finds it).
+ */
 public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 	public static final String GROUP_NAME = "cablecar";
@@ -47,6 +52,13 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private static final String OUTSIDE_WAITING_UTILS_PER_HOUR = "outsideWaitingUtilsPerHour";
 	private static final String SAMPLE_SIZE = "sampleSize";
 	private static final String COSTS_FILE = "costsFile";
+	private static final String AUTO_AREA_PER_PERSON = "autoAreaPerPersonSquareMeters";
+	private static final String WRITE_PASSENGER_FILE = "writePassengerFile";
+	private static final String WRITE_TRAJECTORIES = "writeTrajectories";
+	private static final String WRITE_VEHICLE_ANIMATION = "writeVehicleAnimation";
+
+	/** The area per waiting person that resolves {@code waitingAreaCapacity="auto"} by default, Flesser's LOS D bound. */
+	public static final double DEFAULT_AUTO_AREA_PER_PERSON = 0.30;
 
 	private String cablecarFile;
 	private int writeAnalysisInterval = 1;
@@ -56,9 +68,14 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private double outsideWaitingUtilsPerHour = 0;
 	private double sampleSize = 1.0;
 	private String costsFile;
+	private double autoAreaPerPersonSquareMeters = DEFAULT_AUTO_AREA_PER_PERSON;
+	private boolean writePassengerFile = true;
+	private boolean writeTrajectories = true;
+	private boolean writeVehicleAnimation = true;
 
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
+		super.addParameterSet(new AnalysisParameterSet());
 	}
 
 	@Override
@@ -81,9 +98,19 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		comments.put(SAMPLE_SIZE, "The population sample f in [" + MIN_SAMPLE_SIZE + ", 1] (design section 11). Below 1, "
 				+ "every agent who joins a cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, "
 				+ "take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. "
-				+ "Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least 0.001 (999 companions per agent). Default: 1.");
+				+ "Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least " + MIN_SAMPLE_SIZE + " ("
+				+ Math.round(1 / MIN_SAMPLE_SIZE - 1) + " companions per agent). Default: 1.");
 		comments.put(COSTS_FILE, "Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces "
 				+ "the shipped defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults.");
+		comments.put(AUTO_AREA_PER_PERSON, "Square meters per waiting person that resolve waitingAreaCapacity=\"auto\" of the cable car "
+				+ "file: the capacity is floor(waitingAreaSquareMeters / this). Above 0. Default: " + DEFAULT_AUTO_AREA_PER_PERSON
+				+ " (Flesser's LOS D bound).");
+		comments.put(WRITE_PASSENGER_FILE, "Write cablecar_passengers.csv.gz in the iterations that write the analysis files. "
+				+ "Default: true.");
+		comments.put(WRITE_TRAJECTORIES, "Write the cabin trajectories (cablecar_trajectories.json) in the iterations that write the "
+				+ "analysis files. Default: true.");
+		comments.put(WRITE_VEHICLE_ANIMATION, "Write the cabin animation (cablecar_vehicles.json.gz) in the iterations that write the "
+				+ "analysis files; the dashboard needs it. Default: true.");
 		return comments;
 	}
 
@@ -174,24 +201,85 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		this.sampleSize = sampleSize;
 	}
 
+	@StringGetter(AUTO_AREA_PER_PERSON)
+	public double getAutoAreaPerPersonSquareMeters() {
+		return autoAreaPerPersonSquareMeters;
+	}
+
+	@StringSetter(AUTO_AREA_PER_PERSON)
+	public void setAutoAreaPerPersonSquareMeters(double autoAreaPerPersonSquareMeters) {
+		if (!(autoAreaPerPersonSquareMeters > 0) || !Double.isFinite(autoAreaPerPersonSquareMeters)) {
+			throw new IllegalArgumentException("config parameter " + GROUP_NAME + "." + AUTO_AREA_PER_PERSON
+					+ " must be a finite number above 0, but is " + autoAreaPerPersonSquareMeters);
+		}
+		this.autoAreaPerPersonSquareMeters = autoAreaPerPersonSquareMeters;
+	}
+
+	@StringGetter(WRITE_PASSENGER_FILE)
+	public boolean isWritePassengerFile() {
+		return writePassengerFile;
+	}
+
+	@StringSetter(WRITE_PASSENGER_FILE)
+	public void setWritePassengerFile(boolean writePassengerFile) {
+		this.writePassengerFile = writePassengerFile;
+	}
+
+	@StringGetter(WRITE_TRAJECTORIES)
+	public boolean isWriteTrajectories() {
+		return writeTrajectories;
+	}
+
+	@StringSetter(WRITE_TRAJECTORIES)
+	public void setWriteTrajectories(boolean writeTrajectories) {
+		this.writeTrajectories = writeTrajectories;
+	}
+
+	@StringGetter(WRITE_VEHICLE_ANIMATION)
+	public boolean isWriteVehicleAnimation() {
+		return writeVehicleAnimation;
+	}
+
+	@StringSetter(WRITE_VEHICLE_ANIMATION)
+	public void setWriteVehicleAnimation(boolean writeVehicleAnimation) {
+		this.writeVehicleAnimation = writeVehicleAnimation;
+	}
+
 	@Override
 	public ConfigGroup createParameterSet(String type) {
 		if (FareParameterSet.TYPE.equals(type)) {
 			return new FareParameterSet();
 		}
+		if (AnalysisParameterSet.TYPE.equals(type)) {
+			return new AnalysisParameterSet();
+		}
 		throw new IllegalArgumentException("the config group " + GROUP_NAME + " has no parameter set of type " + type);
 	}
 
+	/**
+	 * Adds the {@code fare} set, of which there may be one, or the {@code analysis} set, which replaces the one the group has
+	 * (the defaults, or one added before).
+	 */
 	@Override
 	public void addParameterSet(ConfigGroup set) {
+		if (set instanceof AnalysisParameterSet) {
+			clearParameterSetsForType(AnalysisParameterSet.TYPE);
+			super.addParameterSet(set);
+			return;
+		}
 		if (!(set instanceof FareParameterSet)) {
 			throw new IllegalArgumentException("the config group " + GROUP_NAME + " takes parameter sets of type "
-					+ FareParameterSet.TYPE + " only, but got " + set.getName());
+					+ FareParameterSet.TYPE + " and " + AnalysisParameterSet.TYPE + " only, but got " + set.getName());
 		}
 		if (!getParameterSets(FareParameterSet.TYPE).isEmpty()) {
 			throw new IllegalStateException("the config group " + GROUP_NAME + " takes one parameter set of type " + FareParameterSet.TYPE);
 		}
 		super.addParameterSet(set);
+	}
+
+	/** The {@code analysis} parameter set; the group always has one. */
+	public AnalysisParameterSet getAnalysisParameters() {
+		return (AnalysisParameterSet) getParameterSets(AnalysisParameterSet.TYPE).iterator().next();
 	}
 
 	/** The {@code fare} parameter set, or a default one (fare off) if the config has none. */
@@ -234,11 +322,16 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		private static final String CABLECAR_SURCHARGE = "cablecarSurcharge";
 		private static final String SURCHARGE_IN_ROUTING = "surchargeInRouting";
 		private static final String TRANSACTION_PARTNER = "transactionPartner";
+		private static final String CLASS_ATTRIBUTE = "classAttribute";
+
+		/** The person attribute that the fare classes read by default. */
+		public static final String DEFAULT_CLASS_ATTRIBUTE = "age";
 
 		private double fare;
 		private double cablecarSurcharge;
 		private boolean surchargeInRouting = true;
 		private String transactionPartner = "pt operator";
+		private String classAttribute = DEFAULT_CLASS_ATTRIBUTE;
 
 		public FareParameterSet() {
 			super(TYPE);
@@ -251,6 +344,8 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			comments.put(CABLECAR_SURCHARGE, "Extra money per pt trip with at least one cable car ride. Default: 0.");
 			comments.put(SURCHARGE_IN_ROUTING, "Whether the pt router sees the surcharge. Default: true.");
 			comments.put(TRANSACTION_PARTNER, "The transaction partner written into the money events. Default: pt operator.");
+			comments.put(CLASS_ATTRIBUTE, "The person attribute, a whole number, whose value selects the fareClass (minAge to maxAge). "
+					+ "Default: " + DEFAULT_CLASS_ATTRIBUTE + ".");
 			return comments;
 		}
 
@@ -294,6 +389,20 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			this.transactionPartner = transactionPartner;
 		}
 
+		@StringGetter(CLASS_ATTRIBUTE)
+		public String getClassAttribute() {
+			return classAttribute;
+		}
+
+		@StringSetter(CLASS_ATTRIBUTE)
+		public void setClassAttribute(String classAttribute) {
+			if (classAttribute == null || classAttribute.isBlank()) {
+				throw new IllegalArgumentException("config parameter " + GROUP_NAME + "." + TYPE + "." + CLASS_ATTRIBUTE
+						+ " must name a person attribute, but is '" + classAttribute + "'");
+			}
+			this.classAttribute = classAttribute;
+		}
+
 		/**
 		 * True if the fare, the cable car surcharge or the fare of a {@code fareClass} is above 0: only then is a fare handler
 		 * needed. A general fare of 0 with a class that pays (say, adults only) charges that class.
@@ -329,7 +438,10 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		}
 	}
 
-	/** A fare by age, the parameter set {@code fareClass} of {@code fare}. The age is the person attribute {@code age}. */
+	/**
+	 * A fare by age, the parameter set {@code fareClass} of {@code fare}. The age is the person attribute that
+	 * {@code fare.classAttribute} names, {@code age} by default.
+	 */
 	public static final class FareClassParameterSet extends ReflectiveConfigGroup {
 
 		public static final String TYPE = "fareClass";
@@ -383,6 +495,147 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		@StringSetter(FARE)
 		public void setFare(double fare) {
 			this.fare = fare;
+		}
+	}
+
+	/**
+	 * The settings of the analysis, the parameter set {@code analysis}; the defaults are the values of the analysis before it
+	 * had settings, so its files stay the same. {@link AnalysisSettings#of} turns it, with the output switches of the group,
+	 * into the settings the analysis classes take. Every setter checks its value and names the parameter if it is wrong.
+	 */
+	public static final class AnalysisParameterSet extends ReflectiveConfigGroup {
+
+		public static final String TYPE = "analysis";
+
+		private static final String WAIT_BOUNDS = "waitBoundsMinutes";
+		private static final String AREA_BOUNDS = "areaBoundsSquareMeters";
+		private static final String PEAK_WINDOW = "peakWindowMinutes";
+		private static final String BIN = "binMinutes";
+		private static final String MODE_SHIFT_BASELINE_TRIPS = "modeShiftBaselineTrips";
+
+		private List<Double> waitBoundsMinutes = AnalysisSettings.DEFAULTS.waitBoundsMinutes();
+		private List<Double> areaBoundsSquareMeters = AnalysisSettings.DEFAULTS.areaBoundsSquareMeters();
+		private int peakWindowMinutes = AnalysisSettings.DEFAULTS.peakWindowMinutes();
+		private int binMinutes = AnalysisSettings.DEFAULTS.binMinutes();
+		private String modeShiftBaselineTrips;
+
+		public AnalysisParameterSet() {
+			super(TYPE);
+		}
+
+		@Override
+		public Map<String, String> getComments() {
+			Map<String, String> comments = super.getComments();
+			comments.put(WAIT_BOUNDS, "The waits in minutes at which Flesser's waiting time grades B, C, D, E and F begin: 5 values, "
+					+ "comma-separated, strictly ascending, above 0. Default: " + format(AnalysisSettings.DEFAULTS.waitBoundsMinutes()) + ".");
+			comments.put(AREA_BOUNDS, "The square meters per waiting person down to which Flesser's area grades A, B, C, D and E reach: "
+					+ "5 values, comma-separated, strictly descending, above 0. The fourth, the LOS D bound, also gives the required area. "
+					+ "Default: " + format(AnalysisSettings.DEFAULTS.areaBoundsSquareMeters()) + ".");
+			comments.put(PEAK_WINDOW, "Length in minutes of the peak window of a station, the window with the most queue entries. "
+					+ "Above 0. Default: " + AnalysisSettings.DEFAULTS.peakWindowMinutes() + ".");
+			comments.put(BIN, "Width in minutes of the bins of cablecar_boardings.csv and cablecar_waits.csv and their charts. Above 0. "
+					+ "Default: " + AnalysisSettings.DEFAULTS.binMinutes() + ".");
+			comments.put(MODE_SHIFT_BASELINE_TRIPS, "Path, relative to the config file, to the output_trips.csv.gz of a reference run "
+					+ "(for example the run without the cable car): the mode before of a cable car trip is then the main_mode of the "
+					+ "trip with the same person and trip_number there. Default: none, the trips of the first iteration of the run.");
+			return comments;
+		}
+
+		@StringGetter(WAIT_BOUNDS)
+		public String getWaitBoundsMinutes() {
+			return format(waitBoundsMinutes);
+		}
+
+		@StringSetter(WAIT_BOUNDS)
+		public void setWaitBoundsMinutes(String waitBoundsMinutes) {
+			List<Double> values = parse(WAIT_BOUNDS, waitBoundsMinutes);
+			AnalysisSettings.checkBounds(name(WAIT_BOUNDS), values, true);
+			this.waitBoundsMinutes = values;
+		}
+
+		@StringGetter(AREA_BOUNDS)
+		public String getAreaBoundsSquareMeters() {
+			return format(areaBoundsSquareMeters);
+		}
+
+		@StringSetter(AREA_BOUNDS)
+		public void setAreaBoundsSquareMeters(String areaBoundsSquareMeters) {
+			List<Double> values = parse(AREA_BOUNDS, areaBoundsSquareMeters);
+			AnalysisSettings.checkBounds(name(AREA_BOUNDS), values, false);
+			this.areaBoundsSquareMeters = values;
+		}
+
+		@StringGetter(PEAK_WINDOW)
+		public int getPeakWindowMinutes() {
+			return peakWindowMinutes;
+		}
+
+		@StringSetter(PEAK_WINDOW)
+		public void setPeakWindowMinutes(int peakWindowMinutes) {
+			AnalysisSettings.checkPositive(name(PEAK_WINDOW), peakWindowMinutes);
+			this.peakWindowMinutes = peakWindowMinutes;
+		}
+
+		@StringGetter(BIN)
+		public int getBinMinutes() {
+			return binMinutes;
+		}
+
+		@StringSetter(BIN)
+		public void setBinMinutes(int binMinutes) {
+			AnalysisSettings.checkPositive(name(BIN), binMinutes);
+			this.binMinutes = binMinutes;
+		}
+
+		@StringGetter(MODE_SHIFT_BASELINE_TRIPS)
+		public String getModeShiftBaselineTrips() {
+			return modeShiftBaselineTrips;
+		}
+
+		/** Blank, {@code null} or the text {@code null} (how a config file writes none) is none. */
+		@StringSetter(MODE_SHIFT_BASELINE_TRIPS)
+		public void setModeShiftBaselineTrips(String modeShiftBaselineTrips) {
+			this.modeShiftBaselineTrips = modeShiftBaselineTrips == null || modeShiftBaselineTrips.isBlank()
+					|| modeShiftBaselineTrips.equals("null") ? null : modeShiftBaselineTrips.trim();
+		}
+
+		/** Resolves {@code modeShiftBaselineTrips} against the config file's location, or null if there is none. */
+		public URL getModeShiftBaselineTripsURL(URL configContext) {
+			return modeShiftBaselineTrips == null ? null : getInputFileURL(configContext, modeShiftBaselineTrips);
+		}
+
+		List<Double> waitBounds() {
+			return waitBoundsMinutes;
+		}
+
+		List<Double> areaBounds() {
+			return areaBoundsSquareMeters;
+		}
+
+		private static String name(String parameter) {
+			return GROUP_NAME + "." + TYPE + "." + parameter;
+		}
+
+		private static List<Double> parse(String parameter, String text) {
+			List<Double> values = new ArrayList<>();
+			for (String part : (text == null ? "" : text).split(",")) {
+				try {
+					values.add(Double.parseDouble(part.trim()));
+				} catch (NumberFormatException e) {
+					throw new IllegalArgumentException("config parameter " + name(parameter) + " must be comma-separated numbers, but is '"
+							+ text + "'", e);
+				}
+			}
+			return List.copyOf(values);
+		}
+
+		/** The values comma-separated; a whole number without decimals. */
+		static String format(List<Double> values) {
+			List<String> parts = new ArrayList<>();
+			for (double v : values) {
+				parts.add(v == Math.rint(v) && Math.abs(v) < 1e15 ? String.format(Locale.ROOT, "%d", (long) v) : Double.toString(v));
+			}
+			return String.join(",", parts);
 		}
 	}
 }

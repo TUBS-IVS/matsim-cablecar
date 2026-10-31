@@ -235,6 +235,26 @@ class PtFareHandlerTest {
 		assertThat(amounts("anyone")).containsExactly(-1.5);
 	}
 
+	/** cablecar.fare.classAttribute names the attribute that selects the class; age then plays no part. */
+	@Test
+	void fareClassesFollowTheConfiguredAttribute() {
+		FareParameterSet fare = fareSet(1.5, 0);
+		fare.setClassAttribute("ageGroup");
+		addClass(fare, 65, 200, 0.75);
+		init(fare);
+		Person byGroup = scenario.getPopulation().getFactory().createPerson(person("byGroup"));
+		byGroup.getAttributes().putAttribute("ageGroup", 70);
+		scenario.getPopulation().addPerson(byGroup);
+		addPerson("byAge", 70);
+		for (String id : List.of("byGroup", "byAge")) {
+			busRide(id, 100);
+			activity(id, 200, "w");
+		}
+
+		assertThat(amounts("byGroup")).containsExactly(-0.75);
+		assertThat(amounts("byAge")).containsExactly(-1.5);
+	}
+
 	private void addPerson(String id, Integer age) {
 		Person p = scenario.getPopulation().getFactory().createPerson(person(id));
 		if (age != null) {
