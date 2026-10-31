@@ -61,7 +61,7 @@ LOS_GRADES = list(LOS_COLOURS)
 
 def wait_bounds_min(settings) -> list:
     """The waits in minutes at which the grades A to F begin, from 0: the wait bounds of a run's analysis settings
-    (runio.AnalysisSettings, from cablecar.analysis.waitBoundsMinutes; by default those of Flesser, Shalaby & Friedrich
+    (runio.AnalysisSettings, from cablecar.evaluation.waitBoundsMinutes; by default those of Flesser, Shalaby & Friedrich
     (2024), Table 3)."""
     return [0, *settings.wait_bounds_min]
 

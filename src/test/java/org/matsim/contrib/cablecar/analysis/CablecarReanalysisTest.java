@@ -257,7 +257,7 @@ class CablecarReanalysisTest {
 	@Test
 	void theReanalysisTakesTheSettingsOfTheRunAndTheOverrides() throws IOException {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "bin30", "fixture-6seat.xml");
-		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getAnalysisParameters().setBinMinutes(30);
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getEvaluationParameters().setBinMinutes(30);
 		config.controller().setLastIteration(1);
 		config.controller().setWriteEventsInterval(1);
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
@@ -271,11 +271,48 @@ class CablecarReanalysisTest {
 
 		Path other = Path.of(utils.getOutputDirectory(), "re-other");
 		CablecarReanalysis.main(new String[] { "--run", run.toString(), "--iterations", "1", "--out", other.toString(),
-			"--config:cablecar.analysis[*=*].binMinutes=60", "--config:cablecar.writePassengerFile=false" });
+			"--config:cablecar.evaluation[*=*].binMinutes=60", "--config:cablecar.writePassengerFile=false" });
 		assertThat(other.resolve("it.1/1.cablecar_passengers.csv.gz")).doesNotExist();
 		List<String> times = Files.readAllLines(other.resolve("it.1/1.cablecar_boardings.csv")).stream().skip(1)
 			.map(line -> line.split(";")[4]).distinct().toList();
 		assertThat(times).isNotEmpty().allMatch(t -> t.endsWith(":00:00"));
+	}
+
+	/**
+	 * A relative {@code modeShiftBaselineTrips} is resolved against the directory of the config file; the output config holds the
+	 * resolved file, so the reanalysis uses the same baseline and its files equal the live ones (K2).
+	 */
+	@Test
+	void aRelativeBaselineIsResolvedAndTheReanalysisFindsIt() throws IOException {
+		Path input = Files.createDirectories(Path.of(utils.getOutputDirectory(), "relative-input", "reference"));
+		Path trips = input.resolve("output_trips.csv.gz");
+		try (java.io.Writer out = new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(Files.newOutputStream(trips)),
+				java.nio.charset.StandardCharsets.UTF_8)) {
+			StringBuilder rows = new StringBuilder("person;trip_number;main_mode\n");
+			for (int i = 0; i < 6; i++) {
+				rows.append("fixed_").append(i).append(";1;car\n");
+			}
+			out.write(rows.toString());
+		}
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "relative", "fixture-6seat.xml");
+		config.controller().setLastIteration(1);
+		config.controller().setWriteEventsInterval(1);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
+		// the scenario is loaded: from here the config file lies in relative-input
+		config.setContext(input.getParent().resolve("config.xml").toUri().toURL());
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getEvaluationParameters()
+			.setModeShiftBaselineTrips("reference/output_trips.csv.gz");
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), "relative");
+		List<String> modes = Files.readAllLines(run.resolve("cablecar_mode_shift.csv"));
+		assertThat(String.join("\n", modes)).contains(";car;").contains(";unknown;");
+		assertThat(Files.readString(run.resolve("output_config.xml"))).contains(trips.toUri().toURL().toString());
+
+		Path out = Path.of(utils.getOutputDirectory(), "relative-re");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
 	}
 
 	/** A grid run of two iterations with events in both; returns its directory. */

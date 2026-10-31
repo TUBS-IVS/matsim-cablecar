@@ -149,7 +149,7 @@ ANALYSIS_CONFIG = """<?xml version="1.0" encoding="UTF-8"?>
 	</module>
 	<module name="cablecar">
 		<param name="analysis" value="true" />
-		<parameterset type="analysis">
+		<parameterset type="evaluation">
 			<param name="waitBoundsMinutes" value="4,8,12.5,16,24" />
 			<param name="binMinutes" value="30" />
 		</parameterset>

@@ -215,7 +215,7 @@ class CablecarRideAnalysisTest {
 	}
 
 	/**
-	 * cablecar.analysis.modeShiftBaselineTrips: the mode before is the main_mode of the same person and trip_number in the
+	 * cablecar.evaluation.modeShiftBaselineTrips: the mode before is the main_mode of the same person and trip_number in the
 	 * reference run's trips, also in the first iteration; a trip it lacks or with an empty main_mode is unknown.
 	 */
 	@Test

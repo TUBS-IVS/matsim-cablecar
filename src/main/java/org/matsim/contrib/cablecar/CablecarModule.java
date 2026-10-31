@@ -19,8 +19,12 @@
 
 package org.matsim.contrib.cablecar;
 
+import java.net.URL;
+
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.analysis.CablecarAnalysisListener;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis;
@@ -39,6 +43,7 @@ import org.matsim.contrib.cablecar.service.ServiceDurationSource;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 
@@ -56,6 +61,8 @@ import org.matsim.core.controler.AbstractModule;
  * calls {@code CablecarSupplyBuilder.addCablecars(scenario)} before it creates the {@code Controler}.
  */
 public final class CablecarModule extends AbstractModule {
+
+	private static final Logger LOG = LogManager.getLogger(CablecarModule.class);
 
 	@Override
 	public void install() {
@@ -76,6 +83,7 @@ public final class CablecarModule extends AbstractModule {
 	 * none of them is bound with the switch off.
 	 */
 	private void installAnalysis() {
+		resolveModeShiftBaseline(getConfig());
 		bind(AnalysisSettings.class).toInstance(AnalysisSettings.of(getConfig()));
 		bind(CablecarEventsAnalysis.class).in(Singleton.class);
 		addEventHandlerBinding().to(CablecarEventsAnalysis.class);
@@ -90,6 +98,20 @@ public final class CablecarModule extends AbstractModule {
 		// the costs and the energy of the lines (design section 12); the analysis listener writes their files
 		install(new CostModule(false));
 		addControllerListenerBinding().to(CablecarAnalysisListener.class);
+	}
+
+	/**
+	 * Replaces a relative {@code cablecar.evaluation.modeShiftBaselineTrips} by the file it names, resolved against the
+	 * directory of the config file, so that the output config names the same file and a reanalysis finds it.
+	 */
+	public static void resolveModeShiftBaseline(Config config) {
+		CablecarConfigGroup.EvaluationParameterSet evaluation = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
+				.getEvaluationParameters();
+		URL trips = evaluation.getModeShiftBaselineTripsURL(config.getContext());
+		if (trips != null && !trips.toString().equals(evaluation.getModeShiftBaselineTrips())) {
+			LOG.info("cablecar.evaluation.modeShiftBaselineTrips {} resolved to {}", evaluation.getModeShiftBaselineTrips(), trips);
+			evaluation.setModeShiftBaselineTrips(trips.toString());
+		}
 	}
 
 	@Provides

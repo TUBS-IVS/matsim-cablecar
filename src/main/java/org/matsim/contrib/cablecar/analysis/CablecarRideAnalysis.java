@@ -106,7 +106,7 @@ import org.matsim.vehicles.Vehicle;
  * {@link #UNKNOWN} without legs. The mode before of a cable car trip is the mode of the same trip, by person and trip index,
  * in the baseline. By default the baseline holds the mode of every trip of the first iteration {@link #startIteration} is
  * called with, the trips still open at its end included; it is frozen at the next {@link #startIteration} and never cleared.
- * In the first iteration every cable car trip counts as {@link #CABLECAR}. With {@code cablecar.analysis.modeShiftBaselineTrips}
+ * In the first iteration every cable car trip counts as {@link #CABLECAR}. With {@code cablecar.evaluation.modeShiftBaselineTrips}
  * the baseline is instead the {@code main_mode} of the trips of a reference run's {@code output_trips.csv.gz}, by
  * {@code person} and {@code trip_number}, read once, and the first iteration has no exception. A trip missing from the
  * baseline counts as {@link #UNKNOWN}; {@link #finish} logs how many were found.
@@ -173,7 +173,7 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	 *
 	 * @param accessByCategory the boardings here by access category, a {@link TreeMap}
 	 * @param egressByCategory the alightings here by egress category, a {@link TreeMap}
-	 * @param boardingsPerBin boardings by {@code floor(time / binSeconds)} ({@code cablecar.analysis.binMinutes})
+	 * @param boardingsPerBin boardings by {@code floor(time / binSeconds)} ({@code cablecar.evaluation.binMinutes})
 	 * @param alightingsPerBin alightings by {@code floor(time / binSeconds)}
 	 */
 	public record FacilityRides(String lineId, String routeId, String stationId, Id<TransitStopFacility> facilityId,

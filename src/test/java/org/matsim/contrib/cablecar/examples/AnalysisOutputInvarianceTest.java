@@ -48,7 +48,8 @@ import org.matsim.testcases.MatsimTestUtils;
 /**
  * Analysis output invariance: the grid run of {@link DefaultsInvarianceTest} with the default configuration writes the same
  * analysis files, byte for byte, as the recorded ones. The fingerprint holds the SHA-256 of every {@code cablecar_*} and {@code output_cablecar*} file of
- * the output (the content of a gzip file, without its header); the charts (PNG) are left out. It pins that a default
+ * the output (the content of a gzip file, without its header). Not covered:
+ * the PNG charts and {@code output_config.xml}, which lists the new settings and so changes on purpose. It pins that a default
  * setting of the analysis keeps today's outputs.
  *
  * <p>A change that alters the outputs on purpose regenerates the file and says why in its commit message:

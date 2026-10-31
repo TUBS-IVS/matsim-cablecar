@@ -69,13 +69,15 @@ public final class RunFiles {
 	}
 
 	/**
-	 * The settings of the analysis in the run's {@code output_config.xml} (the parameter set {@code cablecar.analysis} and the
+	 * The settings of the analysis in the {@code output_config.xml} of the analysis files (a reanalysis writes its own), else
+	 * of the run (the parameter set {@code cablecar.evaluation} and the
 	 * output switches), or the defaults if the run has none. An output config that cannot be read also gives the defaults,
 	 * with a warning.
 	 */
 	public AnalysisSettings analysisSettings() {
 		if (settings == null) {
-			Optional<Path> config = runFile("output_config.xml");
+			// a reanalysis writes its effective config next to its files: it wins over the run's
+			Optional<Path> config = find(data, "output_config.xml", false).or(() -> runFile("output_config.xml"));
 			if (config.isEmpty()) {
 				LOG.info("{} has no output_config.xml: the dashboard uses the default settings of the analysis", run);
 				settings = AnalysisSettings.DEFAULTS;

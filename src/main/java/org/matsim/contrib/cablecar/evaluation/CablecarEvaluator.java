@@ -46,7 +46,7 @@ public final class CablecarEvaluator {
 
 	/**
 	 * Evaluates each facility, in the order of the measures, with the wait and area bounds and the peak window
-	 * ({@code cablecar.analysis.peakWindowMinutes}, default 60) of {@code settings}.
+	 * ({@code cablecar.evaluation.peakWindowMinutes}, default 60) of {@code settings}.
 	 */
 	public static List<StationEvaluation> evaluate(List<StationMeasures> measures, CablecarSpecification spec,
 			AnalysisSettings settings) {

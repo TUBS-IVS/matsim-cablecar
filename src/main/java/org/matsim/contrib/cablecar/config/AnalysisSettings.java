@@ -36,7 +36,7 @@ import org.matsim.core.config.ConfigUtils;
  * @param areaBoundsSquareMeters the square meters per waiting person down to which the area grades A to E reach; 5 values,
  *            strictly descending, above 0; the fourth (LOS D) also gives the required area
  * @param peakWindowMinutes the length of the peak window of a station, above 0
- * @param binMinutes the width of the bins of boardings and waits, above 0
+ * @param binMinutes the width of the bins of boardings and waits, a divisor of 60
  * @param modeShiftBaselineTrips the {@code output_trips.csv.gz} of a reference run that gives the mode before, or empty for the
  *            trips of the first iteration of the run
  * @param writePassengerFile whether {@code cablecar_passengers.csv.gz} is written
@@ -55,11 +55,11 @@ public record AnalysisSettings(List<Double> waitBoundsMinutes, List<Double> area
 			List.of(1.20, 0.90, 0.70, 0.30, 0.20), 60, 15, Optional.empty(), true, true, true);
 
 	public AnalysisSettings {
-		String prefix = CablecarConfigGroup.GROUP_NAME + "." + CablecarConfigGroup.AnalysisParameterSet.TYPE + ".";
+		String prefix = CablecarConfigGroup.GROUP_NAME + "." + CablecarConfigGroup.EvaluationParameterSet.TYPE + ".";
 		checkBounds(prefix + "waitBoundsMinutes", waitBoundsMinutes, true);
 		checkBounds(prefix + "areaBoundsSquareMeters", areaBoundsSquareMeters, false);
 		checkPositive(prefix + "peakWindowMinutes", peakWindowMinutes);
-		checkPositive(prefix + "binMinutes", binMinutes);
+		checkBin(prefix + "binMinutes", binMinutes);
 		waitBoundsMinutes = List.copyOf(waitBoundsMinutes);
 		areaBoundsSquareMeters = List.copyOf(areaBoundsSquareMeters);
 		if (modeShiftBaselineTrips == null) {
@@ -70,7 +70,7 @@ public record AnalysisSettings(List<Double> waitBoundsMinutes, List<Double> area
 	/** The settings of the {@code cablecar} group of {@code config}; a relative baseline path is resolved against the config file. */
 	public static AnalysisSettings of(Config config) {
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
-		CablecarConfigGroup.AnalysisParameterSet analysis = group.getAnalysisParameters();
+		CablecarConfigGroup.EvaluationParameterSet analysis = group.getEvaluationParameters();
 		return new AnalysisSettings(analysis.waitBounds(), analysis.areaBounds(), analysis.getPeakWindowMinutes(),
 				analysis.getBinMinutes(), Optional.ofNullable(analysis.getModeShiftBaselineTripsURL(config.getContext())),
 				group.isWritePassengerFile(), group.isWriteTrajectories(), group.isWriteVehicleAnimation());
@@ -106,6 +106,14 @@ public record AnalysisSettings(List<Double> waitBoundsMinutes, List<Double> area
 			if (i > 0 && (ascending ? v <= values.get(i - 1) : v >= values.get(i - 1))) {
 				throw new IllegalArgumentException(what + ": not " + order + " at " + v);
 			}
+		}
+	}
+
+	/** {@code value} must be a divisor of 60, so that the bins fit the clock hours. */
+	static void checkBin(String name, int value) {
+		if (value <= 0 || 60 % value != 0) {
+			throw new IllegalArgumentException("config parameter " + name + " must divide 60 (1, 2, 3, 4, 5, 6, 10, 12, 15, 20,"
+					+ " 30 or 60), so that the bins fit the clock hours, but is " + value);
 		}
 	}
 

@@ -77,7 +77,7 @@ public final class CablecarDayWriter {
 	}
 
 	/**
-	 * Writes one row per facility and bin ({@code cablecar.analysis.binMinutes}, default 15 min) of its line's range, from the line's first to its last non-empty bin.
+	 * Writes one row per facility and bin ({@code cablecar.evaluation.binMinutes}, default 15 min) of its line's range, from the line's first to its last non-empty bin.
 	 * A bin is non-empty if a facility of the line had boardings or alightings in it.
 	 */
 	public static void writeBoardings(CablecarRideAnalysis.Result rides, String file, String delimiter,
@@ -108,7 +108,7 @@ public final class CablecarDayWriter {
 	}
 
 	/**
-	 * Writes one row per bin of queue entry ({@code cablecar.analysis.binMinutes}) for every facility with a wait bin, from its line's first to its
+	 * Writes one row per bin of queue entry ({@code cablecar.evaluation.binMinutes}) for every facility with a wait bin, from its line's first to its
 	 * last wait bin. A gap has zero counts and empty waits.
 	 */
 	public static void writeWaits(List<WaitBin> bins, String file, String delimiter, AnalysisSettings settings) {

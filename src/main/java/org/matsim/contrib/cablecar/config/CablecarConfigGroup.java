@@ -30,8 +30,8 @@ import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
 /**
- * The {@code cablecar} config group, with the parameter sets {@code fare} (the pt fare) and {@code analysis} (the settings of
- * the analysis; it is always there, with today's values as defaults, so that {@code --config:cablecar.analysis[*=*].<param>}
+ * The {@code cablecar} config group, with the parameter sets {@code fare} (the pt fare) and {@code evaluation} (the settings of
+ * the analysis; it is always there, with today's values as defaults, so that {@code --config:cablecar.evaluation[*=*].<param>}
  * finds it).
  */
 public final class CablecarConfigGroup extends ReflectiveConfigGroup {
@@ -75,7 +75,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
-		super.addParameterSet(new AnalysisParameterSet());
+		super.addParameterSet(new EvaluationParameterSet());
 	}
 
 	@Override
@@ -250,8 +250,8 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		if (FareParameterSet.TYPE.equals(type)) {
 			return new FareParameterSet();
 		}
-		if (AnalysisParameterSet.TYPE.equals(type)) {
-			return new AnalysisParameterSet();
+		if (EvaluationParameterSet.TYPE.equals(type)) {
+			return new EvaluationParameterSet();
 		}
 		throw new IllegalArgumentException("the config group " + GROUP_NAME + " has no parameter set of type " + type);
 	}
@@ -262,14 +262,14 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	 */
 	@Override
 	public void addParameterSet(ConfigGroup set) {
-		if (set instanceof AnalysisParameterSet) {
-			clearParameterSetsForType(AnalysisParameterSet.TYPE);
+		if (set instanceof EvaluationParameterSet) {
+			clearParameterSetsForType(EvaluationParameterSet.TYPE);
 			super.addParameterSet(set);
 			return;
 		}
 		if (!(set instanceof FareParameterSet)) {
 			throw new IllegalArgumentException("the config group " + GROUP_NAME + " takes parameter sets of type "
-					+ FareParameterSet.TYPE + " and " + AnalysisParameterSet.TYPE + " only, but got " + set.getName());
+					+ FareParameterSet.TYPE + " and " + EvaluationParameterSet.TYPE + " only, but got " + set.getName());
 		}
 		if (!getParameterSets(FareParameterSet.TYPE).isEmpty()) {
 			throw new IllegalStateException("the config group " + GROUP_NAME + " takes one parameter set of type " + FareParameterSet.TYPE);
@@ -278,8 +278,8 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	}
 
 	/** The {@code analysis} parameter set; the group always has one. */
-	public AnalysisParameterSet getAnalysisParameters() {
-		return (AnalysisParameterSet) getParameterSets(AnalysisParameterSet.TYPE).iterator().next();
+	public EvaluationParameterSet getEvaluationParameters() {
+		return (EvaluationParameterSet) getParameterSets(EvaluationParameterSet.TYPE).iterator().next();
 	}
 
 	/** The {@code fare} parameter set, or a default one (fare off) if the config has none. */
@@ -499,13 +499,13 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	}
 
 	/**
-	 * The settings of the analysis, the parameter set {@code analysis}; the defaults are the values of the analysis before it
+	 * The settings of the analysis, the parameter set {@code evaluation}; the defaults are the values of the analysis before it
 	 * had settings, so its files stay the same. {@link AnalysisSettings#of} turns it, with the output switches of the group,
 	 * into the settings the analysis classes take. Every setter checks its value and names the parameter if it is wrong.
 	 */
-	public static final class AnalysisParameterSet extends ReflectiveConfigGroup {
+	public static final class EvaluationParameterSet extends ReflectiveConfigGroup {
 
-		public static final String TYPE = "analysis";
+		public static final String TYPE = "evaluation";
 
 		private static final String WAIT_BOUNDS = "waitBoundsMinutes";
 		private static final String AREA_BOUNDS = "areaBoundsSquareMeters";
@@ -519,7 +519,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		private int binMinutes = AnalysisSettings.DEFAULTS.binMinutes();
 		private String modeShiftBaselineTrips;
 
-		public AnalysisParameterSet() {
+		public EvaluationParameterSet() {
 			super(TYPE);
 		}
 
@@ -533,7 +533,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 					+ "Default: " + format(AnalysisSettings.DEFAULTS.areaBoundsSquareMeters()) + ".");
 			comments.put(PEAK_WINDOW, "Length in minutes of the peak window of a station, the window with the most queue entries. "
 					+ "Above 0. Default: " + AnalysisSettings.DEFAULTS.peakWindowMinutes() + ".");
-			comments.put(BIN, "Width in minutes of the bins of cablecar_boardings.csv and cablecar_waits.csv and their charts. Above 0. "
+			comments.put(BIN, "Width in minutes of the bins of cablecar_boardings.csv and cablecar_waits.csv and their charts. A divisor of 60. "
 					+ "Default: " + AnalysisSettings.DEFAULTS.binMinutes() + ".");
 			comments.put(MODE_SHIFT_BASELINE_TRIPS, "Path, relative to the config file, to the output_trips.csv.gz of a reference run "
 					+ "(for example the run without the cable car): the mode before of a cable car trip is then the main_mode of the "
@@ -583,7 +583,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 		@StringSetter(BIN)
 		public void setBinMinutes(int binMinutes) {
-			AnalysisSettings.checkPositive(name(BIN), binMinutes);
+			AnalysisSettings.checkBin(name(BIN), binMinutes);
 			this.binMinutes = binMinutes;
 		}
 

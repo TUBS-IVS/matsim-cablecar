@@ -32,6 +32,7 @@ import java.util.stream.Stream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.costs.CostAnalysis;
@@ -49,6 +50,7 @@ import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.config.ConfigWriter;
 import org.matsim.core.events.EventsUtils;
 import org.matsim.core.events.MatsimEventsReader;
 import org.matsim.core.network.io.MatsimNetworkReader;
@@ -68,16 +70,17 @@ import org.matsim.vehicles.MatsimVehicleReader;
  * over-iteration files of the iterations asked for go into its root. Every iteration asked for gets its full files,
  * whatever {@code writeAnalysisInterval} of the run was. The iterations must be strictly ascending. The history starts
  * at the first iteration given, which is also the baseline of the mode before, unless
- * {@code cablecar.analysis.modeShiftBaselineTrips} names the trips of a reference run. The charts follow
+ * {@code cablecar.evaluation.modeShiftBaselineTrips} names the trips of a reference run. The charts follow
  * {@code controller.createGraphsInterval} of the run, with the last iteration given as the last one.
  *
  * <p>
- * The settings of the analysis ({@link AnalysisSettings}: the parameter set {@code cablecar.analysis}, the output switches
+ * The settings of the analysis ({@link AnalysisSettings}: the parameter set {@code cablecar.evaluation}, the output switches
  * {@code cablecar.writePassengerFile}, {@code writeTrajectories} and {@code writeVehicleAnimation}, and
  * {@code cablecar.autoAreaPerPersonSquareMeters} for a v1 {@code cablecar.xml}) are those of the run's output config, unless
  * a {@code --config:<module>.<param>=<value>} argument overrides one, as for the runner; for example
- * {@code --config:cablecar.analysis[*=*].binMinutes=30}. A relative {@code modeShiftBaselineTrips} of the output config is
- * resolved against the run directory.
+ * {@code --config:cablecar.evaluation[*=*].binMinutes=30}. A relative {@code modeShiftBaselineTrips} of the output config is
+ * resolved against the run directory. The effective config, overrides included, goes into the output directory as
+ * {@code [runId.]output_config.xml}.
  *
  * <p>
  * Command line: {@code --run <dir> --iterations 0,50,100 [--out <dir>] [--config:<module>.<param>=<value> ...]}; the default
@@ -88,6 +91,8 @@ public final class CablecarReanalysis {
 	private static final Logger LOG = LogManager.getLogger(CablecarReanalysis.class);
 
 	public static final String DEFAULT_OUTPUT = "cablecar-reanalysis";
+	/** The effective config of the reanalysis, the run's output config with the overrides, in the output directory. */
+	public static final String OUTPUT_CONFIG = "output_config.xml";
 
 	private static final String OVERRIDE_PREFIX = "--config:";
 	private static final String USAGE = "usage: --run <dir> --iterations 0,50,100 [--out <dir>]"
@@ -160,6 +165,7 @@ public final class CablecarReanalysis {
 			LOG.info("the output config of the run with the overrides {}", overrides);
 		}
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		CablecarModule.resolveModeShiftBaseline(config);
 		AnalysisSettings settings = AnalysisSettings.of(config);
 		String prefix = config.controller().getRunId() == null ? "" : config.controller().getRunId() + ".";
 		Scenario scenario = ScenarioUtils.createScenario(config);
@@ -176,6 +182,17 @@ public final class CablecarReanalysis {
 					prefix + iteration + ".events.xml", ".zst", ".gz", ""));
 		}
 		LOG.info("re-analysing iterations {} of {} with the specification {}", iterations, runDirectory, specFile);
+		// the effective config, overrides included, so that the dashboard of the reanalysis shows the settings it used
+		try {
+			Files.createDirectories(outputDirectory);
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot create " + outputDirectory, e);
+		}
+		if (outputDirectory.toAbsolutePath().normalize().equals(runDirectory.toAbsolutePath().normalize())) {
+			LOG.warn("the reanalysis writes into the run directory: the run's {} stays as it is", OUTPUT_CONFIG);
+		} else {
+			new ConfigWriter(config).write(outputDirectory.resolve(prefix + OUTPUT_CONFIG).toString());
+		}
 
 		CablecarServiceIndex index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
 		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index, settings);

@@ -154,7 +154,7 @@ class CablecarConfigGroupTest {
 	@Test
 	void theAnalysisSettingsDefaultToTodaysValues() {
 		CablecarConfigGroup group = new CablecarConfigGroup();
-		CablecarConfigGroup.AnalysisParameterSet analysis = group.getAnalysisParameters();
+		CablecarConfigGroup.EvaluationParameterSet analysis = group.getEvaluationParameters();
 		assertThat(analysis.getWaitBoundsMinutes()).isEqualTo("5,10,15,20,30");
 		assertThat(analysis.getAreaBoundsSquareMeters()).isEqualTo("1.2,0.9,0.7,0.3,0.2");
 		assertThat(analysis.getPeakWindowMinutes()).isEqualTo(60);
@@ -179,7 +179,7 @@ class CablecarConfigGroupTest {
 	void theAnalysisSettingsSurviveAWriteAndReadAndTheCommandLine() throws IOException {
 		Config config = ConfigUtils.createConfig();
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
-		CablecarConfigGroup.AnalysisParameterSet analysis = group.getAnalysisParameters();
+		CablecarConfigGroup.EvaluationParameterSet analysis = group.getEvaluationParameters();
 		analysis.setWaitBoundsMinutes("4, 8, 12.5, 20, 40");
 		analysis.setAreaBoundsSquareMeters("2,1.5,1,0.5,0.25");
 		analysis.setPeakWindowMinutes(30);
@@ -197,11 +197,11 @@ class CablecarConfigGroupTest {
 		Path file = dir.resolve("config.xml");
 		new ConfigWriter(config).write(file.toString());
 		Config read = ConfigUtils.loadConfig(file.toUri().toURL(), new CablecarConfigGroup());
-		ConfigUtils.applyCommandline(read, new String[] { "--config:cablecar.analysis[*=*].binMinutes=30",
+		ConfigUtils.applyCommandline(read, new String[] { "--config:cablecar.evaluation[*=*].binMinutes=30",
 				"--config:cablecar.analysis=false" });
 
 		CablecarConfigGroup back = ConfigUtils.addOrGetModule(read, CablecarConfigGroup.class);
-		assertThat(back.getParameterSets(CablecarConfigGroup.AnalysisParameterSet.TYPE)).hasSize(1);
+		assertThat(back.getParameterSets(CablecarConfigGroup.EvaluationParameterSet.TYPE)).hasSize(1);
 		assertThat(back.isAnalysis()).isFalse();
 		assertThat(back.getAutoAreaPerPersonSquareMeters()).isEqualTo(0.5);
 		assertThat(back.getFareParameters().getClassAttribute()).isEqualTo("ageGroup");
@@ -218,16 +218,18 @@ class CablecarConfigGroupTest {
 
 	@Test
 	void invalidAnalysisSettingsAreRejectedWithTheParameterName() {
-		CablecarConfigGroup.AnalysisParameterSet analysis = new CablecarConfigGroup.AnalysisParameterSet();
-		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("5,10,15,20")).hasMessageContaining("cablecar.analysis.waitBoundsMinutes")
+		CablecarConfigGroup.EvaluationParameterSet analysis = new CablecarConfigGroup.EvaluationParameterSet();
+		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("5,10,15,20")).hasMessageContaining("cablecar.evaluation.waitBoundsMinutes")
 				.hasMessageContaining("5 values");
 		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("5,10,10,20,30")).hasMessageContaining("strictly ascending");
 		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("0,10,15,20,30")).hasMessageContaining("above 0");
 		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("5,ten,15,20,30")).hasMessageContaining("waitBoundsMinutes");
 		assertThatThrownBy(() -> analysis.setAreaBoundsSquareMeters("0.2,0.3,0.7,0.9,1.2"))
-				.hasMessageContaining("cablecar.analysis.areaBoundsSquareMeters").hasMessageContaining("strictly descending");
-		assertThatThrownBy(() -> analysis.setPeakWindowMinutes(0)).hasMessageContaining("cablecar.analysis.peakWindowMinutes");
-		assertThatThrownBy(() -> analysis.setBinMinutes(-15)).hasMessageContaining("cablecar.analysis.binMinutes");
+				.hasMessageContaining("cablecar.evaluation.areaBoundsSquareMeters").hasMessageContaining("strictly descending");
+		assertThatThrownBy(() -> analysis.setPeakWindowMinutes(0)).hasMessageContaining("cablecar.evaluation.peakWindowMinutes");
+		assertThatThrownBy(() -> analysis.setBinMinutes(-15)).hasMessageContaining("cablecar.evaluation.binMinutes");
+		assertThatThrownBy(() -> analysis.setBinMinutes(25)).hasMessageContaining("cablecar.evaluation.binMinutes")
+				.hasMessageContaining("must divide 60");
 		CablecarConfigGroup group = new CablecarConfigGroup();
 		assertThatThrownBy(() -> group.setAutoAreaPerPersonSquareMeters(0))
 				.hasMessageContaining("cablecar.autoAreaPerPersonSquareMeters");

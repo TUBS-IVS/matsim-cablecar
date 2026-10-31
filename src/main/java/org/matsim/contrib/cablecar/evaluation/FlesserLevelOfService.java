@@ -24,7 +24,7 @@ import org.matsim.contrib.cablecar.config.AnalysisSettings;
 /**
  * Flesser's level of service for waiting time (design section 7.2, Table 3 of the paper) and for the waiting area
  * per person (section 7.3). All classes are pure functions. The bounds of the grades come from the {@link AnalysisSettings}
- * ({@code cablecar.analysis.waitBoundsMinutes} and {@code areaBoundsSquareMeters}; the defaults are the paper's). The 20 min
+ * ({@code cablecar.evaluation.waitBoundsMinutes} and {@code areaBoundsSquareMeters}; the defaults are the paper's). The 20 min
  * acceptance bound and the 60 min trip condition are fixed.
  */
 public final class FlesserLevelOfService {

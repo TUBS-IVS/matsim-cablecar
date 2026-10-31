@@ -566,8 +566,8 @@ public final class DashboardData {
 
 	/**
 	 * Mean wait (weighted by the people who boarded) and the highest 95th percentile of the stations, per bin of
-	 * {@code cablecar_waits.csv} ({@code cablecar.analysis.binMinutes}, 15 min by default), in minutes, with the waits at
-	 * which the grades B to F begin ({@code cablecar.analysis.waitBoundsMinutes}). The hour of day is a number that runs on past 24 where the run does: 25.25 is 01:15 of the next day.
+	 * {@code cablecar_waits.csv} ({@code cablecar.evaluation.binMinutes}, 15 min by default), in minutes, with the waits at
+	 * which the grades B to F begin ({@code cablecar.evaluation.waitBoundsMinutes}). The hour of day is a number that runs on past 24 where the run does: 25.25 is 01:15 of the next day.
 	 */
 	private void waitsTotal() throws IOException {
 		Optional<Path> waits = files.iterationFile("cablecar_waits.csv");

@@ -34,7 +34,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 
 /**
- * Waits per bin of queue entry ({@code cablecar.analysis.binMinutes}, default 15 min) and stop facility. Every row counts in the queue entries of its bin; only
+ * Waits per bin of queue entry ({@code cablecar.evaluation.binMinutes}, default 15 min) and stop facility. Every row counts in the queue entries of its bin; only
  * boarded rows count in the boardings and in the wait statistics, and censored rows also in the longest wait.
  * Statistics of an empty sample are {@code NaN}.
  */

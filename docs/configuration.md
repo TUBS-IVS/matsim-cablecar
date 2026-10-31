@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-The `cablecar` config group has twelve parameters and the parameter sets `fare` and `analysis`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
+The `cablecar` config group has twelve parameters and the parameter sets `fare` and `evaluation`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
 
 ## Config group `cablecar`
 
@@ -19,7 +19,7 @@ The `cablecar` config group has twelve parameters and the parameter sets `fare` 
 | `autoAreaPerPersonSquareMeters` | double > 0, 0.3 | Square meters per waiting person that resolve `waitingAreaCapacity="auto"` of the cable car file: the capacity is floor(`waitingAreaSquareMeters` / this). The default is Flesser's LOS D bound. It is a supply rule, applied when the cable car file is expanded; `output_cablecar.xml` holds the resulting number. See [Stop attributes](#stop-attributes). |
 | `writePassengerFile` | boolean, true | Write `cablecar_passengers.csv.gz` in the iterations that write the analysis files. The wait bins of `cablecar_waits.csv` do not need it. |
 | `writeTrajectories` | boolean, true | Write the cabin trajectories, `cablecar_trajectories.json`, in the iterations that write the analysis files. |
-| `writeVehicleAnimation` | boolean, true | Write the cabin animation, `cablecar_vehicles.json.gz`, in the iterations that write the analysis files. The dashboard shows a text block instead of it if it is off, and the dashboard command re-analyses such a run with the animation on, because it needs the file; see [Dashboard](dashboard.md). |
+| `writeVehicleAnimation` | boolean, true | Write the cabin animation, `cablecar_vehicles.json.gz`, in the iterations that write the analysis files. With it off the dashboard shows a text block in place of the cabin animation; see [Dashboard](dashboard.md). |
 
 In a config file the group looks like this (`costsFile` is optional; `my-costs.xml` stands for your own file, not for the shipped defaults, which need no entry):
 
@@ -43,23 +43,23 @@ In a config file the group looks like this (`costsFile` is optional; `my-costs.x
 
 The config check rejects a negative `writeAnalysisInterval`; `addCablecars` fails with `cablecar.cablecarFile is required` if the file is missing. The cabin trajectories are written in the same iterations as the per-iteration analysis files.
 
-The settings of the analysis itself are in the parameter set `analysis`, below. The KPI files and charts also use three settings of other groups: `controller.createGraphsInterval` decides in which iterations the charts are drawn (0 switches them off), `global.defaultDelimiter` is the separator of every CSV file, and `controller.firstIteration` is the baseline of the mode before in `cablecar_mode_shift.csv`, unless `analysis.modeShiftBaselineTrips` names the trips of a reference run. The last iteration is the one the controller reports as last, so a run that a termination criterion ends early still writes its last iteration. The files and charts are in [Analysis](analysis.md).
+The settings of the analysis itself are in the parameter set `evaluation`, below. The KPI files and charts also use three settings of other groups: `controller.createGraphsInterval` decides in which iterations the charts are drawn (0 switches them off), `global.defaultDelimiter` is the separator of every CSV file, and `controller.firstIteration` is the baseline of the mode before in `cablecar_mode_shift.csv`, unless `evaluation.modeShiftBaselineTrips` names the trips of a reference run. The last iteration is the one the controller reports as last, so a run that a termination criterion ends early still writes its last iteration. The files and charts are in [Analysis](analysis.md).
 
-## Parameter set `analysis`
+## Parameter set `evaluation`
 
-The parameter set `analysis` of the `cablecar` group holds the settings of the cable car analysis. Its defaults are the values the analysis had before they could be set, so a config without the set writes the same files as before. The group always has the set: `output_config.xml` lists it with the values used, and the reanalysis, the dashboard and the figure scripts read them from there. Every value is checked when it is set, and a wrong one stops with a message that names the parameter.
+The parameter set `evaluation` of the `cablecar` group holds the settings of the cable car analysis. Its defaults are the values the analysis had before they could be set, so a config without the set writes the same files as before. The group always has the set: `output_config.xml` lists it with the values used, and the reanalysis, the dashboard and the figure scripts read them from there. Every value is checked when it is set, and a wrong one stops with a message that names the parameter.
 
 | Parameter | Type and default | Meaning |
 |---|---|---|
 | `waitBoundsMinutes` | 5 numbers > 0, strictly ascending, comma-separated; `5,10,15,20,30` | The waits in minutes at which Flesser's waiting time grades B, C, D, E and F begin: a wait below the first is A. They grade the waits (`losA` … `losF`, the `los` column of the passengers file) and give the LOS markers of the wait charts and the dashboard. |
 | `areaBoundsSquareMeters` | 5 numbers > 0, strictly descending, comma-separated; `1.2,0.9,0.7,0.3,0.2` | The square meters per waiting person down to which the area grades A, B, C, D and E reach; below the last is F. The fourth, the LOS D bound, also gives `requiredArea` (bound × `maxWaiting`) and the LOS D/E marker of the queue charts. |
 | `peakWindowMinutes` | int > 0, 60 | Length of the peak window of a station, the window with the most queue entries: `peakHourStart`, `peakLos*`, `queueAtPeakHourEnd` and `drainMinutesAfterPeakHour`. The columns keep their names. |
-| `binMinutes` | int > 0, 15 | Width of the bins of `cablecar_boardings.csv` and `cablecar_waits.csv`, of their day charts and of the dashboard's wait chart. |
+| `binMinutes` | int that divides 60, 15 | Width of the bins of `cablecar_boardings.csv` and `cablecar_waits.csv`, of their day charts and of the dashboard's wait chart. |
 | `modeShiftBaselineTrips` | string, none | Path, relative to the config file, to the `output_trips.csv.gz` of a reference run, for example the same scenario without the cable car. The mode before of a cable car trip is then the `main_mode` of the row with the same `person` and `trip_number`. None: the trips of the first iteration of the run. See [Analysis](analysis.md#definitions) for both cases. |
 
 ```xml
 <module name="cablecar">
-	<parameterset type="analysis">
+	<parameterset type="evaluation">
 		<param name="waitBoundsMinutes" value="5,10,15,20,30" />
 		<param name="areaBoundsSquareMeters" value="1.2,0.9,0.7,0.3,0.2" />
 		<param name="peakWindowMinutes" value="60" />
@@ -70,9 +70,9 @@ The parameter set `analysis` of the `cablecar` group holds the settings of the c
 </module>
 ```
 
-On the command line of `RunCablecarSiouxFalls` and `CablecarReanalysis` a parameter of the set is addressed as `--config:cablecar.analysis[*=*].<param>=<value>`, for example `--config:cablecar.analysis[*=*].binMinutes=30`; `[*=*]` selects the one set. The parameter `cablecar.analysis=false`, the switch of the analysis, is a different thing with the same name.
+On the command line of `RunCablecarSiouxFalls` and `CablecarReanalysis` a parameter of the set is addressed as `--config:cablecar.evaluation[*=*].<param>=<value>`, for example `--config:cablecar.evaluation[*=*].binMinutes=30`; `[*=*]` selects the one set.
 
-The reference trips file is MATSim's `output_trips.csv.gz` (or `.csv`). Its header must have the columns `person`, `trip_number` and `main_mode`; the delimiter (`;`, `,` or a tab) is found from the header. MATSim numbers the trips of a plan from 1 between activities that are not stage activities, as the analysis does. A trip the file lacks, or whose `main_mode` is empty, has the mode before `unknown`. In a reanalysis a relative path is resolved against the run directory, where `output_config.xml` lies; give an absolute path there, or override it.
+The reference trips file is MATSim's `output_trips.csv.gz` (or `.csv`). Its header must have the columns `person`, `trip_number` and `main_mode`; the delimiter (`;`, `,` or a tab) is found from the header. MATSim numbers the trips of a plan from 1 between activities that are not stage activities, as the analysis does. A trip the file lacks, or whose `main_mode` is empty, has the mode before `unknown`. A relative path is resolved against the directory of the config file, and the run writes the resolved file into its `output_config.xml`, so a reanalysis uses the same file. In the output config of a run from before that, a relative path is resolved against the run directory, where `output_config.xml` lies; override it there if that is not the file.
 
 ## Fixed in the model
 

@@ -287,11 +287,15 @@ class Comparison:
 
 
 def compare(full: RunData, sample: RunData) -> Comparison:
-    """Measure every facility in both runs, each checked against its stations file."""
+    """Measure every facility in both runs, each checked against its stations file. The runs must grade the waits alike."""
     for key in ("lines", "routes", "capacity"):
         if full.spec[key] != sample.spec[key]:
             raise RunError(f"the runs are not on the same line: the {key} of {full.run.path} and {sample.run.path} "
                            f"differ in their output_cablecar.xml")
+    bounds = [runio.analysis_settings(data.run).wait_bounds_min for data in (full, sample)]
+    if bounds[0] != bounds[1]:
+        raise RunError(f"the runs grade the waits differently: cablecar.evaluation.waitBoundsMinutes is {bounds[0]} in "
+                       f"{full.run.path} and {bounds[1]} in {sample.run.path}")
     found = facilities(full.spec)
     stats = []
     for data in (full, sample):
@@ -596,6 +600,11 @@ def draw_waits(c: Comparison, out: Path) -> None:
     neon.save(fig, out / "samples_waits.png")
 
 
+def wait_labels(c: Comparison) -> list[str]:
+    """The legend texts of the wait grades, from the wait bounds of the runs (compare checks that they agree)."""
+    return neon.wait_bound_labels(runio.analysis_settings(c.full.run))
+
+
 def draw_los(c: Comparison, out: Path) -> None:
     first, second = run_labels(c)
     pairs = c.pairs()
@@ -606,7 +615,7 @@ def draw_los(c: Comparison, out: Path) -> None:
                     "included.\nRight: the share of waits worse than grade A, and the persons behind the shares.",
                     footer(c))
     x = 0.22
-    for grade, bound in zip(GRADES, neon.WAIT_BOUND_LABELS):
+    for grade, bound in zip(GRADES, wait_labels(c)):
         fig.add_artist(Rectangle((x, 1 - 1.2 / height), 0.018, 0.2 / height, transform=fig.transFigure,
                                  facecolor=LOS_COLOURS[grade], lw=0))
         fig.text(x + 0.009, 1 - 1.1 / height, grade, color=BG, fontsize=7.5, ha="center", va="center")

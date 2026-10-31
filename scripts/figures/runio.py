@@ -17,7 +17,7 @@ import math
 import re
 import xml.etree.ElementTree as ET
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -68,14 +68,16 @@ def _number(text: str) -> int | float:
 
 @dataclass(frozen=True)
 class AnalysisSettings:
-    """The settings of the cable car analysis that the figures share with it: the parameter set cablecar.analysis of the
-    run's output config (waitBoundsMinutes, areaBoundsSquareMeters, binMinutes). The defaults are those of the Java
+    """The settings of the cable car analysis that the figures share with it: the parameter set cablecar.evaluation of the
+    run's output config (waitBoundsMinutes, areaBoundsSquareMeters, peakWindowMinutes, binMinutes). The defaults are those of the Java
     AnalysisSettings.DEFAULTS, the values of the analysis before it had settings: the waits in minutes at which the grades
-    B to F begin, the m² per person down to which the area grades A to E reach, and the width of the bins in minutes.
+    B to F begin, the m² per person down to which the area grades A to E reach, the length of the peak window and the width
+    of the bins in minutes.
     """
     wait_bounds_min: tuple = (5, 10, 15, 20, 30)
     area_bounds_m2: tuple = (1.2, 0.9, 0.7, 0.3, 0.2)
     bin_minutes: int = 15
+    peak_window_minutes: int = 60
 
 
 def read_analysis_settings(path: Path) -> AnalysisSettings:
@@ -85,18 +87,17 @@ def read_analysis_settings(path: Path) -> AnalysisSettings:
         if module.get("name") != "cablecar":
             continue
         for parameter_set in module.findall("parameterset"):
-            if parameter_set.get("type") == "analysis":
+            if parameter_set.get("type") == "evaluation":
                 values.update({p.get("name"): p.get("value") for p in parameter_set.findall("param")})
     settings = AnalysisSettings()
     if "waitBoundsMinutes" in values:
-        settings = AnalysisSettings(tuple(_number(v) for v in values["waitBoundsMinutes"].split(",")),
-                                    settings.area_bounds_m2, settings.bin_minutes)
+        settings = replace(settings, wait_bounds_min=tuple(_number(v) for v in values["waitBoundsMinutes"].split(",")))
     if "areaBoundsSquareMeters" in values:
-        settings = AnalysisSettings(settings.wait_bounds_min,
-                                    tuple(_number(v) for v in values["areaBoundsSquareMeters"].split(",")),
-                                    settings.bin_minutes)
+        settings = replace(settings, area_bounds_m2=tuple(_number(v) for v in values["areaBoundsSquareMeters"].split(",")))
     if "binMinutes" in values:
-        settings = AnalysisSettings(settings.wait_bounds_min, settings.area_bounds_m2, int(values["binMinutes"]))
+        settings = replace(settings, bin_minutes=int(values["binMinutes"]))
+    if "peakWindowMinutes" in values:
+        settings = replace(settings, peak_window_minutes=int(values["peakWindowMinutes"]))
     return settings
 
 

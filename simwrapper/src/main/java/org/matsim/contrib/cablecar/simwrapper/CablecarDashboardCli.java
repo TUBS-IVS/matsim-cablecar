@@ -45,8 +45,9 @@ import org.matsim.simwrapper.SimWrapper;
  *
  * <p>
  * If the run has no cable car analysis files (a run of v1, or one with {@code cablecar.analysis} off), or none with the cabin
- * animation that the dashboard needs (a run with {@code cablecar.writeVehicleAnimation} off), the command first runs
- * {@link CablecarReanalysis} over the iterations that have an events file, with the animation on; the files go to
+ * animation although its config wrote it (a run from before the animation file existed), the command first runs
+ * {@link CablecarReanalysis} over the iterations that have an events file, with the animation on; a run whose config switched
+ * the animation off ({@code cablecar.writeVehicleAnimation}) keeps its own files, and the Live view shows a text block instead; the files go to
  * {@code <run>/cablecar-reanalysis}, which the dashboard then reads. The wait bounds and the bin of the dashboard are those of
  * the run's {@code output_config.xml}.
  */
@@ -153,8 +154,9 @@ public final class CablecarDashboardCli {
 	}
 
 	/**
-	 * Whether {@code directory} has the over-iteration KPI file and, in some iteration, the station file and the animation file.
-	 * Analysis files without the animation are logged: the dashboard needs it.
+	 * Whether {@code directory} has the over-iteration KPI file and, in some iteration, the station file and the animation file;
+	 * the animation file only if the config of the directory ({@code output_config.xml}, see {@link RunFiles#analysisSettings})
+	 * did not switch it off. Analysis files without an animation the config wrote are logged.
 	 */
 	static boolean hasAnalysisFiles(Path directory) {
 		if (!Files.isDirectory(directory)) {
@@ -167,12 +169,13 @@ public final class CablecarDashboardCli {
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot list " + directory, e);
 		}
+		boolean animationWritten = new RunFiles(directory, directory).analysisSettings().writeVehicleAnimation();
 		boolean withoutAnimation = false;
 		for (Path dir : iterationDirectories(directory)) {
 			try (Stream<Path> files = Files.list(dir)) {
 				List<String> names = files.map(p -> p.getFileName().toString()).toList();
 				if (names.stream().anyMatch(n -> n.endsWith("cablecar_stations.csv"))) {
-					if (names.stream().anyMatch(n -> n.endsWith(CablecarVehicleAnimationWriter.FILE))) {
+					if (!animationWritten || names.stream().anyMatch(n -> n.endsWith(CablecarVehicleAnimationWriter.FILE))) {
 						return true;
 					}
 					withoutAnimation = true;
@@ -182,8 +185,8 @@ public final class CablecarDashboardCli {
 			}
 		}
 		if (withoutAnimation) {
-			LOG.warn("{} has cable car analysis files but no cabin animation ({}; cablecar.writeVehicleAnimation was off), which"
-					+ " the dashboard needs", directory, CablecarVehicleAnimationWriter.FILE);
+			LOG.warn("{} has cable car analysis files but no cabin animation ({}), although its config writes it: a run from before"
+					+ " the file existed; the dashboard needs it", directory, CablecarVehicleAnimationWriter.FILE);
 		}
 		return false;
 	}
