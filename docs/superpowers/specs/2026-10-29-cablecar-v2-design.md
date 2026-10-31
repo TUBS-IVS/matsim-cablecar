@@ -712,7 +712,7 @@ The first version is built on the v1 Sioux Falls run through `CablecarDashboard`
 | Event `cablecarPassengerService` | kinds `WALKED_IN` and `COMPANIONS_JOINED`; companions as persons `<agentId>#c<k>` | §10, §11 |
 | Event `cablecarStopVisitClosed` | `companionsOnBoard`; close reason `WALK_IN` | §10, §11 |
 | `PersonMoneyEvent`, `PersonScoreEvent` | fares; waiting outside | §9, §10 |
-| `cablecar_vehicles.json` | new, for the animation | §13 |
+| `cablecar_vehicles.json.gz` | new, for the animation (gzip, which the viewer reads) | §13 |
 | Dashboard files (module) | new | §13 |
 | `docs/samples.md`, `docs/costs.md` | new pages | §11, §12 |
 
