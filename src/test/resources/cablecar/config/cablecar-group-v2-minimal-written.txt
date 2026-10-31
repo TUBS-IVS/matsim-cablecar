@@ -1,0 +1,52 @@
+	<module name="cablecar" >
+		<!-- Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files; the geometry is still written if writeGeometry is true. Operation and events are not affected. Calibration runs switch it off. Default: true. -->
+		<param name="analysis" value="true" />
+		<!-- Square meters per waiting person that resolve waitingAreaCapacity="auto" of the cable car file: the capacity is floor(waitingAreaSquareMeters / this). Above 0. Default: 0.3 (Flesser's LOS D bound). -->
+		<param name="autoAreaPerPersonSquareMeters" value="0.3" />
+		<!-- Path to cablecar.xml, relative to the config file. Required to add cable cars with CablecarSupplyBuilder.addCablecars. -->
+		<param name="cablecarFile" value="cablecar.xml" />
+		<!-- Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces the shipped defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults. -->
+		<param name="costsFile" value="null" />
+		<!-- Utility per hour of waiting outside a full waiting area (design section 10.2), thrown as a PersonScoreEvent of kind cablecarOutsideWaiting; a disutility is negative. One value for all stations. 0 switches it off. Default: 0. -->
+		<param name="outsideWaitingUtilsPerHour" value="0.0" />
+		<!-- Normalize SwissRailRaptor's occupancy data at the end of each iteration, the local workaround for matsim-org/matsim-libs#5236 on MATSim 2026.0. Only acts with swissRailRaptor.useCapacityConstraints. Default: true. -->
+		<param name="raptorOccupancyFix" value="true" />
+		<!-- The population sample f in [0.001, 1] (design section 11). Below 1, every agent who joins a cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least 0.001 (999 companions per agent). Default: 1. -->
+		<param name="sampleSize" value="1.0" />
+		<!-- Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (cablecar_stats.csv and others) are written in every iteration. Operation and events are not affected. Default: 1. -->
+		<param name="writeAnalysisInterval" value="1" />
+		<!-- Write the geometry once at startup. Default: true. -->
+		<param name="writeGeometry" value="true" />
+		<!-- Write cablecar_passengers.csv.gz in the iterations that write the analysis files. Default: true. -->
+		<param name="writePassengerFile" value="true" />
+		<!-- Write the cabin trajectories (cablecar_trajectories.json) in the iterations that write the analysis files. Default: true. -->
+		<param name="writeTrajectories" value="true" />
+		<!-- Write the cabin animation (cablecar_vehicles.json.gz) in the iterations that write the analysis files; the dashboard needs it. Default: true. -->
+		<param name="writeVehicleAnimation" value="true" />
+		<parameterset type="dashboard" >
+			<!-- Color of the cable car in the pt network view, #RRGGBB. Default: #00E5FF. -->
+			<param name="cablecarColor" value="#00E5FF" />
+			<!-- Whether a run with SimWrapper gets the cable car dashboard. Default: true. -->
+			<param name="enabled" value="true" />
+			<!-- Zoom of the flow map of the Riders tab, 1 to 22. Default: 11. -->
+			<param name="flowMapZoom" value="11" />
+			<!-- Color of the other pt lines in the pt network view, #RRGGBB. Default: #888888. -->
+			<param name="otherPtColor" value="#888888" />
+			<!-- The numbers of waiting people that separate the four colors of the waiting points: 3 values, comma-separated, strictly ascending, above 0. Default: 1,5,20. -->
+			<param name="waitingBreakpoints" value="1,5,20" />
+			<!-- Radius in metres of the dots of the waiting points of the Live tab, 5 to 50 (the largest the view accepts). Default: 50. -->
+			<param name="waitingRadiusMeters" value="50.0" />
+		</parameterset>
+		<parameterset type="evaluation" >
+			<!-- The square meters per waiting person down to which Flesser's area grades A, B, C, D and E reach: 5 values, comma-separated, strictly descending, above 0. The fourth, the LOS D bound, also gives the required area. Default: 1.2,0.9,0.7,0.3,0.2. -->
+			<param name="areaBoundsSquareMeters" value="1.2,0.9,0.7,0.3,0.2" />
+			<!-- Width in minutes of the bins of cablecar_boardings.csv and cablecar_waits.csv and their charts. A divisor of 60. Default: 15. -->
+			<param name="binMinutes" value="15" />
+			<!-- Path, relative to the config file, to the output_trips.csv.gz of a reference run (for example the run without the cable car): the mode before of a cable car trip is then the main_mode of the trip with the same person and trip_number there. Default: none, the trips of the first iteration of the run. -->
+			<param name="modeShiftBaselineTrips" value="null" />
+			<!-- Length in minutes of the peak window of a station, the window with the most queue entries. Above 0. Default: 60. -->
+			<param name="peakWindowMinutes" value="60" />
+			<!-- The waits in minutes at which Flesser's waiting time grades B, C, D, E and F begin: 5 values, comma-separated, strictly ascending, above 0. Default: 5,10,15,20,30. -->
+			<param name="waitBoundsMinutes" value="5,10,15,20,30" />
+		</parameterset>
+	</module>

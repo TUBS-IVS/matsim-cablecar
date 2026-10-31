@@ -25,6 +25,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ReflectiveConfigGroup;
@@ -34,6 +38,11 @@ import org.matsim.core.config.ReflectiveConfigGroup;
  * the analysis) and {@code dashboard} (the settings of the dashboard). The last two are always there, with today's values as
  * defaults, so that {@code --config:cablecar.evaluation[*=*].<param>} and {@code --config:cablecar.dashboard[*=*].<param>}
  * find them.
+ * <p>
+ * The parameters are {@code @Parameter} fields, as in the contribs of matsim-libs. The values are checked when the config is
+ * checked ({@code Config.checkConsistency}, which the controller calls before it builds the injector): the integer ranges by
+ * bean validation, the rest by {@link #checkConsistency} of the group and its parameter sets. Every message names the
+ * parameter. Checks that need the scenario stay in {@code CablecarScenarioValidator}.
  */
 public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
@@ -45,33 +54,76 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	 */
 	public static final double MIN_SAMPLE_SIZE = 0.001;
 
-	private static final String CABLECAR_FILE = "cablecarFile";
-	private static final String WRITE_ANALYSIS_INTERVAL = "writeAnalysisInterval";
-	private static final String WRITE_GEOMETRY = "writeGeometry";
-	private static final String ANALYSIS = "analysis";
-	private static final String RAPTOR_OCCUPANCY_FIX = "raptorOccupancyFix";
-	private static final String OUTSIDE_WAITING_UTILS_PER_HOUR = "outsideWaitingUtilsPerHour";
-	private static final String SAMPLE_SIZE = "sampleSize";
-	private static final String COSTS_FILE = "costsFile";
-	private static final String AUTO_AREA_PER_PERSON = "autoAreaPerPersonSquareMeters";
-	private static final String WRITE_PASSENGER_FILE = "writePassengerFile";
-	private static final String WRITE_TRAJECTORIES = "writeTrajectories";
-	private static final String WRITE_VEHICLE_ANIMATION = "writeVehicleAnimation";
-
 	/** The area per waiting person that resolves {@code waitingAreaCapacity="auto"} by default, Flesser's LOS D bound. */
 	public static final double DEFAULT_AUTO_AREA_PER_PERSON = 0.30;
 
+	private static final String CABLECAR_FILE = "cablecarFile";
+	private static final String SAMPLE_SIZE = "sampleSize";
+	private static final String OUTSIDE_WAITING_UTILS_PER_HOUR = "outsideWaitingUtilsPerHour";
+	private static final String AUTO_AREA_PER_PERSON = "autoAreaPerPersonSquareMeters";
+
+	@Parameter
+	@Comment("Path to cablecar.xml, relative to the config file. Required to add cable cars with CablecarSupplyBuilder.addCablecars.")
 	private String cablecarFile;
+
+	@Parameter
+	@Comment("Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 "
+			+ "switches them off. The over-iteration files (cablecar_stats.csv and others) are written in every iteration. "
+			+ "Operation and events are not affected. Default: 1.")
+	@PositiveOrZero
 	private int writeAnalysisInterval = 1;
+
+	@Parameter
+	@Comment("Write the geometry once at startup. Default: true.")
 	private boolean writeGeometry = true;
+
+	@Parameter
+	@Comment("Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files; "
+			+ "the geometry is still written if writeGeometry is true. Operation and events are not affected. Calibration runs "
+			+ "switch it off. Default: true.")
 	private boolean analysis = true;
+
+	@Parameter
+	@Comment("Normalize SwissRailRaptor's occupancy data at the end of each iteration, the local workaround for "
+			+ "matsim-org/matsim-libs#5236 on MATSim 2026.0. Only acts with swissRailRaptor.useCapacityConstraints. Default: true.")
 	private boolean raptorOccupancyFix = true;
+
+	@Parameter
+	@Comment("Utility per hour of waiting outside a full waiting area (design section 10.2), thrown as a PersonScoreEvent of kind "
+			+ "cablecarOutsideWaiting; a disutility is negative. One value for all stations. 0 switches it off. Default: 0.")
 	private double outsideWaitingUtilsPerHour = 0;
+
+	@Parameter
+	@Comment("The population sample f in [" + MIN_SAMPLE_SIZE + ", 1] (design section 11). Below 1, every agent who joins a cable "
+			+ "car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, take seats, "
+			+ "ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. Capacity learning "
+			+ "(swissRailRaptor.useCapacityConstraints) is not supported below 1. At least " + MIN_SAMPLE_SIZE
+			+ " (999 companions per agent). Default: 1.")
 	private double sampleSize = 1.0;
+
+	@Parameter
+	@Comment("Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces the shipped "
+			+ "defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults.")
 	private String costsFile;
+
+	@Parameter
+	@Comment("Square meters per waiting person that resolve waitingAreaCapacity=\"auto\" of the cable car file: the capacity is "
+			+ "floor(waitingAreaSquareMeters / this). Above 0. Default: " + DEFAULT_AUTO_AREA_PER_PERSON
+			+ " (Flesser's LOS D bound).")
 	private double autoAreaPerPersonSquareMeters = DEFAULT_AUTO_AREA_PER_PERSON;
+
+	@Parameter
+	@Comment("Write cablecar_passengers.csv.gz in the iterations that write the analysis files. Default: true.")
 	private boolean writePassengerFile = true;
+
+	@Parameter
+	@Comment("Write the cabin trajectories (cablecar_trajectories.json) in the iterations that write the analysis files. "
+			+ "Default: true.")
 	private boolean writeTrajectories = true;
+
+	@Parameter
+	@Comment("Write the cabin animation (cablecar_vehicles.json.gz) in the iterations that write the analysis files; the "
+			+ "dashboard needs it. Default: true.")
 	private boolean writeVehicleAnimation = true;
 
 	public CablecarConfigGroup() {
@@ -80,114 +132,63 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		super.addParameterSet(new DashboardParameterSet());
 	}
 
-	@Override
-	public Map<String, String> getComments() {
-		Map<String, String> comments = super.getComments();
-		comments.put(CABLECAR_FILE, "Path to cablecar.xml, relative to the config file. Required to add cable cars with CablecarSupplyBuilder.addCablecars.");
-		comments.put(WRITE_ANALYSIS_INTERVAL, "Write the per-iteration analysis files and charts in the first and last iteration "
-				+ "and every n-th iteration. 0 switches them off. The over-iteration files (cablecar_stats.csv and others) "
-				+ "are written in every iteration. Operation and events are not affected. Default: 1.");
-		comments.put(WRITE_GEOMETRY, "Write the geometry once at startup. Default: true.");
-		comments.put(ANALYSIS, "Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, "
-				+ "including the KPI files; the geometry is still written if writeGeometry is true. Operation and events "
-				+ "are not affected. Calibration runs switch it off. Default: true.");
-		comments.put(RAPTOR_OCCUPANCY_FIX, "Normalize SwissRailRaptor's occupancy data at the end of each iteration, the local "
-				+ "workaround for matsim-org/matsim-libs#5236 on MATSim 2026.0. Only acts with swissRailRaptor.useCapacityConstraints. "
-				+ "Default: true.");
-		comments.put(OUTSIDE_WAITING_UTILS_PER_HOUR, "Utility per hour of waiting outside a full waiting area (design "
-				+ "section 10.2), thrown as a PersonScoreEvent of kind cablecarOutsideWaiting; a disutility is negative. "
-				+ "One value for all stations. 0 switches it off. Default: 0.");
-		comments.put(SAMPLE_SIZE, "The population sample f in [" + MIN_SAMPLE_SIZE + ", 1] (design section 11). Below 1, "
-				+ "every agent who joins a cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, "
-				+ "take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. "
-				+ "Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least " + MIN_SAMPLE_SIZE + " ("
-				+ Math.round(1 / MIN_SAMPLE_SIZE - 1) + " companions per agent). Default: 1.");
-		comments.put(COSTS_FILE, "Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces "
-				+ "the shipped defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults.");
-		comments.put(AUTO_AREA_PER_PERSON, "Square meters per waiting person that resolve waitingAreaCapacity=\"auto\" of the cable car "
-				+ "file: the capacity is floor(waitingAreaSquareMeters / this). Above 0. Default: " + DEFAULT_AUTO_AREA_PER_PERSON
-				+ " (Flesser's LOS D bound).");
-		comments.put(WRITE_PASSENGER_FILE, "Write cablecar_passengers.csv.gz in the iterations that write the analysis files. "
-				+ "Default: true.");
-		comments.put(WRITE_TRAJECTORIES, "Write the cabin trajectories (cablecar_trajectories.json) in the iterations that write the "
-				+ "analysis files. Default: true.");
-		comments.put(WRITE_VEHICLE_ANIMATION, "Write the cabin animation (cablecar_vehicles.json.gz) in the iterations that write the "
-				+ "analysis files; the dashboard needs it. Default: true.");
-		return comments;
-	}
-
-	@StringGetter(CABLECAR_FILE)
 	public String getCablecarFile() {
 		return cablecarFile;
 	}
 
-	@StringSetter(CABLECAR_FILE)
 	public void setCablecarFile(String cablecarFile) {
 		this.cablecarFile = cablecarFile;
 	}
 
-	@StringGetter(WRITE_ANALYSIS_INTERVAL)
 	public int getWriteAnalysisInterval() {
 		return writeAnalysisInterval;
 	}
 
-	@StringSetter(WRITE_ANALYSIS_INTERVAL)
 	public void setWriteAnalysisInterval(int writeAnalysisInterval) {
 		this.writeAnalysisInterval = writeAnalysisInterval;
 	}
 
-	@StringGetter(WRITE_GEOMETRY)
 	public boolean isWriteGeometry() {
 		return writeGeometry;
 	}
 
-	@StringSetter(WRITE_GEOMETRY)
 	public void setWriteGeometry(boolean writeGeometry) {
 		this.writeGeometry = writeGeometry;
 	}
 
-	@StringGetter(ANALYSIS)
 	public boolean isAnalysis() {
 		return analysis;
 	}
 
-	@StringSetter(ANALYSIS)
 	public void setAnalysis(boolean analysis) {
 		this.analysis = analysis;
 	}
 
-	@StringGetter(RAPTOR_OCCUPANCY_FIX)
 	public boolean isRaptorOccupancyFix() {
 		return raptorOccupancyFix;
 	}
 
-	@StringSetter(RAPTOR_OCCUPANCY_FIX)
 	public void setRaptorOccupancyFix(boolean raptorOccupancyFix) {
 		this.raptorOccupancyFix = raptorOccupancyFix;
 	}
 
-	@StringGetter(OUTSIDE_WAITING_UTILS_PER_HOUR)
 	public double getOutsideWaitingUtilsPerHour() {
 		return outsideWaitingUtilsPerHour;
 	}
 
-	@StringSetter(OUTSIDE_WAITING_UTILS_PER_HOUR)
 	public void setOutsideWaitingUtilsPerHour(double outsideWaitingUtilsPerHour) {
 		this.outsideWaitingUtilsPerHour = outsideWaitingUtilsPerHour;
 	}
 
-	@StringGetter(COSTS_FILE)
 	public String getCostsFile() {
 		return costsFile;
 	}
 
 	/** A file with a problem is reported by the cost parameter reader (COSTS). */
-	@StringSetter(COSTS_FILE)
 	public void setCostsFile(String costsFile) {
 		this.costsFile = costsFile;
 	}
 
-	@StringGetter(SAMPLE_SIZE)
 	public double getSampleSize() {
 		return sampleSize;
 	}
@@ -198,51 +199,39 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	}
 
 	/** The validator reports a value outside [{@value #MIN_SAMPLE_SIZE}, 1] (SAMPLE_SIZE). */
-	@StringSetter(SAMPLE_SIZE)
 	public void setSampleSize(double sampleSize) {
 		this.sampleSize = sampleSize;
 	}
 
-	@StringGetter(AUTO_AREA_PER_PERSON)
 	public double getAutoAreaPerPersonSquareMeters() {
 		return autoAreaPerPersonSquareMeters;
 	}
 
-	@StringSetter(AUTO_AREA_PER_PERSON)
+	/** {@link #checkConsistency} refuses a value that is not a finite number above 0. */
 	public void setAutoAreaPerPersonSquareMeters(double autoAreaPerPersonSquareMeters) {
-		if (!(autoAreaPerPersonSquareMeters > 0) || !Double.isFinite(autoAreaPerPersonSquareMeters)) {
-			throw new IllegalArgumentException("config parameter " + GROUP_NAME + "." + AUTO_AREA_PER_PERSON
-					+ " must be a finite number above 0, but is " + autoAreaPerPersonSquareMeters);
-		}
 		this.autoAreaPerPersonSquareMeters = autoAreaPerPersonSquareMeters;
 	}
 
-	@StringGetter(WRITE_PASSENGER_FILE)
 	public boolean isWritePassengerFile() {
 		return writePassengerFile;
 	}
 
-	@StringSetter(WRITE_PASSENGER_FILE)
 	public void setWritePassengerFile(boolean writePassengerFile) {
 		this.writePassengerFile = writePassengerFile;
 	}
 
-	@StringGetter(WRITE_TRAJECTORIES)
 	public boolean isWriteTrajectories() {
 		return writeTrajectories;
 	}
 
-	@StringSetter(WRITE_TRAJECTORIES)
 	public void setWriteTrajectories(boolean writeTrajectories) {
 		this.writeTrajectories = writeTrajectories;
 	}
 
-	@StringGetter(WRITE_VEHICLE_ANIMATION)
 	public boolean isWriteVehicleAnimation() {
 		return writeVehicleAnimation;
 	}
 
-	@StringSetter(WRITE_VEHICLE_ANIMATION)
 	public void setWriteVehicleAnimation(boolean writeVehicleAnimation) {
 		this.writeVehicleAnimation = writeVehicleAnimation;
 	}
@@ -304,12 +293,16 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		return sets.length == 0 ? new FareParameterSet() : (FareParameterSet) sets[0];
 	}
 
+	/**
+	 * The check of the area per person and, through the parameter sets, of the analysis and the dashboard.
+	 * {@code writeAnalysisInterval} is checked by bean validation.
+	 */
 	@Override
 	protected void checkConsistency(Config config) {
 		super.checkConsistency(config);
-		if (writeAnalysisInterval < 0) {
-			throw new IllegalStateException("config parameter " + GROUP_NAME + "." + WRITE_ANALYSIS_INTERVAL
-					+ " must not be negative, but is " + writeAnalysisInterval);
+		if (!(autoAreaPerPersonSquareMeters > 0) || !Double.isFinite(autoAreaPerPersonSquareMeters)) {
+			throw new IllegalArgumentException("config parameter " + GROUP_NAME + "." + AUTO_AREA_PER_PERSON
+					+ " must be a finite number above 0, but is " + autoAreaPerPersonSquareMeters);
 		}
 	}
 
@@ -334,88 +327,71 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 		public static final String TYPE = "fare";
 
-		private static final String FARE = "fare";
-		private static final String CABLECAR_SURCHARGE = "cablecarSurcharge";
-		private static final String SURCHARGE_IN_ROUTING = "surchargeInRouting";
-		private static final String TRANSACTION_PARTNER = "transactionPartner";
-		private static final String CLASS_ATTRIBUTE = "classAttribute";
-
 		/** The person attribute that the fare classes read by default. */
 		public static final String DEFAULT_CLASS_ATTRIBUTE = "age";
 
+		@Parameter
+		@Comment("Money per pt trip, charged once whatever the number of transfers. 0 switches the fare off. Default: 0.")
 		private double fare;
+
+		@Parameter
+		@Comment("Extra money per pt trip with at least one cable car ride. Default: 0.")
 		private double cablecarSurcharge;
+
+		@Parameter
+		@Comment("Whether the pt router sees the surcharge. Default: true.")
 		private boolean surchargeInRouting = true;
+
+		@Parameter
+		@Comment("The transaction partner written into the money events. Default: pt operator.")
 		private String transactionPartner = "pt operator";
+
+		@Parameter
+		@Comment("The person attribute, a whole number, whose value selects the fareClass (minAge to maxAge). Default: "
+				+ DEFAULT_CLASS_ATTRIBUTE + ".")
 		private String classAttribute = DEFAULT_CLASS_ATTRIBUTE;
 
 		public FareParameterSet() {
 			super(TYPE);
 		}
 
-		@Override
-		public Map<String, String> getComments() {
-			Map<String, String> comments = super.getComments();
-			comments.put(FARE, "Money per pt trip, charged once whatever the number of transfers. 0 switches the fare off. Default: 0.");
-			comments.put(CABLECAR_SURCHARGE, "Extra money per pt trip with at least one cable car ride. Default: 0.");
-			comments.put(SURCHARGE_IN_ROUTING, "Whether the pt router sees the surcharge. Default: true.");
-			comments.put(TRANSACTION_PARTNER, "The transaction partner written into the money events. Default: pt operator.");
-			comments.put(CLASS_ATTRIBUTE, "The person attribute, a whole number, whose value selects the fareClass (minAge to maxAge). "
-					+ "Default: " + DEFAULT_CLASS_ATTRIBUTE + ".");
-			return comments;
-		}
-
-		@StringGetter(FARE)
 		public double getFare() {
 			return fare;
 		}
 
-		@StringSetter(FARE)
 		public void setFare(double fare) {
 			this.fare = fare;
 		}
 
-		@StringGetter(CABLECAR_SURCHARGE)
 		public double getCablecarSurcharge() {
 			return cablecarSurcharge;
 		}
 
-		@StringSetter(CABLECAR_SURCHARGE)
 		public void setCablecarSurcharge(double cablecarSurcharge) {
 			this.cablecarSurcharge = cablecarSurcharge;
 		}
 
-		@StringGetter(SURCHARGE_IN_ROUTING)
 		public boolean isSurchargeInRouting() {
 			return surchargeInRouting;
 		}
 
-		@StringSetter(SURCHARGE_IN_ROUTING)
 		public void setSurchargeInRouting(boolean surchargeInRouting) {
 			this.surchargeInRouting = surchargeInRouting;
 		}
 
-		@StringGetter(TRANSACTION_PARTNER)
 		public String getTransactionPartner() {
 			return transactionPartner;
 		}
 
-		@StringSetter(TRANSACTION_PARTNER)
 		public void setTransactionPartner(String transactionPartner) {
 			this.transactionPartner = transactionPartner;
 		}
 
-		@StringGetter(CLASS_ATTRIBUTE)
 		public String getClassAttribute() {
 			return classAttribute;
 		}
 
-		@StringSetter(CLASS_ATTRIBUTE)
 		public void setClassAttribute(String classAttribute) {
-			if (classAttribute == null || classAttribute.isBlank()) {
-				throw new IllegalArgumentException("config parameter " + GROUP_NAME + "." + TYPE + "." + CLASS_ATTRIBUTE
-						+ " must name a person attribute, but is '" + classAttribute + "'");
-			}
 			this.classAttribute = classAttribute;
 		}
 
@@ -452,6 +428,20 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			}
 			super.addParameterSet(set);
 		}
+
+		/** A class attribute; the validator checks the money and the fare classes (FARE). */
+		@Override
+		protected void checkConsistency(Config config) {
+			super.checkConsistency(config);
+			if (classAttribute == null || classAttribute.isBlank()) {
+				throw new IllegalArgumentException("config parameter " + name("classAttribute")
+						+ " must name a person attribute, but is '" + classAttribute + "'");
+			}
+		}
+
+		private static String name(String parameter) {
+			return GROUP_NAME + "." + TYPE + "." + parameter;
+		}
 	}
 
 	/**
@@ -462,53 +452,42 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 		public static final String TYPE = "fareClass";
 
-		private static final String MIN_AGE = "minAge";
-		private static final String MAX_AGE = "maxAge";
-		private static final String FARE = "fare";
-
+		@Parameter
+		@Comment("Youngest age of the class, inclusive. Default: 0.")
 		private int minAge;
+
+		@Parameter
+		@Comment("Oldest age of the class, inclusive. Default: no limit.")
 		private int maxAge = Integer.MAX_VALUE;
+
+		@Parameter
+		@Comment("Money per pt trip for the persons of the class, instead of the general fare. Default: 0.")
 		private double fare;
 
 		public FareClassParameterSet() {
 			super(TYPE);
 		}
 
-		@Override
-		public Map<String, String> getComments() {
-			Map<String, String> comments = super.getComments();
-			comments.put(MIN_AGE, "Youngest age of the class, inclusive. Default: 0.");
-			comments.put(MAX_AGE, "Oldest age of the class, inclusive. Default: no limit.");
-			comments.put(FARE, "Money per pt trip for the persons of the class, instead of the general fare. Default: 0.");
-			return comments;
-		}
-
-		@StringGetter(MIN_AGE)
 		public int getMinAge() {
 			return minAge;
 		}
 
-		@StringSetter(MIN_AGE)
 		public void setMinAge(int minAge) {
 			this.minAge = minAge;
 		}
 
-		@StringGetter(MAX_AGE)
 		public int getMaxAge() {
 			return maxAge;
 		}
 
-		@StringSetter(MAX_AGE)
 		public void setMaxAge(int maxAge) {
 			this.maxAge = maxAge;
 		}
 
-		@StringGetter(FARE)
 		public double getFare() {
 			return fare;
 		}
 
-		@StringSetter(FARE)
 		public void setFare(double fare) {
 			this.fare = fare;
 		}
@@ -517,7 +496,12 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	/**
 	 * The settings of the analysis, the parameter set {@code evaluation}; the defaults are the values of the analysis before it
 	 * had settings, so its files stay the same. {@link AnalysisSettings#of} turns it, with the output switches of the group,
-	 * into the settings the analysis classes take. Every setter checks its value and names the parameter if it is wrong.
+	 * into the settings the analysis classes take. {@link #checkConsistency} checks the values and names the parameter if one
+	 * is wrong.
+	 * <p>
+	 * The two lists of bounds keep {@code @StringGetter}/{@code @StringSetter} methods instead of {@code @Parameter} fields:
+	 * {@code ReflectiveConfigGroup} would write a {@code List<Double>} as {@code 5.0, 10.0, 15.0, 20.0, 30.0}, but the config
+	 * files have {@code 5,10,15,20,30}, which must stay as it is.
 	 */
 	public static final class EvaluationParameterSet extends ReflectiveConfigGroup {
 
@@ -525,20 +509,31 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 		private static final String WAIT_BOUNDS = "waitBoundsMinutes";
 		private static final String AREA_BOUNDS = "areaBoundsSquareMeters";
-		private static final String PEAK_WINDOW = "peakWindowMinutes";
-		private static final String BIN = "binMinutes";
-		private static final String MODE_SHIFT_BASELINE_TRIPS = "modeShiftBaselineTrips";
 
 		private List<Double> waitBoundsMinutes = AnalysisSettings.DEFAULTS.waitBoundsMinutes();
 		private List<Double> areaBoundsSquareMeters = AnalysisSettings.DEFAULTS.areaBoundsSquareMeters();
+
+		@Parameter
+		@Comment("Length in minutes of the peak window of a station, the window with the most queue entries. Above 0. Default: 60.")
+		@Positive
 		private int peakWindowMinutes = AnalysisSettings.DEFAULTS.peakWindowMinutes();
+
+		@Parameter
+		@Comment("Width in minutes of the bins of cablecar_boardings.csv and cablecar_waits.csv and their charts. A divisor of 60. "
+				+ "Default: 15.")
 		private int binMinutes = AnalysisSettings.DEFAULTS.binMinutes();
+
+		@Parameter
+		@Comment("Path, relative to the config file, to the output_trips.csv.gz of a reference run (for example the run without the "
+				+ "cable car): the mode before of a cable car trip is then the main_mode of the trip with the same person and "
+				+ "trip_number there. Default: none, the trips of the first iteration of the run.")
 		private String modeShiftBaselineTrips;
 
 		public EvaluationParameterSet() {
 			super(TYPE);
 		}
 
+		/** The comments of the two lists; the other parameters have theirs in {@code @Comment}. */
 		@Override
 		public Map<String, String> getComments() {
 			Map<String, String> comments = super.getComments();
@@ -547,13 +542,6 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			comments.put(AREA_BOUNDS, "The square meters per waiting person down to which Flesser's area grades A, B, C, D and E reach: "
 					+ "5 values, comma-separated, strictly descending, above 0. The fourth, the LOS D bound, also gives the required area. "
 					+ "Default: " + format(AnalysisSettings.DEFAULTS.areaBoundsSquareMeters()) + ".");
-			comments.put(PEAK_WINDOW, "Length in minutes of the peak window of a station, the window with the most queue entries. "
-					+ "Above 0. Default: " + AnalysisSettings.DEFAULTS.peakWindowMinutes() + ".");
-			comments.put(BIN, "Width in minutes of the bins of cablecar_boardings.csv and cablecar_waits.csv and their charts. A divisor of 60. "
-					+ "Default: " + AnalysisSettings.DEFAULTS.binMinutes() + ".");
-			comments.put(MODE_SHIFT_BASELINE_TRIPS, "Path, relative to the config file, to the output_trips.csv.gz of a reference run "
-					+ "(for example the run without the cable car): the mode before of a cable car trip is then the main_mode of the "
-					+ "trip with the same person and trip_number there. Default: none, the trips of the first iteration of the run.");
 			return comments;
 		}
 
@@ -562,11 +550,10 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			return format(waitBoundsMinutes);
 		}
 
+		/** Takes comma-separated numbers; {@link #checkConsistency} checks their count and order. */
 		@StringSetter(WAIT_BOUNDS)
 		public void setWaitBoundsMinutes(String waitBoundsMinutes) {
-			List<Double> values = parse(name(WAIT_BOUNDS), waitBoundsMinutes);
-			AnalysisSettings.checkBounds(name(WAIT_BOUNDS), values, true);
-			this.waitBoundsMinutes = values;
+			this.waitBoundsMinutes = parse(name(WAIT_BOUNDS), waitBoundsMinutes);
 		}
 
 		@StringGetter(AREA_BOUNDS)
@@ -574,50 +561,52 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			return format(areaBoundsSquareMeters);
 		}
 
+		/** Takes comma-separated numbers; {@link #checkConsistency} checks their count and order. */
 		@StringSetter(AREA_BOUNDS)
 		public void setAreaBoundsSquareMeters(String areaBoundsSquareMeters) {
-			List<Double> values = parse(name(AREA_BOUNDS), areaBoundsSquareMeters);
-			AnalysisSettings.checkBounds(name(AREA_BOUNDS), values, false);
-			this.areaBoundsSquareMeters = values;
+			this.areaBoundsSquareMeters = parse(name(AREA_BOUNDS), areaBoundsSquareMeters);
 		}
 
-		@StringGetter(PEAK_WINDOW)
 		public int getPeakWindowMinutes() {
 			return peakWindowMinutes;
 		}
 
-		@StringSetter(PEAK_WINDOW)
 		public void setPeakWindowMinutes(int peakWindowMinutes) {
-			AnalysisSettings.checkPositive(name(PEAK_WINDOW), peakWindowMinutes);
 			this.peakWindowMinutes = peakWindowMinutes;
 		}
 
-		@StringGetter(BIN)
 		public int getBinMinutes() {
 			return binMinutes;
 		}
 
-		@StringSetter(BIN)
 		public void setBinMinutes(int binMinutes) {
-			AnalysisSettings.checkBin(name(BIN), binMinutes);
 			this.binMinutes = binMinutes;
 		}
 
-		@StringGetter(MODE_SHIFT_BASELINE_TRIPS)
 		public String getModeShiftBaselineTrips() {
 			return modeShiftBaselineTrips;
 		}
 
-		/** Blank, {@code null} or the text {@code null} (how a config file writes none) is none. */
-		@StringSetter(MODE_SHIFT_BASELINE_TRIPS)
 		public void setModeShiftBaselineTrips(String modeShiftBaselineTrips) {
-			this.modeShiftBaselineTrips = modeShiftBaselineTrips == null || modeShiftBaselineTrips.isBlank()
-					|| modeShiftBaselineTrips.equals("null") ? null : modeShiftBaselineTrips.trim();
+			this.modeShiftBaselineTrips = modeShiftBaselineTrips;
 		}
 
-		/** Resolves {@code modeShiftBaselineTrips} against the config file's location, or null if there is none. */
+		/**
+		 * Resolves {@code modeShiftBaselineTrips} against {@code configContext}, the location of the config file, or null if
+		 * there is none (blank is none).
+		 */
 		public URL getModeShiftBaselineTripsURL(URL configContext) {
-			return modeShiftBaselineTrips == null ? null : getInputFileURL(configContext, modeShiftBaselineTrips);
+			return modeShiftBaselineTrips == null || modeShiftBaselineTrips.isBlank() ? null
+					: getInputFileURL(configContext, modeShiftBaselineTrips.trim());
+		}
+
+		/** The bounds (5, strictly ascending or descending, above 0) and the bin (a divisor of 60); bean validation checks the peak window. */
+		@Override
+		protected void checkConsistency(Config config) {
+			super.checkConsistency(config);
+			AnalysisSettings.checkBounds(name(WAIT_BOUNDS), waitBoundsMinutes, true);
+			AnalysisSettings.checkBounds(name(AREA_BOUNDS), areaBoundsSquareMeters, false);
+			AnalysisSettings.checkBin(name("binMinutes"), binMinutes);
 		}
 
 		List<Double> waitBounds() {
@@ -657,80 +646,77 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 	/**
 	 * The settings of the dashboard, the parameter set {@code dashboard}; the defaults are the values of the dashboard before it
-	 * had settings. {@link DashboardSettings#of} turns it into the settings the dashboard module takes. Every setter checks its
-	 * value and names the parameter if it is wrong.
+	 * had settings. {@link DashboardSettings#of} turns it into the settings the dashboard module takes. {@link #checkConsistency}
+	 * checks the values and names the parameter if one is wrong. The breakpoints keep {@code @StringGetter}/{@code @StringSetter}
+	 * methods for the reason given at {@link EvaluationParameterSet}.
 	 */
 	public static final class DashboardParameterSet extends ReflectiveConfigGroup {
 
 		public static final String TYPE = "dashboard";
 
-		private static final String ENABLED = "enabled";
-		private static final String FLOW_MAP_ZOOM = "flowMapZoom";
-		private static final String WAITING_RADIUS = "waitingRadiusMeters";
 		private static final String WAITING_BREAKPOINTS = "waitingBreakpoints";
-		private static final String CABLECAR_COLOR = "cablecarColor";
-		private static final String OTHER_PT_COLOR = "otherPtColor";
 
+		@Parameter
+		@Comment("Whether a run with SimWrapper gets the cable car dashboard. Default: true.")
 		private boolean enabled = DashboardSettings.DEFAULTS.enabled();
+
+		@Parameter
+		@Comment("Zoom of the flow map of the Riders tab, " + DashboardSettings.MIN_ZOOM + " to " + DashboardSettings.MAX_ZOOM
+				+ ". Default: 11.")
+		@Min(DashboardSettings.MIN_ZOOM)
+		@Max(DashboardSettings.MAX_ZOOM)
 		private int flowMapZoom = DashboardSettings.DEFAULTS.flowMapZoom();
+
+		@Parameter
+		@Comment("Radius in metres of the dots of the waiting points of the Live tab, 5 to 50 (the largest the view accepts). "
+				+ "Default: 50.")
 		private double waitingRadiusMeters = DashboardSettings.DEFAULTS.waitingRadiusMeters();
+
 		private List<Double> waitingBreakpoints = DashboardSettings.DEFAULTS.waitingBreakpoints();
+
+		@Parameter
+		@Comment("Color of the cable car in the pt network view, #RRGGBB. Default: #00E5FF.")
 		private String cablecarColor = DashboardSettings.DEFAULTS.cablecarColor();
+
+		@Parameter
+		@Comment("Color of the other pt lines in the pt network view, #RRGGBB. Default: #888888.")
 		private String otherPtColor = DashboardSettings.DEFAULTS.otherPtColor();
 
 		public DashboardParameterSet() {
 			super(TYPE);
 		}
 
+		/** The comment of the breakpoints; the other parameters have theirs in {@code @Comment}. */
 		@Override
 		public Map<String, String> getComments() {
 			Map<String, String> comments = super.getComments();
-			comments.put(ENABLED, "Whether a run with SimWrapper gets the cable car dashboard. Default: true.");
-			comments.put(FLOW_MAP_ZOOM, "Zoom of the flow map of the Riders tab, " + DashboardSettings.MIN_ZOOM + " to "
-					+ DashboardSettings.MAX_ZOOM + ". Default: " + DashboardSettings.DEFAULTS.flowMapZoom() + ".");
-			comments.put(WAITING_RADIUS, "Radius in metres of the dots of the waiting points of the Live tab, "
-					+ EvaluationParameterSet.format(List.of(DashboardSettings.MIN_RADIUS)) + " to "
-					+ EvaluationParameterSet.format(List.of(DashboardSettings.MAX_RADIUS)) + " (the largest the view accepts). Default: "
-					+ EvaluationParameterSet.format(List.of(DashboardSettings.DEFAULTS.waitingRadiusMeters())) + ".");
 			comments.put(WAITING_BREAKPOINTS, "The numbers of waiting people that separate the four colors of the waiting points: "
 					+ DashboardSettings.BREAKPOINTS + " values, comma-separated, strictly ascending, above 0. Default: "
 					+ EvaluationParameterSet.format(DashboardSettings.DEFAULTS.waitingBreakpoints()) + ".");
-			comments.put(CABLECAR_COLOR, "Color of the cable car in the pt network view, #RRGGBB. Default: "
-					+ DashboardSettings.DEFAULTS.cablecarColor() + ".");
-			comments.put(OTHER_PT_COLOR, "Color of the other pt lines in the pt network view, #RRGGBB. Default: "
-					+ DashboardSettings.DEFAULTS.otherPtColor() + ".");
 			return comments;
 		}
 
-		@StringGetter(ENABLED)
 		public boolean isEnabled() {
 			return enabled;
 		}
 
-		@StringSetter(ENABLED)
 		public void setEnabled(boolean enabled) {
 			this.enabled = enabled;
 		}
 
-		@StringGetter(FLOW_MAP_ZOOM)
 		public int getFlowMapZoom() {
 			return flowMapZoom;
 		}
 
-		@StringSetter(FLOW_MAP_ZOOM)
 		public void setFlowMapZoom(int flowMapZoom) {
-			DashboardSettings.checkZoom(name(FLOW_MAP_ZOOM), flowMapZoom);
 			this.flowMapZoom = flowMapZoom;
 		}
 
-		@StringGetter(WAITING_RADIUS)
 		public double getWaitingRadiusMeters() {
 			return waitingRadiusMeters;
 		}
 
-		@StringSetter(WAITING_RADIUS)
 		public void setWaitingRadiusMeters(double waitingRadiusMeters) {
-			DashboardSettings.checkRadius(name(WAITING_RADIUS), waitingRadiusMeters);
 			this.waitingRadiusMeters = waitingRadiusMeters;
 		}
 
@@ -739,33 +725,36 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			return EvaluationParameterSet.format(waitingBreakpoints);
 		}
 
+		/** Takes comma-separated numbers; {@link #checkConsistency} checks their count and order. */
 		@StringSetter(WAITING_BREAKPOINTS)
 		public void setWaitingBreakpoints(String waitingBreakpoints) {
-			List<Double> values = EvaluationParameterSet.parse(name(WAITING_BREAKPOINTS), waitingBreakpoints);
-			DashboardSettings.checkBreakpoints(name(WAITING_BREAKPOINTS), values);
-			this.waitingBreakpoints = values;
+			this.waitingBreakpoints = EvaluationParameterSet.parse(name(WAITING_BREAKPOINTS), waitingBreakpoints);
 		}
 
-		@StringGetter(CABLECAR_COLOR)
 		public String getCablecarColor() {
 			return cablecarColor;
 		}
 
-		@StringSetter(CABLECAR_COLOR)
 		public void setCablecarColor(String cablecarColor) {
-			DashboardSettings.checkColor(name(CABLECAR_COLOR), cablecarColor);
 			this.cablecarColor = cablecarColor;
 		}
 
-		@StringGetter(OTHER_PT_COLOR)
 		public String getOtherPtColor() {
 			return otherPtColor;
 		}
 
-		@StringSetter(OTHER_PT_COLOR)
 		public void setOtherPtColor(String otherPtColor) {
-			DashboardSettings.checkColor(name(OTHER_PT_COLOR), otherPtColor);
 			this.otherPtColor = otherPtColor;
+		}
+
+		/** The radius, the breakpoints and the colors; bean validation checks the zoom. */
+		@Override
+		protected void checkConsistency(Config config) {
+			super.checkConsistency(config);
+			DashboardSettings.checkRadius(name("waitingRadiusMeters"), waitingRadiusMeters);
+			DashboardSettings.checkBreakpoints(name(WAITING_BREAKPOINTS), waitingBreakpoints);
+			DashboardSettings.checkColor(name("cablecarColor"), cablecarColor);
+			DashboardSettings.checkColor(name("otherPtColor"), otherPtColor);
 		}
 
 		List<Double> breakpoints() {

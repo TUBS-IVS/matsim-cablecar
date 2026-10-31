@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -217,28 +218,60 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
-	void invalidAnalysisSettingsAreRejectedWithTheParameterName() {
+	void invalidAnalysisSettingsFailTheConsistencyCheckWithTheParameterName() {
+		assertInconsistent(g -> g.getEvaluationParameters().setWaitBoundsMinutes("5,10,15,20"),
+				"cablecar.evaluation.waitBoundsMinutes", "5 values");
+		assertInconsistent(g -> g.getEvaluationParameters().setWaitBoundsMinutes("5,10,10,20,30"), "strictly ascending");
+		assertInconsistent(g -> g.getEvaluationParameters().setWaitBoundsMinutes("0,10,15,20,30"), "above 0");
+		assertInconsistent(g -> g.getEvaluationParameters().setAreaBoundsSquareMeters("0.2,0.3,0.7,0.9,1.2"),
+				"cablecar.evaluation.areaBoundsSquareMeters", "strictly descending");
+		assertInconsistent(g -> g.getEvaluationParameters().setPeakWindowMinutes(0), "peakWindowMinutes");
+		assertInconsistent(g -> g.getEvaluationParameters().setBinMinutes(-15), "cablecar.evaluation.binMinutes");
+		assertInconsistent(g -> g.getEvaluationParameters().setBinMinutes(25), "cablecar.evaluation.binMinutes", "must divide 60");
+		assertInconsistent(g -> g.setAutoAreaPerPersonSquareMeters(0), "cablecar.autoAreaPerPersonSquareMeters");
+		assertInconsistent(g -> g.setAutoAreaPerPersonSquareMeters(Double.NaN), "cablecar.autoAreaPerPersonSquareMeters");
+		assertInconsistent(g -> g.addParameterSet(classAttribute(" ")), "cablecar.fare.classAttribute");
+
+		// a list that is not numbers cannot even be stored
 		CablecarConfigGroup.EvaluationParameterSet analysis = new CablecarConfigGroup.EvaluationParameterSet();
-		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("5,10,15,20")).hasMessageContaining("cablecar.evaluation.waitBoundsMinutes")
-				.hasMessageContaining("5 values");
-		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("5,10,10,20,30")).hasMessageContaining("strictly ascending");
-		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("0,10,15,20,30")).hasMessageContaining("above 0");
 		assertThatThrownBy(() -> analysis.setWaitBoundsMinutes("5,ten,15,20,30")).hasMessageContaining("waitBoundsMinutes");
-		assertThatThrownBy(() -> analysis.setAreaBoundsSquareMeters("0.2,0.3,0.7,0.9,1.2"))
-				.hasMessageContaining("cablecar.evaluation.areaBoundsSquareMeters").hasMessageContaining("strictly descending");
-		assertThatThrownBy(() -> analysis.setPeakWindowMinutes(0)).hasMessageContaining("cablecar.evaluation.peakWindowMinutes");
-		assertThatThrownBy(() -> analysis.setBinMinutes(-15)).hasMessageContaining("cablecar.evaluation.binMinutes");
-		assertThatThrownBy(() -> analysis.setBinMinutes(25)).hasMessageContaining("cablecar.evaluation.binMinutes")
-				.hasMessageContaining("must divide 60");
-		CablecarConfigGroup group = new CablecarConfigGroup();
-		assertThatThrownBy(() -> group.setAutoAreaPerPersonSquareMeters(0))
-				.hasMessageContaining("cablecar.autoAreaPerPersonSquareMeters");
-		assertThatThrownBy(() -> group.setAutoAreaPerPersonSquareMeters(Double.NaN))
-				.hasMessageContaining("cablecar.autoAreaPerPersonSquareMeters");
-		assertThatThrownBy(() -> group.getFareParameters().setClassAttribute(" "))
-				.hasMessageContaining("cablecar.fare.classAttribute");
 		assertThatThrownBy(() -> new AnalysisSettings(List.of(5.0, 10.0), AnalysisSettings.DEFAULTS.areaBoundsSquareMeters(), 60, 15,
 				Optional.empty(), true, true, true)).hasMessageContaining("waitBoundsMinutes");
+	}
+
+	/** An invalid value read from a config file fails the consistency check, before the controller builds the injector. */
+	@Test
+	void anInvalidValueInAConfigFileFailsTheConsistencyCheck() throws IOException {
+		Path dir = Files.createDirectories(Path.of(utils.getOutputDirectory()));
+		Path configFile = dir.resolve("config.xml");
+		Files.writeString(configFile, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+				+ "<!DOCTYPE config SYSTEM \"http://www.matsim.org/files/dtd/config_v2.dtd\">\n"
+				+ "<config>\n\t<module name=\"cablecar\">\n\t\t<parameterset type=\"evaluation\">\n"
+				+ "\t\t\t<param name=\"binMinutes\" value=\"25\"/>\n\t\t</parameterset>\n\t</module>\n</config>\n");
+		Config config = ConfigUtils.loadConfig(configFile.toUri().toURL(), new CablecarConfigGroup());
+		assertThatThrownBy(config::checkConsistency).hasMessageContaining("cablecar.evaluation.binMinutes");
+	}
+
+	private static CablecarConfigGroup.FareParameterSet classAttribute(String attribute) {
+		CablecarConfigGroup.FareParameterSet set = new CablecarConfigGroup.FareParameterSet();
+		set.setClassAttribute(attribute);
+		return set;
+	}
+
+	/** A config whose cablecar group {@code change} edits fails {@code Config.checkConsistency} with all of {@code messages}. */
+	private static void assertInconsistent(Consumer<CablecarConfigGroup> change, String... messages) {
+		Config config = ConfigUtils.createConfig();
+		change.accept(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class));
+		var thrown = assertThatThrownBy(config::checkConsistency);
+		for (String message : messages) {
+			thrown.hasMessageContaining(message);
+		}
+	}
+
+	private static void assertConsistent(Consumer<CablecarConfigGroup> change) {
+		Config config = ConfigUtils.createConfig();
+		change.accept(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class));
+		config.checkConsistency();
 	}
 
 	@Test
@@ -288,22 +321,21 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
-	void invalidDashboardSettingsAreRejectedWithTheParameterName() {
+	void invalidDashboardSettingsFailTheConsistencyCheckWithTheParameterName() {
+		assertInconsistent(g -> g.getDashboardParameters().setWaitingRadiusMeters(4.9),
+				"cablecar.dashboard.waitingRadiusMeters", "5.0 to 50.0");
+		assertInconsistent(g -> g.getDashboardParameters().setWaitingRadiusMeters(50.1), "waitingRadiusMeters");
+		assertInconsistent(g -> g.getDashboardParameters().setWaitingRadiusMeters(Double.NaN), "waitingRadiusMeters");
+		assertInconsistent(g -> g.getDashboardParameters().setWaitingBreakpoints("1,5"),
+				"cablecar.dashboard.waitingBreakpoints", "3 values");
+		assertInconsistent(g -> g.getDashboardParameters().setWaitingBreakpoints("1,5,5"), "strictly ascending");
+		assertInconsistent(g -> g.getDashboardParameters().setWaitingBreakpoints("0,5,20"), "above 0");
+		assertInconsistent(g -> g.getDashboardParameters().setFlowMapZoom(0), "flowMapZoom");
+		assertInconsistent(g -> g.getDashboardParameters().setFlowMapZoom(23), "flowMapZoom");
+		assertInconsistent(g -> g.getDashboardParameters().setCablecarColor("cyan"), "cablecar.dashboard.cablecarColor", "#RRGGBB");
+		assertInconsistent(g -> g.getDashboardParameters().setOtherPtColor("#12345"), "cablecar.dashboard.otherPtColor");
 		CablecarConfigGroup.DashboardParameterSet dashboard = new CablecarConfigGroup.DashboardParameterSet();
-		assertThatThrownBy(() -> dashboard.setWaitingRadiusMeters(4.9)).hasMessageContaining("cablecar.dashboard.waitingRadiusMeters")
-				.hasMessageContaining("5.0 to 50.0");
-		assertThatThrownBy(() -> dashboard.setWaitingRadiusMeters(50.1)).hasMessageContaining("waitingRadiusMeters");
-		assertThatThrownBy(() -> dashboard.setWaitingRadiusMeters(Double.NaN)).hasMessageContaining("waitingRadiusMeters");
-		assertThatThrownBy(() -> dashboard.setWaitingBreakpoints("1,5")).hasMessageContaining("cablecar.dashboard.waitingBreakpoints")
-				.hasMessageContaining("3 values");
-		assertThatThrownBy(() -> dashboard.setWaitingBreakpoints("1,5,5")).hasMessageContaining("strictly ascending");
-		assertThatThrownBy(() -> dashboard.setWaitingBreakpoints("0,5,20")).hasMessageContaining("above 0");
 		assertThatThrownBy(() -> dashboard.setWaitingBreakpoints("1,x,20")).hasMessageContaining("waitingBreakpoints");
-		assertThatThrownBy(() -> dashboard.setFlowMapZoom(0)).hasMessageContaining("cablecar.dashboard.flowMapZoom");
-		assertThatThrownBy(() -> dashboard.setFlowMapZoom(23)).hasMessageContaining("flowMapZoom");
-		assertThatThrownBy(() -> dashboard.setCablecarColor("cyan")).hasMessageContaining("cablecar.dashboard.cablecarColor")
-				.hasMessageContaining("#RRGGBB");
-		assertThatThrownBy(() -> dashboard.setOtherPtColor("#12345")).hasMessageContaining("cablecar.dashboard.otherPtColor");
 	}
 
 	@Test
