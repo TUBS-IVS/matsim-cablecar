@@ -178,14 +178,18 @@ $env:MAVEN_OPTS = '-Xmx8g'
 | `--iterations <n>` | The last iteration, `controller.lastIteration`. Required. |
 | `--cablecar <file>` | The cable car file, replaces `cablecarFile` of the `cablecar` module. |
 | `--no-cablecar` | Runs without a cable car. The fare of the config stays, so this is the base run of a calibration with prices but without the cable car. Not combinable with `--cablecar`. |
-| `--yaml <file>` | Config values in the YAML form of MATSimApplication, for example the mode constants of the calibration in `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`); a parameter set is matched by its values, a mode by `mode`. |
+| `--yaml <file>` | Config values in the YAML form of MATSimApplication, for example the mode constants of the calibration in `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`); a parameter set is matched by its values, a mode by `mode`. The run stops before it starts if the file names a module, parameter set or parameter that the config does not know, if it holds no value, or if it sets a value that `--iterations`, `--output` or `--runId` replaces. The run logs the mode constants it uses. |
 | `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
 | `--runId <id>` | Run id; it prefixes the output files. |
 | `--sample <f>` | Runs a population sample *f*, 0.001 to 1, for example `--sample 0.1`. See [Samples](samples.md). |
-| `--config:<module>.<param>=<value>` | Sets any config parameter. |
-| `--help` | Prints the options and exits. |
+| `--config:<module>.<param>=<value>` | Sets any config parameter. `controller.lastIteration` and `controller.outputDirectory`, and `controller.runId` together with `--runId`, are refused, because the option would replace them; use the option. |
+| `--post-processing <enabled\|disabled\|post_process_only>` | From MATSimApplication, default `enabled`. The runner has no post-processing commands, so only `post_process_only` changes anything: it skips the simulation. |
+| `--help`, `-h` | Prints the options and exits. |
+| `--version`, `-V` | From MATSimApplication; prints the version information, which the runner does not set, and exits. |
 
 The config file wins over the runner. Before it reads the file, the runner sets `controller.overwriteFiles` to `deleteDirectoryIfExists`, `controller.compressionType` to `gzip`, `controller.writeEventsInterval` and `controller.writePlansInterval` to 50 and `cablecar.writeAnalysisInterval` to 10; a value the config file gives replaces each of them (`scenarios/siouxfalls/config.xml` sets the two intervals to 50 and leaves the rest to the runner). After the file the runner sets the values of its own options (`--cablecar`, `--plans`, `--sample`; `--sample` sets the values listed in [Samples](samples.md)) and what the cable car needs: `transit.routingAlgorithmType` `SwissRailRaptor` and `cablecar` as the only mode of `SBBPt.deterministicServiceModes`. Then MATSimApplication applies, in this order, the `--yaml` file, the `--config:` overrides, and `--iterations`, `--output` and `--runId`; each step wins over the ones before it. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+
+Besides `run`, MATSimApplication offers the commands `gui` (the MATSim GUI), `help <command>` and `generate-completion` (a bash/zsh completion script). A wrong option or value, or a refused `--yaml` or `--config:` value, stops the runner before the simulation with a non-zero exit code.
 
 The prices of the config are the v2 prices of design section 9: car `monetaryDistanceRate` -0.00015, a pt fare of 1.5 per trip (`cablecar` module, parameter set `fare`), and the mode constants car -0.246 and pt 0.052. The constants are start values for the calibration (section 9.4), not calibrated ones. See [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
 

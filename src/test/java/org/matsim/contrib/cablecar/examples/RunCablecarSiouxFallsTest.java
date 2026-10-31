@@ -368,4 +368,99 @@ class RunCablecarSiouxFallsTest {
 			assertThatThrownBy(() -> config("--sample", bad)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("--sample");
 		}
 	}
+
+	// --- fix round 1 ---------------------------------------------------------------------------------------------------------
+
+	@Test
+	void anOverrideThatAnOptionWouldReplaceIsRejected() {
+		assertThatThrownBy(() -> config("--config:controller.lastIteration=5"))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("controller.lastIteration").hasMessageContaining("--iterations");
+		assertThatThrownBy(() -> config("--config:controler.outputDirectory=x"))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("outputDirectory").hasMessageContaining("--output");
+		assertThatThrownBy(() -> config("--runId", "007", "--config:controller.runId", "008"))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("controller.runId").hasMessageContaining("--runId");
+		assertThatThrownBy(() -> config("-c:controller.lastIteration=5"))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("--iterations");
+
+		// without --runId, the override is the only run id and passes
+		assertThat(config("--config:controller.runId=008").controller().getRunId()).isEqualTo("008");
+	}
+
+	private Path yaml(String... lines) throws IOException {
+		Path file = Files.createTempFile(tmp, "params", ".yaml");
+		Files.writeString(file, String.join("\n", lines) + "\n");
+		return file;
+	}
+
+	@Test
+	void aYamlKeyTheConfigDoesNotKnowIsRejected() throws IOException {
+		Path typoParam = yaml("scoring:", "  scoringParameters:", "  - modeParams:", "    - mode: car", "      constnat: -0.2");
+		Path typoSet = yaml("scoring:", "  scoringParameters:", "  - modeParam:", "    - mode: car", "      constant: -0.2");
+		Path typoModule = yaml("scorin:", "  scoringParameters:", "  - modeParams:", "    - mode: car", "      constant: -0.2");
+
+		assertThatThrownBy(() -> config("--yaml", typoParam.toString())).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("scoring.scoringParameters[0].modeParams[0].constnat");
+		assertThatThrownBy(() -> config("--yaml", typoSet.toString())).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("modeParam");
+		assertThatThrownBy(() -> config("--yaml", typoModule.toString())).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("scorin");
+	}
+
+	@Test
+	void aYamlWithoutValuesOrWithAValueAnOptionReplacesIsRejected() throws IOException {
+		Path empty = yaml("scoring:", "  scoringParameters:", "  - modeParams: []");
+		Path iterations = yaml("controller:", "  lastIteration: 5");
+
+		assertThatThrownBy(() -> config("--yaml", empty.toString())).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("no config value");
+		assertThatThrownBy(() -> config("--yaml", iterations.toString())).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("controller.lastIteration").hasMessageContaining("--iterations");
+	}
+
+	@Test
+	void aYamlWithKnownKeysOfSeveralModulesApplies() throws IOException {
+		Path file = yaml("scoring:", "  scoringParameters:", "  - modeParams:", "    - mode: car", "      constant: -0.3",
+			"global:", "  numberOfThreads: 3");
+
+		Config config = config("--yaml", file.toString());
+
+		assertThat(config.scoring().getModes().get("car").getConstant()).isEqualTo(-0.3);
+		assertThat(config.global().getNumberOfThreads()).isEqualTo(3);
+	}
+
+	@Test
+	void negativeIterationsAreRejected() {
+		assertThatThrownBy(() -> RunCablecarSiouxFallsProbe.config("run", "--output", "o", "--iterations", "-3"))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("--iterations must be >= 0").hasMessageContaining("-3");
+	}
+
+	@Test
+	void executeFailsOnABadOptionValueAndOnAnInvalidOption() {
+		assertThatThrownBy(() -> MATSimApplication.execute(RunCablecarSiouxFalls.class, "run", "--output", "o", "--iterations", "abc"))
+			.isInstanceOf(RuntimeException.class);
+		assertThatThrownBy(() -> MATSimApplication.execute(RunCablecarSiouxFalls.class, "run", "--output", "o", "--iterations", "0",
+			"--sample", "5")).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("--sample");
+	}
+
+	/** The exit code of {@code main} in its own JVM. */
+	private int exitCodeOfMain(String... args) throws Exception {
+		List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+			System.getProperty("java.class.path"), RunCablecarSiouxFalls.class.getName()));
+		command.addAll(List.of(args));
+		Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(tmp.resolve("main.log").toFile()).start();
+		assertThat(process.waitFor(5, java.util.concurrent.TimeUnit.MINUTES)).as("main finished").isTrue();
+		return process.exitValue();
+	}
+
+	@Test
+	void mainExitsNonZeroAfterAnErrorAndZeroAfterTheHelp() throws Exception {
+		Path output = tmp.resolve("must-not-exist");
+
+		assertThat(exitCodeOfMain("--bogus", "--output", output.toString(), "--iterations", "0")).isNotZero();
+		assertThat(exitCodeOfMain("run", "--output", output.toString(), "--iterations", "abc")).isNotZero();
+		assertThat(exitCodeOfMain("run", "--output", output.toString(), "--iterations", "0", "--sample", "5")).isNotZero();
+		assertThat(exitCodeOfMain("--help")).isZero();
+		assertThat(Files.exists(output)).isFalse();
+	}
 }
