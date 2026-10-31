@@ -283,6 +283,14 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			this.transactionPartner = transactionPartner;
 		}
 
+		/**
+		 * True if the fare, the cable car surcharge or the fare of a {@code fareClass} is above 0: only then is a fare handler
+		 * needed. A general fare of 0 with a class that pays (say, adults only) charges that class.
+		 */
+		public boolean chargesAnything() {
+			return fare > 0 || cablecarSurcharge > 0 || getFareClasses().stream().anyMatch(c -> c.getFare() > 0);
+		}
+
 		/** The fare classes in the order of the config. */
 		public List<FareClassParameterSet> getFareClasses() {
 			List<FareClassParameterSet> classes = new ArrayList<>();

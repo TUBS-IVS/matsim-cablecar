@@ -32,7 +32,8 @@ import org.matsim.core.controler.AbstractModule;
 
 /**
  * Binds {@link PtFareHandler} as a singleton event handler if the {@code fare} parameter set of the {@code cablecar}
- * group charges anything: a fare or a cable car surcharge above 0. With the fare off (the default) it binds nothing.
+ * group charges anything: a fare, a cable car surcharge or the fare of a {@code fareClass} above 0
+ * ({@link FareParameterSet#chargesAnything()}). With the fare off (the default) it binds nothing.
  * It checks the fare settings first and fails with the code {@code FARE} if they are wrong.
  * {@link org.matsim.contrib.cablecar.Cablecar#install} installs it, with or without a cable car in the scenario.
  * <p>
@@ -67,7 +68,7 @@ public final class FareModule extends AbstractModule {
 		}
 		boolean capacityLearning = ConfigUtils.addOrGetModule(getConfig(), SwissRailRaptorConfigGroup.class)
 			.isUseCapacityConstraints();
-		if (fare.getFare() > 0 || fare.getCablecarSurcharge() > 0) {
+		if (fare.chargesAnything()) {
 			bind(PtFareHandler.class).in(Singleton.class);
 			addEventHandlerBinding().to(PtFareHandler.class);
 			if (cablecars && !capacityLearning && fare.getCablecarSurcharge() > 0 && fare.isSurchargeInRouting()) {

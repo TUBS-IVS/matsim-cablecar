@@ -156,7 +156,7 @@ public final class CablecarReanalysis {
 		CostModel costModel = new CostModel(costParameters, spec, scenario.getNetwork(), scenario.getTransitSchedule(),
 				scenario.getTransitVehicles(), group.getSampleSize());
 		PtFareHandler fareHandler = null;
-		if (group.getFareParameters().getFare() > 0 || group.getFareParameters().getCablecarSurcharge() > 0) {
+		if (group.getFareParameters().chargesAnything()) {
 			fareHandler = new PtFareHandler(scenario, EventsUtils.createEventsManager());
 			if (!group.getFareParameters().getFareClasses().isEmpty()) {
 				LOG.warn("the fare has age classes, but the re-analysis has no population: the general fare is taken for the"

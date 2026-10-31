@@ -79,14 +79,37 @@ class CostModuleTest {
 		assertThat(warnings).noneMatch(m -> m.contains("no FareModule binds the PtFareHandler"));
 	}
 
+	/** M6: a general fare of 0 with a fare class that pays charges that class, and the cost files get its revenue. */
+	@Test
+	void aFareClassAloneChargesAndHasRevenue() throws IOException {
+		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup.FareParameterSet();
+		CablecarConfigGroup.FareClassParameterSet adults = new CablecarConfigGroup.FareClassParameterSet();
+		adults.setMinAge(19);
+		adults.setMaxAge(64);
+		adults.setFare(2.0);
+		fare.addParameterSet(adults);
+		List<String> warnings = new ArrayList<>();
+		try (Capture ignored = new Capture(warnings)) {
+			Path run = run("classonly", true, fare);
+			assertThat(fareRevenue(run)).isGreaterThan(0);
+		}
+		assertThat(warnings).noneMatch(m -> m.contains("no FareModule binds the PtFareHandler"));
+	}
+
 	private Path run(String name, boolean fareModule) {
-		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
 		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup.FareParameterSet();
 		fare.setFare(1.0);
+		return run(name, fareModule, fare);
+	}
+
+	/** A run of iteration 0 with eight travellers of age 30 over the cable car. */
+	private Path run(String name, boolean fareModule, CablecarConfigGroup.FareParameterSet fare) {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fare);
 		config.controller().setLastIteration(0);
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 8, 0.0, 0.0, "fixed_");
+		scenario.getPopulation().getPersons().values().forEach(p -> p.getAttributes().putAttribute("age", 30));
 		if (fareModule) {
 			SimulationRun.run(scenario, new CablecarModule(), new FareModule());
 		} else {

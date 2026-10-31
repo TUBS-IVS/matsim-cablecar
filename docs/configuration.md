@@ -39,7 +39,7 @@ The KPI files and charts add no parameters. They use three settings of other gro
 
 ## Pt fare
 
-The parameter set `fare` of the `cablecar` group charges one pt fare per trip, with an optional surcharge for trips with a cable car ride. `Cablecar.install` always installs it, with or without a cable car; with the fare off (the default) it binds nothing and no money event is thrown.
+The parameter set `fare` of the `cablecar` group charges one pt fare per trip, with an optional surcharge for trips with a cable car ride. `Cablecar.install` always installs it, with or without a cable car; with the fare off (the default: `fare`, `cablecarSurcharge` and the fare of every `fareClass` are 0) it binds nothing and no money event is thrown. Any of them above 0 binds the fare handler, so a general fare of 0 with a class that pays charges that class.
 
 | Parameter | Type and default | Meaning |
 |---|---|---|
@@ -47,7 +47,7 @@ The parameter set `fare` of the `cablecar` group charges one pt fare per trip, w
 | `cablecarSurcharge` | number >= 0, 0 | Extra money per pt trip with at least one cable car ride. |
 | `surchargeInRouting` | boolean, true | Whether the pt router sees the surcharge: it adds the surcharge times `marginalUtilityOfMoney` to the cost of every cable car ride. It uses the global `marginalUtilityOfMoney`; values of single subpopulations are ignored. The cable car surcharge stays out of routing while capacity learning is on, because OccupancyTracker would charge it into the score a second time. |
 | `transactionPartner` | string, `pt operator` | Written into the money events. |
-| parameter set `fareClass` | none | A fare by age: `minAge`, `maxAge` (both inclusive) and `fare`. The age is the person attribute `age`. A person without the attribute, or outside all classes, pays `fare`. |
+| parameter set `fareClass` | none | A fare by age: `minAge`, `maxAge` (both inclusive) and `fare`. The age is the person attribute `age`. A person without the attribute, or outside all classes, pays `fare`. A class that pays charges its persons also when `fare` is 0. |
 
 ```xml
 <module name="cablecar">

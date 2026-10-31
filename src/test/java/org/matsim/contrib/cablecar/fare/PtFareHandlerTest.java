@@ -350,6 +350,15 @@ class PtFareHandlerTest {
 		assertThat(bindsHandler(fareSet(0, 0))).isFalse();
 		assertThat(bindsHandler(fareSet(1.5, 0))).isTrue();
 		assertThat(bindsHandler(fareSet(0, 0.5))).isTrue();
+		// a general fare of 0 with a free class charges nobody; with a class that pays, the handler must charge that class
+		FareParameterSet freeClass = fareSet(0, 0);
+		addClass(freeClass, 11, 18, 0);
+		assertThat(bindsHandler(freeClass)).isFalse();
+		FareParameterSet payingClass = fareSet(0, 0);
+		addClass(payingClass, 19, 64, 2.0);
+		assertThat(bindsHandler(payingClass)).isTrue();
+		assertThat(payingClass.chargesAnything()).isTrue();
+		assertThat(freeClass.chargesAnything()).isFalse();
 	}
 
 	private boolean bindsHandler(FareParameterSet fare) {
