@@ -33,6 +33,12 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 	public static final String GROUP_NAME = "cablecar";
 
+	/**
+	 * The smallest sample size, 0.1 %: 999 companions per agent. Below it the groups would grow without a sensible bound.
+	 * The validator and the companions of the stop service share it, so it lives with the parameter it bounds.
+	 */
+	public static final double MIN_SAMPLE_SIZE = 0.001;
+
 	private static final String CABLECAR_FILE = "cablecarFile";
 	private static final String WRITE_ANALYSIS_INTERVAL = "writeAnalysisInterval";
 	private static final String WRITE_GEOMETRY = "writeGeometry";
@@ -72,8 +78,8 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		comments.put(OUTSIDE_WAITING_UTILS_PER_HOUR, "Utility per hour of waiting outside a full waiting area (design "
 				+ "section 10.2), thrown as a PersonScoreEvent of kind cablecarOutsideWaiting; a disutility is negative. "
 				+ "One value for all stations. 0 switches it off. Default: 0.");
-		comments.put(SAMPLE_SIZE, "The population sample f in (0, 1] (design section 11). Below 1, every agent who joins a "
-				+ "cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, "
+		comments.put(SAMPLE_SIZE, "The population sample f in [" + MIN_SAMPLE_SIZE + ", 1] (design section 11). Below 1, "
+				+ "every agent who joins a cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, "
 				+ "take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. "
 				+ "Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least 0.001 (999 companions per agent). Default: 1.");
 		comments.put(COSTS_FILE, "Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces "
@@ -157,7 +163,12 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		return sampleSize;
 	}
 
-	/** The validator reports a value outside (0, 1] (SAMPLE_SIZE). */
+	/** Whether f lies in [{@value #MIN_SAMPLE_SIZE}, 1]; false for NaN. */
+	public static boolean isValidSampleSize(double sampleSize) {
+		return sampleSize >= MIN_SAMPLE_SIZE && sampleSize <= 1;
+	}
+
+	/** The validator reports a value outside [{@value #MIN_SAMPLE_SIZE}, 1] (SAMPLE_SIZE). */
 	@StringSetter(SAMPLE_SIZE)
 	public void setSampleSize(double sampleSize) {
 		this.sampleSize = sampleSize;

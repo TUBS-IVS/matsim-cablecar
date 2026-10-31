@@ -28,7 +28,6 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareClassParameterSet;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
-import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
@@ -233,15 +232,15 @@ public final class CablecarScenarioValidator {
 
 	/**
 	 * §11.2: a run is allowed at any sample size, but {@code cablecar.sampleSize} must lie in
-	 * [{@value Companions#MIN_SAMPLE_SIZE}, 1], and capacity learning is refused below 1, because SwissRailRaptor's
+	 * [{@value CablecarConfigGroup#MIN_SAMPLE_SIZE}, 1], and capacity learning is refused below 1, because SwissRailRaptor's
 	 * OccupancyTracker sees real riders only. Groups read from a file without their registered classes are plain
 	 * {@link ConfigGroup}s; their parameters are read by name.
 	 */
 	private static void checkSampleSize(Config config, List<ValidationProblem> problems) {
 		double f = sampleSize(config);
-		if (!Companions.isValidSampleSize(f)) {
+		if (!CablecarConfigGroup.isValidSampleSize(f)) {
 			problems.add(new ValidationProblem(Code.SAMPLE_SIZE, "config cablecar", "cablecar.sampleSize must lie in ["
-					+ Companions.MIN_SAMPLE_SIZE + ", 1], but is " + f));
+					+ CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + f));
 			return;
 		}
 		if (f < 1 && useCapacityConstraints(config)) {

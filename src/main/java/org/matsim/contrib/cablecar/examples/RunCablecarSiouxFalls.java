@@ -38,7 +38,6 @@ import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Population;
 import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
-import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
@@ -159,8 +158,8 @@ public final class RunCablecarSiouxFalls {
 		if (noCablecar && cablecar != null) {
 			throw new IllegalArgumentException("--cablecar and --no-cablecar exclude each other" + System.lineSeparator() + USAGE);
 		}
-		if (sample != null && !Companions.isValidSampleSize(sample)) {
-			throw new IllegalArgumentException("--sample must lie in [" + Companions.MIN_SAMPLE_SIZE + ", 1], but is " + sample
+		if (sample != null && !CablecarConfigGroup.isValidSampleSize(sample)) {
+			throw new IllegalArgumentException("--sample must lie in [" + CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + sample
 				+ System.lineSeparator() + USAGE);
 		}
 		return new Options(config, cablecar, noCablecar, yaml, plans, output, runId, iterations, overrides, sample);

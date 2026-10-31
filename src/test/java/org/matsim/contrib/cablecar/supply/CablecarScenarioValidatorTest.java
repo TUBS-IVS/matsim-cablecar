@@ -44,7 +44,6 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.io.CablecarWriter;
-import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
@@ -771,7 +770,7 @@ class CablecarScenarioValidatorTest {
 		assertOnly(Code.SAMPLE_SIZE, "config cablecar");
 		cablecar.setSampleSize(1.0);
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
-		cablecar.setSampleSize(Companions.MIN_SAMPLE_SIZE);
+		cablecar.setSampleSize(CablecarConfigGroup.MIN_SAMPLE_SIZE);
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(false);
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
 	}
