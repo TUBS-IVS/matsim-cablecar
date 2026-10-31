@@ -154,7 +154,8 @@ public final class CablecarCharts {
 			List<Stop> stops = boardingStops(line);
 
 			drawDay("boardings", l, iterationFile, () -> {
-				XYLineChart chart = new XYLineChart("Cable car " + l + ": boardings per " + settings.binMinutes() + " min" + it, "time [h]", "boardings");
+				XYLineChart chart = new XYLineChart("Cable car " + l + ": boardings per " + settings.binMinutes() + " min" + it,
+						"time [h]", "boardings");
 				Set<String> used = new HashSet<>();
 				for (Stop stop : stops) {
 					TreeMap<Integer, Integer> bins = new TreeMap<>();
