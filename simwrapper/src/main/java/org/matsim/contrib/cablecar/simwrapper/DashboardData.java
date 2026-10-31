@@ -634,7 +634,7 @@ public final class DashboardData {
 		for (String g : LOS) {
 			header.add("peakLos" + g);
 		}
-		header.addAll(List.of("arrivals per minute at peak (lambda)", "boardings per minute at peak (achieved mu)",
+		header.addAll(List.of("arrivals per minute, busiest minute (λ)", "boardings per minute at peak (achieved mu)",
 			"nominal mu per minute", "areaLos", "requiredArea (m2)", "areaPerPersonAtPeak (m2)"));
 		List<List<String>> rows = new ArrayList<>();
 		for (Map<String, String> row : read(stations.get())) {

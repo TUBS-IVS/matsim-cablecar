@@ -394,6 +394,31 @@ class CostModelTest {
 		assertThat(l.unsourcedShare()).isCloseTo((l.capital() + l.energy() + l.overhead()) / l.total(), within(1e-12));
 	}
 
+	/**
+	 * The unsourced share stays in [0, 1] when the energy is a credit: it is the unsourced cost over the sum of the positive
+	 * components, and a credit is in neither. Here the energy price is high and unsourced, and the net feed-in of a downhill
+	 * hour is a credit larger than the unsourced capital.
+	 */
+	@Test
+	void theUnsourcedShareStaysInTheUnitIntervalWithAnEnergyCredit() throws IOException {
+		CostParameters creditPrice = CostParametersReader.read(file("credit.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" regeneration="true">
+						<param name="electricityPricePerKWh" value="500" unit="USD/kWh" status="unsourced" source="test"/>
+					</cablecar>
+				</costParameters>"""));
+		CablecarInputs downhill = new CablecarInputs("L", "MDG", 1000, 2, 8 * 3600, 9 * 3600, 6.0, 200, 10,
+				List.of(new SectionHourLoad("S", 8, 0, 6000, 1000)), Map.of("S", 300.0));
+
+		LineCosts l = new CostModel(creditPrice).cablecar(downhill, 0).costs();
+
+		assertThat(l.energy()).as("a net feed-in is a credit").isNegative();
+		double positive = l.capital() + l.staff() + l.maintenance() + l.insurance() + Math.max(0, l.energy())
+				+ Math.max(0, l.overhead());
+		assertThat(l.unsourcedShare()).isBetween(0.0, 1.0);
+		assertThat(l.unsourcedShare()).isCloseTo((l.capital() + Math.max(0, l.overhead())) / positive, within(1e-12));
+	}
+
 	@Test
 	void aLineMappedToABusTypeWithoutLabourIsACostsProblem() throws IOException {
 		CostParameters german = CostParametersReader.read(file("german.xml", """

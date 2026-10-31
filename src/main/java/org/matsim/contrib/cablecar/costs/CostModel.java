@@ -92,7 +92,8 @@ import org.matsim.vehicles.Vehicles;
  * <p><b>Unsourced share.</b> Every cost component rests on a set of parameters: capital on the capex, the shares, the lifetimes
  * and the interest rate, and so on (see docs/costs.md). A component counts as unsourced if any parameter of its set has status
  * {@code unsourced}. The overhead's set is its own share and the sets of the components it is charged on. The unsourced share is the sum of
- * the unsourced components over the total, {@code NaN} for a total of 0 or less.
+ * the unsourced components over the sum of the positive components, {@code NaN} if that sum is 0. A credit (a net feed-in
+ * of energy) is in neither, so the share stays in [0, 1]; without a credit the sum is the total.
  */
 public final class CostModel {
 
@@ -113,7 +114,7 @@ public final class CostModel {
 	 * @param energy signed: a net feed-in is a credit
 	 * @param kWh the electric energy of the day, signed; {@code NaN} for a line that burns fuel
 	 * @param fareRevenue the line's share of the fares, {@code 0} without a fare
-	 * @param unsourcedShare the share of {@code total} that rests on unsourced parameters, see the class comment
+	 * @param unsourcedShare the share of the positive components that rests on unsourced parameters, see the class comment
 	 */
 	public record LineCosts(String mode, String lineId, double capital, double staff, double maintenance, double insurance,
 			double energy, double overhead, double total, double kWh, double fareRevenue, double unsourcedShare) {
@@ -346,11 +347,13 @@ public final class CostModel {
 		boolean overheadUnsourced = unsourced(c.overheadShareOfDirectCosts()) || staffUnsourced || maintenanceUnsourced
 				|| insuranceUnsourced || energyUnsourced;
 		double total = capital + staff + maintenance + insurance + energy + overhead;
-		double unsourcedAmount = (capitalUnsourced ? capital : 0) + (staffUnsourced ? staff : 0)
-				+ (maintenanceUnsourced ? maintenance : 0) + (insuranceUnsourced ? insurance : 0)
-				+ (energyUnsourced ? energy : 0) + (overheadUnsourced ? overhead : 0);
+		double unsourcedAmount = (capitalUnsourced ? positive(capital) : 0) + (staffUnsourced ? positive(staff) : 0)
+				+ (maintenanceUnsourced ? positive(maintenance) : 0) + (insuranceUnsourced ? positive(insurance) : 0)
+				+ (energyUnsourced ? positive(energy) : 0) + (overheadUnsourced ? positive(overhead) : 0);
+		double positiveTotal = positive(capital) + positive(staff) + positive(maintenance) + positive(insurance)
+				+ positive(energy) + positive(overhead);
 		return new CablecarResult(new LineCosts(CABLECAR_MODE, in.lineId(), capital, staff, maintenance, insurance, energy, overhead,
-				total, kWh, fareRevenue, share(unsourcedAmount, total)), hours);
+				total, kWh, fareRevenue, share(unsourcedAmount, positiveTotal)), hours);
 	}
 
 	/** The costs of one bus line (or any other transit line) and day. */
@@ -408,10 +411,13 @@ public final class CostModel {
 		boolean energyUnsourced = unsourced(energyParams);
 		boolean overheadUnsourced = unsourced(type.overheadShareOfDirectCosts()) || operationsUnsourced
 				|| maintenanceUnsourced || energyUnsourced;
-		double unsourcedAmount = (capitalUnsourced ? capital : 0) + (operationsUnsourced ? operations : 0)
-				+ (maintenanceUnsourced ? maintenance : 0) + (energyUnsourced ? energy : 0) + (overheadUnsourced ? overhead : 0);
+		double unsourcedAmount = (capitalUnsourced ? positive(capital) : 0) + (operationsUnsourced ? positive(operations) : 0)
+				+ (maintenanceUnsourced ? positive(maintenance) : 0) + (energyUnsourced ? positive(energy) : 0)
+				+ (overheadUnsourced ? positive(overhead) : 0);
+		double positiveTotal = positive(capital) + positive(operations) + positive(maintenance) + positive(energy)
+				+ positive(overhead);
 		return new LineCosts(op.mode(), op.lineId(), capital, operations, maintenance, 0, energy, overhead, total, kWh,
-				fareRevenue, share(unsourcedAmount, total));
+				fareRevenue, share(unsourcedAmount, positiveTotal));
 	}
 
 	private static boolean unsourced(Status financeStatus, Param... params) {
@@ -428,6 +434,11 @@ public final class CostModel {
 
 	private static double share(double part, double total) {
 		return total > 0 ? part / total : Double.NaN;
+	}
+
+	/** A cost component without its credit: a negative amount (a net feed-in of energy) counts as 0. */
+	private static double positive(double amount) {
+		return Math.max(0, amount);
 	}
 
 	// --- the iteration -----------------------------------------------------------------------------------------

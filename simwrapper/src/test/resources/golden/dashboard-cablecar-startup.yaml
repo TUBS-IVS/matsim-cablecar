@@ -544,7 +544,7 @@ layout:
     dataset: analysis/cablecar/cablecar_station_summary.csv
     x: station
     columns:
-    - arrivals per minute at peak (lambda)
+    - arrivals per minute, busiest minute (λ)
     - boardings per minute at peak (achieved mu)
     - nominal mu per minute
     useLastRow: false
