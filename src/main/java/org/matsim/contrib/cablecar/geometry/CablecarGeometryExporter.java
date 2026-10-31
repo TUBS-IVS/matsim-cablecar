@@ -41,9 +41,9 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.core.config.Config;
-import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.geometry.CoordinateTransformation;
 import org.matsim.core.utils.geometry.transformations.TransformationFactory;
+import org.matsim.core.utils.io.IOUtils;
 
 /** Writes stations, alignments and towers as one GeoJSON FeatureCollection in WGS84 (design section 8). */
 public final class CablecarGeometryExporter {

@@ -166,6 +166,20 @@ class CablecarGeometryExporterTest {
 
 	// --- helpers -----------------------------------------------------------------------------------------------
 
+	/** Through MATSim's IOUtils the file equals the indented Jackson output of before, also in a directory with a space. */
+	@Test
+	void theGeojsonThroughIoUtilsEqualsTheDirectOutputInADirectoryWithASpace() throws IOException {
+		java.nio.file.Path directory = java.nio.file.Files.createDirectories(
+				java.nio.file.Path.of(utils.getOutputDirectory()).resolve("a directory with spaces"));
+		String file = directory.resolve("cablecar_geometry.geojson").toString();
+
+		CablecarGeometryExporter.write(spec, new GeoAnchorTransformation(anchor), file);
+
+		ObjectMapper mapper = new ObjectMapper().enable(com.fasterxml.jackson.databind.SerializationFeature.INDENT_OUTPUT);
+		byte[] written = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(file));
+		assertThat(written).isEqualTo(mapper.writeValueAsBytes(mapper.readTree(written)));
+	}
+
 	private JsonNode export() throws IOException {
 		String file = utils.getOutputDirectory() + "cablecar_geometry.geojson";
 		CablecarGeometryExporter.write(spec, new GeoAnchorTransformation(anchor), file);

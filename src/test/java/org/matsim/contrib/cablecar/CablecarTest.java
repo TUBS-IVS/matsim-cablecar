@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -37,6 +38,7 @@ import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.Controler;
@@ -109,6 +111,22 @@ class CablecarTest {
 		controler.addOverridingModule(new CablecarModule());
 
 		assertThatThrownBy(controler::run).hasMessageContaining(CablecarModule.INSTALLED_TWICE);
+		// the guard runs before the startup listeners that write: nothing of the cable car was written
+		java.nio.file.Path output = java.nio.file.Path.of(utils.getOutputDirectory());
+		assertThat(output.resolve(CablecarGeometryExporter.FILE)).doesNotExist();
+		assertThat(output.resolve("output_cablecar.xml")).doesNotExist();
+	}
+
+	/** The guard lets one installation pass: the module alone and Cablecar.install alone both run (and write their startup files). */
+	@Test
+	void aSingleInstallationPassesTheGuard() {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-s3.xml");
+		config.controller().setLastIteration(0);
+		Controler controler = new Controler(CreateCablecarGridExample.createScenario(config));
+		Cablecar.install(controler);
+
+		assertThatCode(controler::run).doesNotThrowAnyException();
+		assertThat(java.nio.file.Path.of(utils.getOutputDirectory(), CablecarGeometryExporter.FILE)).exists();
 	}
 
 	@Test

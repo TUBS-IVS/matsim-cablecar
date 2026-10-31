@@ -145,7 +145,12 @@ public final class CablecarModule extends AbstractModule {
 	private static final class InstallMarker {
 	}
 
-	/** Stops a run that has the module twice, as {@link Cablecar#install} plus {@code new CablecarModule()} gives. */
+	/**
+	 * Stops a run that has the module twice, as {@link Cablecar#install} plus {@code new CablecarModule()} gives. It counts
+	 * one marker per call of {@link CablecarModule#install()}, which is one per module instance and injector (MATSim and Guice
+	 * call it once per added instance), so the same instance added twice counts twice as well. It has the highest priority
+	 * that MATSim sorts by, so it runs before the other startup listeners of the module: no file is written when it fires.
+	 */
 	static final class InstallGuard implements StartupListener {
 
 		private final Set<InstallMarker> markers;
@@ -153,6 +158,11 @@ public final class CablecarModule extends AbstractModule {
 		@Inject
 		InstallGuard(Set<InstallMarker> markers) {
 			this.markers = markers;
+		}
+
+		@Override
+		public double priority() {
+			return Double.MAX_VALUE;
 		}
 
 		@Override

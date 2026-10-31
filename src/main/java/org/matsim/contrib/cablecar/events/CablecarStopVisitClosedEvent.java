@@ -20,12 +20,12 @@
 package org.matsim.contrib.cablecar.events;
 
 import java.util.Map;
-import org.matsim.core.events.MatsimEventsReader;
 
-import org.matsim.api.core.v01.events.GenericEvent;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.Event;
+import org.matsim.api.core.v01.events.GenericEvent;
 import org.matsim.api.core.v01.events.HasVehicleId;
+import org.matsim.core.events.MatsimEventsReader;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
 
