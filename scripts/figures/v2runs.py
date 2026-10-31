@@ -13,13 +13,14 @@ the order of the command line, so that docs/siouxfalls-v2-runs.md can quote the 
     Mode before                   the cable car trips of the line by the mode of the same trip in the first iteration
     Waits and level of service    per station and direction: boardings, mean and 95th-percentile wait, the LOS shares
                                   A to F, most people outside the waiting area
-    Cable car costs and energy    cost per day, energy per day and per passenger-km
+    Cable car costs and energy    cost per day with its unsourced share, energy per day and per passenger-km
     Costs of the other pt lines   per line and for all of them: the base, the variant and the difference
     Fare revenue                  the cable car, the other pt lines and all of them: base, variant, difference
 
 What was compared, the label of every variant and where it comes from, and every note go to stderr; stdout stays a
-markdown document. It is plain ASCII, because PowerShell and cmd decode what a program writes with the OEM code page: a
-redirect to a file then gives the same tables in every shell.
+markdown document. It is plain ASCII, because PowerShell and cmd decode what a program writes with the OEM code page:
+every shell then shows the same text. The redirect > gives an ASCII file in bash and cmd; Windows PowerShell 5.1 writes
+UTF-16 with >, so there pipe into Out-File -Encoding ascii.
 
 Where each number comes from (iteration N of a run; <id>. is its run id, absent without one). Every file is read by the
 readers of runio.py, by column name and with the delimiter of the run's output config (global.defaultDelimiter), so the
@@ -37,11 +38,23 @@ error that names the file:
                           boardings, waitMean, waitP95, losA to losF, maxOutside. The waits and shares of a station
                           that nobody boards at are empty in the file and read n/a
     cable car costs       ITERS/it.N/<id>.N.cablecar_costs.csv, the rows with the mode cablecar, one per line: total
-                          (USD per simulated day), kWh and kWhPerPassengerKm (empty without passenger-km: n/a)
+                          (USD per simulated day), unsourcedShare (the share of the total that rests on parameters
+                          without a source, empty for a total of 0 or less: n/a), kWh and kWhPerPassengerKm (empty
+                          without passenger-km: n/a)
     other pt lines        the same file, the rows of every other mode, one per transit line: total
     fare revenue          the same file, fareRevenue, summed over the cablecar rows, over the other rows and over all
 
 A line that has no row in one of the two runs reads n/a there and counts as 0 in the sums.
+
+The maximum outside. The analysis writes maxOutside = 0 both for "nobody waited outside" and for a stop without a
+waitingAreaCapacity, and of the five Sioux Falls files only the 6-seat one sets a capacity. The script therefore reads
+the run's own <id>.output_cablecar.xml and prints n/a for a stop without a waitingAreaCapacity (a stop that only alights
+has none) and for a line none of whose stops has one. A maximum above 0 where the specification gives no capacity, and
+a stop or a line of the files that the specification does not have, are errors.
+
+The cost parameters. The costs of the buses are only comparable if the runs used the same cost parameters, so the script
+compares the <id>.output_cablecar-costs.xml of every variant with that of the base, entry by entry (order, comments and
+white space do not matter). A difference, or a missing file, is a note on stderr and no error.
 
 The iteration. The last iteration is the highest one that has a cablecar_costs.csv: every run with the analysis on
 writes that file, with or without a cable car, in its first and its last iteration and in every writeAnalysisInterval-th
@@ -65,8 +78,8 @@ from __future__ import annotations
 
 import argparse
 import math
-import re
 import sys
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
@@ -78,7 +91,7 @@ if str(HERE) not in sys.path:
 import pandas as pd  # noqa: E402
 
 import runio  # noqa: E402
-from runio import RunError  # noqa: E402
+from runio import RunError, ascii_text, difference, markdown, value  # noqa: E402
 
 CABLECAR_MODE = "cablecar"  # the mode of a cable car line in cablecar_costs.csv (CostModel.CABLECAR_MODE)
 BASE_LABEL = "base"  # the column of the base run
@@ -90,6 +103,10 @@ STATS_FILE = "cablecar_stats.csv"
 MODE_SHIFT_FILE = "cablecar_mode_shift.csv"
 STATIONS_FILE = "cablecar_stations.csv"
 COSTS_FILE = "cablecar_costs.csv"
+SPEC_FILE = "output_cablecar.xml"  # the specification the run used, in the output directory
+COST_PARAMETERS_FILE = "output_cablecar-costs.xml"  # the effective cost parameters of the run
+# The attributes that name an entry of the cost parameters (the others are what the entry says)
+ENTRY_NAMES = ("technology", "priceLevel", "id", "name", "vehicleType")
 
 # The columns that are read; every other column of these files does not matter. The ids are text (runio.TEXT_COLUMNS),
 # the other columns have to be numbers: an empty cell is NaN, which a table shows as n/a.
@@ -99,7 +116,7 @@ MODE_SHIFT_COLUMNS = ("iteration", "line", "modeBefore", "cablecarTrips")
 MODE_SHIFT_NUMBERS = ("iteration", "cablecarTrips")
 STATION_COLUMNS = ("station", "route", "boardings", "waitMean", "waitP95", *(f"los{g}" for g in GRADES), "maxOutside")
 STATION_NUMBERS = tuple(c for c in STATION_COLUMNS if c not in ("station", "route"))
-COST_COLUMNS = ("mode", "line", "total", "kWh", "kWhPerPassengerKm", "fareRevenue")
+COST_COLUMNS = ("mode", "line", "total", "unsourcedShare", "kWh", "kWhPerPassengerKm", "fareRevenue")
 COST_NUMBERS = tuple(c for c in COST_COLUMNS if c not in ("mode", "line"))
 
 
@@ -118,47 +135,14 @@ def read(run: runio.RunDir, path: Path, columns, numbers) -> pd.DataFrame:
     return frame
 
 
-def analysis_iterations(run: runio.RunDir) -> list[int]:
-    """The iterations that have a cablecar_costs.csv, ascending: the file of every run with the analysis on."""
-    iters = run.path / "ITERS"
-    if not iters.is_dir():
-        return []
-    found = []
-    for directory in iters.iterdir():
-        match = re.fullmatch(r"it\.(\d+)", directory.name)
-        if match and run.file(int(match.group(1)), COSTS_FILE).exists():
-            found.append(int(match.group(1)))
-    return sorted(found)
-
-
-def listing(iterations: list[int]) -> str:
-    """0, 10, 20, ..., 490, 500: all of them up to eight, else the first three and the last three."""
-    if len(iterations) <= 8:
-        return ", ".join(map(str, iterations))
-    return ", ".join(map(str, iterations[:3])) + ", ..., " + ", ".join(map(str, iterations[-3:]))
-
-
 def choose_iteration(runs: list[runio.RunDir], given: int | None) -> int:
-    """--iteration, else the highest iteration with analysis files, which has to be the same in every run."""
-    available = [analysis_iterations(run) for run in runs]
-    for run, iterations in zip(runs, available):
-        if not iterations:
-            raise RunError(f"{run.path} has no iteration with a {COSTS_FILE} (ITERS/it.N/{run.prefix}N.{COSTS_FILE}): "
-                           f"the analysis writes it in the first and the last iteration and in every "
-                           f"writeAnalysisInterval-th one, in a run with a cable car and in one without, but not with "
-                           f"cablecar.analysis off, not after controller.cleanItersAtEnd=delete and not in a run from "
-                           f"before the cost model")
-    if given is not None:
-        for run, iterations in zip(runs, available):
-            if given not in iterations:
-                raise RunError(f"{run.path} has no {COSTS_FILE} for iteration {given}; the iterations with analysis "
-                               f"files are {listing(iterations)}")
-        return given
-    ends = [iterations[-1] for iterations in available]
-    if len(set(ends)) > 1:
-        raise RunError("the runs end at different iterations (" + ", ".join(
-            f"{run.path}: {end}" for run, end in zip(runs, ends)) + "); pass --iteration")
-    return ends[0]
+    """--iteration, else the highest iteration with a cablecar_costs.csv, the file of every run with the analysis on
+    (the base has no stations file, which samples.py goes by): the same in every run."""
+    return runio.choose_iteration(
+        runs, given, COSTS_FILE, f"a {COSTS_FILE}",
+        "the analysis writes it in the first and the last iteration and in every writeAnalysisInterval-th one, in a "
+        "run with a cable car and in one without, but not with cablecar.analysis off, not after "
+        "controller.cleanItersAtEnd=delete and not in a run from before the cost model")
 
 
 def cablecar_file_name(run: runio.RunDir) -> str | None:
@@ -205,11 +189,24 @@ def mode_shares(run: runio.RunDir, iteration: int) -> dict[str, float]:
 
 
 @dataclass(frozen=True, eq=False)
+class Specification:
+    """What the tables need of the run's own output_cablecar.xml: its stops (route, station) and lines, and which of
+    them have a waitingAreaCapacity (a line has one if one of its stops has)."""
+    name: str
+    stops: frozenset
+    limited_stops: frozenset
+    lines: frozenset
+    limited_lines: frozenset
+
+
+@dataclass(frozen=True, eq=False)
 class CablecarData:
-    """What a cable car run has besides the modes and the costs: its KPI rows of the iteration and its stations."""
+    """What a cable car run has besides the modes and the costs: its KPI rows of the iteration, its stations and its
+    specification."""
     stats: pd.DataFrame  # cablecar_stats.csv, one row per line
     mode_shift: pd.DataFrame  # cablecar_mode_shift.csv, rows per line and mode before
     stations: pd.DataFrame  # cablecar_stations.csv, one row per stop facility
+    spec: Specification
 
 
 @dataclass(frozen=True, eq=False)
@@ -222,6 +219,7 @@ class RunData:
     cablecar_file: str | None
     modes: dict  # the share of the trips by mode
     costs: pd.DataFrame  # cablecar_costs.csv, one row per line
+    cost_parameters: dict | None  # the entries of output_cablecar-costs.xml; None if the run has no such file
     cablecar: CablecarData | None  # None in a run without a cable car
 
 
@@ -243,6 +241,94 @@ def rows_of(frame: pd.DataFrame, iteration: int) -> pd.DataFrame:
     return frame[frame["iteration"] == iteration]
 
 
+def read_specification(run: runio.RunDir) -> Specification:
+    """The stops and lines of the run's own output_cablecar.xml, and which of them have a waitingAreaCapacity."""
+    path = run.root_file(SPEC_FILE)
+    if not path.exists():
+        raise RunError(f"{run.path} has no {path.name}, the specification the run used")
+    try:
+        spec = runio.cablecar_spec(path)
+        stops = {(route_id, stop["station"]) for route_id, route in spec["routes"].items() for stop in route["stops"]}
+    except (ET.ParseError, KeyError, TypeError, ValueError) as e:
+        raise RunError(f"{path} cannot be read as a cable car specification ({type(e).__name__}: {e})") from None
+    limited = {(route_id, stop["station"]) for route_id, route in spec["routes"].items() for stop in route["stops"]
+               if stop.get("waitingAreaCapacity")}
+    limited_lines = {line["id"] for line in spec["lines"]
+                     if any((route, stop["station"]) in limited for route in line["routes"]
+                            for stop in spec["routes"][route]["stops"])}
+    lines = frozenset(line["id"] for line in spec["lines"])
+    return Specification(path.name, frozenset(stops), frozenset(limited), lines, frozenset(limited_lines))
+
+
+def check_against_specification(spec: Specification, stats: pd.DataFrame, stats_path: Path, stations: pd.DataFrame,
+                                stations_path: Path) -> None:
+    """The files and the specification have to agree: every stop and line is in the specification, and where it gives no
+    waitingAreaCapacity nobody is outside (the files write 0 there, which a table then reads as n/a)."""
+    rows = stations.to_dict("records")
+    unknown = sorted(f"{r['station']}/{r['route']}" for r in rows if (r["route"], r["station"]) not in spec.stops)
+    if unknown:
+        raise RunError(f"{stations_path}: the stops {', '.join(unknown)} are not in {spec.name}")
+    for r in rows:
+        if (r["route"], r["station"]) not in spec.limited_stops and r["maxOutside"] > 0:
+            raise RunError(f"{stations_path}: {r['station']}/{r['route']} has maxOutside {r['maxOutside']:g}, but "
+                           f"{spec.name} gives that stop no waitingAreaCapacity")
+    unknown = sorted(set(stats["line"]) - spec.lines)
+    if unknown:
+        raise RunError(f"{stats_path}: the line {unknown[0]} is not in {spec.name}")
+    for r in stats.to_dict("records"):
+        if r["line"] not in spec.limited_lines and r["maxOutside"] > 0:
+            raise RunError(f"{stats_path}: the line {r['line']} has maxOutside {r['maxOutside']:g}, but {spec.name} "
+                           f"gives none of its stops a waitingAreaCapacity")
+
+
+def cost_parameters(path: Path) -> dict[str, dict[str, str]] | None:
+    """The entries of an output_cablecar-costs.xml: the path of an entry (its tags, each with the values of the
+    attributes that name it) and what the entry says (its other attributes). None for a run that has no such file."""
+    if not path.exists():
+        return None
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as e:
+        raise RunError(f"{path} is not well-formed XML ({e})") from None
+    entries: dict[str, dict[str, str]] = {}
+
+    def add(element, parent: str) -> None:
+        key = (parent + "/" if parent else "") + element.tag
+        key += "".join(f"[{element.get(name)}]" for name in ENTRY_NAMES if element.get(name) is not None)
+        unique, copies = key, 1
+        while unique in entries:  # the same entry twice: both are kept, so that no difference is lost
+            copies += 1
+            unique = f"{key}#{copies}"
+        entries[unique] = {name: text for name, text in element.attrib.items() if name not in ENTRY_NAMES}
+        for child in element:
+            add(child, key)
+
+    add(root, "")
+    return entries
+
+
+def shortened(text: str | None, limit: int = 40) -> str:
+    if text is None:
+        return "(none)"
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def parameter_differences(base: dict, other: dict, other_label: str) -> list[str]:
+    """The entries that differ between the cost parameters of the base and of another run, one text each."""
+    found = []
+    for key in sorted(set(base) | set(other)):
+        if key not in other:
+            found.append(f"{key} only in {BASE_LABEL}")
+        elif key not in base:
+            found.append(f"{key} only in {other_label}")
+        elif base[key] != other[key]:
+            changed = ", ".join(f"{name} {shortened(base[key].get(name))} -> {shortened(other[key].get(name))}"
+                                for name in sorted(set(base[key]) | set(other[key]))
+                                if base[key].get(name) != other[key].get(name))
+            found.append(f"{key}: {changed}")
+    return found
+
+
 def load_cablecar(run: runio.RunDir, iteration: int, cost_lines: set) -> CablecarData:
     """The KPI rows of the iteration, which have to be about the lines that the costs name, and the stations file."""
     stats_path = run.root_file(STATS_FILE)
@@ -261,8 +347,11 @@ def load_cablecar(run: runio.RunDir, iteration: int, cost_lines: set) -> Cableca
     if unknown:
         raise RunError(f"{shift_path} has rows for the line {unknown[0]} at iteration {iteration}, which {STATS_FILE} "
                        f"does not have")
-    stations = read(run, run.file(iteration, STATIONS_FILE), STATION_COLUMNS, STATION_NUMBERS)
-    return CablecarData(stats.reset_index(drop=True), shift.reset_index(drop=True), stations)
+    stations_path = run.file(iteration, STATIONS_FILE)
+    stations = read(run, stations_path, STATION_COLUMNS, STATION_NUMBERS)
+    spec = read_specification(run)
+    check_against_specification(spec, stats, stats_path, stations, stations_path)
+    return CablecarData(stats.reset_index(drop=True), shift.reset_index(drop=True), stations, spec)
 
 
 def load_run(run: runio.RunDir, iteration: int, with_cablecar: bool) -> RunData:
@@ -288,6 +377,7 @@ def load_run(run: runio.RunDir, iteration: int, with_cablecar: bool) -> RunData:
         raise RunError(f"{run.path} is given as the base, but its {COSTS_FILE} has the cable car lines "
                        f"{', '.join(sorted(cost_lines))}: the base has to be a run without a cable car")
     return RunData(run, iteration, sample, run.param("global", "randomSeed"), cablecar_file_name(run), modes, costs,
+                   cost_parameters(run.root_file(COST_PARAMETERS_FILE)),
                    load_cablecar(run, iteration, cost_lines) if with_cablecar else None)
 
 
@@ -315,69 +405,6 @@ def compare(base: Path, variants: list[Path], given: int | None = None) -> Compa
 # Numbers and tables
 # ---------------------------------------------------------------------------------------------------------------
 
-SHARE_DECIMALS = {"share": 1, "share2": 2}  # the mode shares have two, whose differences are small
-AMOUNT_DECIMALS = {"count": 0, "seconds": 1, "ratio": 3}
-
-
-def ascii_text(text: object) -> str:
-    """The text with every character that is not ASCII written as an escape (an a-umlaut becomes \\xe4): what a table
-    may print."""
-    return str(text).encode("ascii", "backslashreplace").decode("ascii")
-
-
-def undefined(x) -> bool:
-    return x is None or (isinstance(x, float) and math.isnan(x))
-
-
-def value(kind: str, x) -> str:
-    """A number as the tables show it: count (also USD, kWh and passenger-km), seconds, share, share2 (a share with two
-    decimals, of 1, shown in %) or ratio."""
-    if undefined(x):
-        return "n/a"
-    if kind in SHARE_DECIMALS:
-        return f"{100 * x:.{SHARE_DECIMALS[kind]}f} %"
-    if kind == "count":
-        return f"{int(round(x)):,}"
-    if kind == "seconds":
-        return f"{x:.1f}"
-    if kind == "ratio":
-        return f"{x:.3f}"
-    raise ValueError(f"unknown kind {kind!r}")
-
-
-def signed(x: float, decimals: int) -> str:
-    """x with its sign and thousands separators; a number that rounds to zero has no sign."""
-    text = f"{x:+,.{decimals}f}"
-    return f"{0:.{decimals}f}" if float(text.replace(",", "")) == 0 else text
-
-
-def difference(kind: str, a, b) -> str:
-    """b - a, the variant minus the base. Shares are in percentage points; the others come with the relative difference
-    (there is none to 0). A difference that rounds to nothing is shown as 0, without a sign."""
-    if undefined(a) or undefined(b):
-        return "n/a"
-    d = b - a
-    if kind in SHARE_DECIMALS:
-        return signed(100 * d, SHARE_DECIMALS[kind]) + " pp"
-    if kind not in AMOUNT_DECIMALS:
-        raise ValueError(f"unknown kind {kind!r}")
-    absolute = signed(d, AMOUNT_DECIMALS[kind])
-    if float(absolute.replace(",", "")) == 0:
-        return absolute
-    if a == 0:
-        return f"{absolute} (n/a)"
-    relative = 100 * d / a
-    return f"{absolute} ({signed(relative, 0 if abs(relative) >= 100 else 1)} %)"
-
-
-def markdown(caption: str, header: list[str], rows: list[list[str]], text_columns: int = 1) -> str:
-    """A caption line and a markdown table whose first columns are text and the others right-aligned numbers."""
-    align = ["---"] * text_columns + ["---:"] * (len(header) - text_columns)
-    lines = [caption, "", "| " + " | ".join(header) + " |", "|" + "|".join(align) + "|"]
-    lines += ["| " + " | ".join(row) + " |" for row in rows]
-    return "\n".join(lines)
-
-
 def mode_table(base: RunData, variant: Variant) -> str:
     modes = list(base.modes) + [m for m in variant.data.modes if m not in base.modes]  # the base's order
     rows = []
@@ -390,13 +417,19 @@ def mode_table(base: RunData, variant: Variant) -> str:
 
 
 def cablecar_table(variant: Variant) -> str:
-    rows = [[ascii_text(r["line"]), value("count", r["rides"]), value("count", r["passengerKm"]),
-             value("share", r["transferShare"]), value("share", r["ptTripShare"]), value("count", r["maxOutside"])]
-            for r in variant.data.cablecar.stats.to_dict("records")]
+    cablecar = variant.data.cablecar
+    rows = []
+    for r in cablecar.stats.to_dict("records"):
+        outside = value("count", r["maxOutside"]) if r["line"] in cablecar.spec.limited_lines else "n/a"
+        rows.append([ascii_text(r["line"]), value("count", r["rides"]), value("count", r["passengerKm"]),
+                     value("share", r["transferShare"]), value("share", r["ptTripShare"]), outside])
     return markdown("**Cable car line** (the day; rides are persons, companions included; transfer share: rides with "
                     "another transit line directly before or after; share of pt trips: cable car trips over all pt "
-                    "trips; max outside: most people waiting outside a full waiting area)",
-                    ["line", "rides", "passenger-km", "transfer share", "share of pt trips", "max outside"], rows)
+                    "trips; max outside: most people waiting outside a full waiting area, n/a for a line none of "
+                    "whose stops has a waitingAreaCapacity in output_cablecar.xml, because the file then says 0 for "
+                    "no limit)",
+                    ["line", "rides", "passenger-km", "transfer share", "share of pt trips", "max outside"], rows,
+                    text_columns=1)
 
 
 def mode_before_table(variant: Variant) -> str:
@@ -417,26 +450,33 @@ def mode_before_table(variant: Variant) -> str:
 
 
 def station_table(variant: Variant) -> str:
+    cablecar = variant.data.cablecar
     rows = []
-    for r in variant.data.cablecar.stations.to_dict("records"):
+    for r in cablecar.stations.to_dict("records"):
+        limited = (r["route"], r["station"]) in cablecar.spec.limited_stops
+        outside = value("count", r["maxOutside"]) if limited else "n/a"
         rows.append([ascii_text(f"{r['station']} / {r['route']}"), value("count", r["boardings"]),
                      value("seconds", r["waitMean"]), value("seconds", r["waitP95"]),
-                     *(value("share", r[f"los{g}"]) for g in GRADES), value("count", r["maxOutside"])])
+                     *(value("share", r[f"los{g}"]) for g in GRADES), outside])
     return markdown("**Waits and level of service per station and direction** (boarded persons, companions included; "
                     "LOS shares of the waits of trips under 60 min and of the censored people; max outside: most "
-                    "people waiting outside a full waiting area; n/a: no value in the file, because nobody boarded or "
-                    "no wait counts in a share)",
+                    "people waiting outside a full waiting area, n/a at a stop without a waitingAreaCapacity in "
+                    "output_cablecar.xml, because the file then says 0 for no limit, not for nobody outside; other "
+                    "n/a: no value in the file, because nobody boarded or no wait counts in a share)",
                     ["station / route", "boardings", "mean wait (s)", "95th-percentile wait (s)",
-                     *(f"LOS {g}" for g in GRADES), "max outside"], rows)
+                     *(f"LOS {g}" for g in GRADES), "max outside"], rows, text_columns=1)
 
 
 def cablecar_cost_table(variant: Variant) -> str:
     costs = variant.data.costs
-    rows = [[ascii_text(r["line"]), value("count", r["total"]), value("count", r["kWh"]),
-             value("ratio", r["kWhPerPassengerKm"])]
+    rows = [[ascii_text(r["line"]), value("count", r["total"]), value("share", r["unsourcedShare"]),
+             value("count", r["kWh"]), value("ratio", r["kWhPerPassengerKm"])]
             for r in costs[costs["mode"] == CABLECAR_MODE].to_dict("records")]
-    return markdown("**Cable car costs and energy** (per simulated day; USD of the price base of the cost file)",
-                    ["line", "cost per day (USD)", "energy (kWh)", "energy per passenger-km (kWh)"], rows)
+    return markdown("**Cable car costs and energy** (per simulated day; USD of the price base of the cost file; "
+                    "unsourced share: the share of the cost that rests on parameters without a source, see "
+                    "docs/costs.md)",
+                    ["line", "cost per day (USD)", "unsourced share", "energy (kWh)",
+                     "energy per passenger-km (kWh)"], rows, text_columns=1)
 
 
 def by_line(costs: pd.DataFrame, column: str) -> dict[str, float]:
@@ -472,8 +512,8 @@ def fare_table(base: RunData, variant: Variant) -> str:
 
 
 def seed_text(c: Comparison) -> str:
-    seeds = list(dict.fromkeys([c.base.seed] + [v.data.seed for v in c.variants]))
-    return f"seed {seeds[0]}" if len(seeds) == 1 else f"seeds {', '.join(seeds)}"
+    seeds = [c.base.seed] + [v.data.seed for v in c.variants]
+    return ("seeds " if len(set(seeds)) > 1 else "seed ") + runio.seed_text(seeds, ", ")
 
 
 def intro(c: Comparison) -> str:
@@ -539,6 +579,32 @@ def doubt_notes(c: Comparison, given: int | None) -> list[str]:
     return notes
 
 
+def cost_parameter_notes(c: Comparison) -> list[str]:
+    """Whether the variants used the cost parameters of the base, which the costs of the other pt lines need to be
+    comparable: the rate, and a note for every difference or missing file. None of them stops the script."""
+    base = c.base.cost_parameters
+    if base is None:
+        return [f"note: {BASE_LABEL} has no {COST_PARAMETERS_FILE} (a run from before it was written): whether the "
+                f"cable car runs used its cost parameters is not known"]
+    notes, same = [], 0
+    for v in c.variants:
+        mine = v.data.cost_parameters
+        if mine is None:
+            notes.append(f"note: {v.label} has no {COST_PARAMETERS_FILE} (a run from before it was written): "
+                         f"whether it used the cost parameters of {BASE_LABEL} is not known")
+            continue
+        found = parameter_differences(base, mine, v.label)
+        if not found:
+            same += 1
+            continue
+        notes.append(f"note: the cost parameters of {v.label} differ from those of {BASE_LABEL} "
+                     f"({COST_PARAMETERS_FILE}): {len(found)} of {len(set(base) | set(mine))} entries differ, so the "
+                     f"costs of the other pt lines are not compared under the same parameters; first: "
+                     + "; ".join(found[:3]))
+    return [f"cost parameters: {same} of {len(c.variants)} cable car runs have the same {COST_PARAMETERS_FILE} as "
+            f"{BASE_LABEL} ({len(base)} entries)"] + notes
+
+
 def stand_in_notes(c: Comparison) -> list[str]:
     """Where a table puts 0 for what a run does not have, with the rate: a mode that a modestats.csv does not list has
     not occurred (share 0), and a transit line that ran in one run only counts as 0 in the sum of the other pt lines."""
@@ -561,7 +627,7 @@ def stand_in_notes(c: Comparison) -> list[str]:
 
 def run_notes(c: Comparison, given: int | None) -> list[str]:
     """The lines for stderr, which keep stdout a markdown document."""
-    return who_notes(c) + doubt_notes(c, given) + stand_in_notes(c)
+    return who_notes(c) + doubt_notes(c, given) + cost_parameter_notes(c) + stand_in_notes(c)
 
 
 def main(argv=None) -> None:

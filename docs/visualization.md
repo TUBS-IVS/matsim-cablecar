@@ -94,4 +94,30 @@ python -I scripts/figures/samples.py output/6seat-100 output/6seat-10 docs/img/ 
 
 It writes `samples_boardings.png`, `samples_queue.png`, `samples_waits.png`, `samples_los.png` and `samples_occupancy.png` to the directory and prints one markdown table per metric group to stdout. The tables are plain ASCII, so every shell shows the same text; the notes about the runs go to stderr. The redirect above gives an ASCII file in bash and cmd. Windows PowerShell 5.1 writes UTF-16 with `>`, so there pipe into `Out-File -Encoding ascii samples-tables.md` instead. Both runs need the analysis files and the events of the iteration that is compared: the last one that both runs analysed, or the one given with `--iteration N`. The script checks every number against the `cablecar_stations.csv` of its run and stops if one differs.
 
-The tests of the figure scripts need the `pytest` line of `requirements.txt`: `python -m pytest scripts/figures`.
+### Tables of the v2 runs
+
+`scripts/figures/v2runs.py` compares cable car runs with a run of the same scenario without a cable car, the base (made with `--no-cablecar`), at the last iteration of the runs:
+
+```bash
+python -I scripts/figures/v2runs.py --base output/base output/cablecar output/6seat output/mdg > v2-tables.md
+```
+
+For every cable car run, in the order of the command line, it prints seven markdown tables:
+
+- the mode shares against the base, with the difference in percentage points;
+- the rides, passenger-km, transfer share and share of the pt trips of the line;
+- the mode before of its trips;
+- the waits, the LOS shares and the maximum number of people outside the waiting area, per station and direction;
+- the cost per day of the cable car with its unsourced share, and its energy per passenger-km;
+- the costs of the other pt lines against the base;
+- the fare revenue.
+
+The docstring of the script says which file and column every number comes from, and the numbers are read by column name, so new columns at the end of a file change nothing. Rides, boardings and waits are persons: below 100 % the analysis files already count the companions, and the script weights nothing. The maximum outside reads `n/a` where the run's own `output_cablecar.xml` gives a stop no `waitingAreaCapacity`, because the analysis writes 0 both for nobody outside and for no limit.
+
+The tables are plain ASCII, so every shell shows the same text. The notes about the runs go to stderr: the label of every run and where it comes from (the run id, else the name of its cable car file, else its directory), and a difference in seed, sample size or cost parameters (`output_cablecar-costs.xml`), under which the costs of the buses are not comparable. The redirect above gives an ASCII file in bash and cmd. Windows PowerShell 5.1 writes UTF-16 with `>`, so there pipe into `Out-File -Encoding ascii v2-tables.md` instead.
+
+All runs need the analysis files of the iteration that is compared: the last one with a `cablecar_costs.csv` in every run, or the one given with `--iteration N`. The base needs its `cablecar_costs.csv` too, which a run writes with the cost model of v2, also without a cable car. A base from before the cost model has none, and the script stops with a message.
+
+### Tests of the scripts
+
+The tests of the figure and calibration scripts need the `pytest` line of `requirements.txt`: `python -m pytest scripts/figures scripts/calibration`. CI runs them with Python 3.13 on every push and pull request.

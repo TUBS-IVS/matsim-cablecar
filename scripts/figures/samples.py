@@ -15,7 +15,8 @@ samples_los.png, samples_occupancy.png) and prints one markdown table per metric
 100 %, 10 % and difference (second run minus first: absolute and relative, shares in percentage points), so that
 docs/samples.md can quote the numbers. What was compared, and every note, goes to stderr; stdout stays a markdown
 document. It is plain ASCII (a facility reads "S / S -> N"), because PowerShell and cmd decode what a program writes
-with the OEM code page: a redirect to a file then gives the same table in every shell. The figures keep the middle
+with the OEM code page: every shell then shows the same text. The redirect > gives an ASCII file in bash and cmd;
+Windows PowerShell 5.1 writes UTF-16 with >, so there pipe into Out-File -Encoding ascii. The figures keep the middle
 dot and the arrow.
 
 Persons, not agents. Below 100 % every agent who joins a queue brings its companions (floor(1/f - 1) of them plus a
@@ -69,7 +70,7 @@ import lineinfo  # noqa: E402
 import neon  # noqa: E402
 import runio  # noqa: E402
 from neon import AMBER, AXIS, BG, CYAN, LOS_COLOURS, LOS_GRADES, MUTED, TEXT, TEXT2  # noqa: E402
-from runio import RunError  # noqa: E402
+from runio import RunError, ascii_text, choose_iteration, difference, markdown, value  # noqa: E402
 
 GRADES = tuple(LOS_GRADES)
 FULL_COLOUR, SAMPLE_COLOUR = CYAN, AMBER  # the first run (100 %) cyan, the second (the sample) amber
@@ -86,23 +87,6 @@ STATION_COLUMNS = ("station", "route", "stopFacility", "boardings", "censored", 
 # ---------------------------------------------------------------------------------------------------------------
 # Reading a run: the readers are in runio.py
 # ---------------------------------------------------------------------------------------------------------------
-
-def choose_iteration(runs: list[runio.RunDir], given: int | None) -> int:
-    """--iteration, else the highest iteration with cable car files, which has to be the same in every run."""
-    if given is not None:
-        return given
-    ends = []
-    for run in runs:
-        analysed = run.analysed()
-        if not analysed:
-            raise RunError(f"{run.path} has no iteration with cable car files "
-                           f"(ITERS/it.N/{run.prefix}N.cablecar_stations.csv)")
-        ends.append(analysed[-1])
-    if len(set(ends)) > 1:
-        raise RunError("the runs end at different iterations (" + ", ".join(
-            f"{run.path}: {end}" for run, end in zip(runs, ends)) + "); pass --iteration")
-    return ends[0]
-
 
 @dataclass(frozen=True)
 class RunData:
@@ -141,12 +125,6 @@ def load_run(run: runio.RunDir, iteration: int) -> RunData:
 # ---------------------------------------------------------------------------------------------------------------
 # The metrics
 # ---------------------------------------------------------------------------------------------------------------
-
-def ascii_text(text: str) -> str:
-    """The text with every character that is not ASCII written as an escape (an a-umlaut becomes \\xe4): what a table
-    may print."""
-    return text.encode("ascii", "backslashreplace").decode("ascii")
-
 
 @dataclass(frozen=True)
 class Facility:
@@ -343,47 +321,6 @@ def clock(minute: int) -> str:
     return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
-def value(kind: str, x: float) -> str:
-    """A number as the tables show it: count, seconds, share (of 1, shown in %) or persons."""
-    if math.isnan(x):
-        return "n/a"
-    if kind == "count":
-        return f"{int(round(x)):,}"
-    if kind == "seconds":
-        return f"{x:.1f}"
-    if kind == "share":
-        return f"{100 * x:.1f} %"
-    if kind == "persons":
-        return f"{x:.3f}"
-    raise ValueError(f"unknown kind {kind!r}")
-
-
-def difference(kind: str, a: float, b: float) -> str:
-    """b - a, the second run minus the first. Counts, seconds and persons come with the relative difference, shares are
-    in percentage points; there is no relative difference to 0."""
-    if math.isnan(a) or math.isnan(b):
-        return "n/a"
-    d = b - a
-    if kind == "share":
-        text = f"{100 * d:+.1f}"
-        return ("0.0" if float(text) == 0 else text) + " pp"
-    if d == 0:
-        return value(kind, 0.0)
-    absolute = f"{d:+,.0f}" if kind == "count" else f"{d:+.1f}" if kind == "seconds" else f"{d:+.3f}"
-    if a == 0:
-        return f"{absolute} (n/a)"
-    relative = 100 * d / a
-    return f"{absolute} ({relative:+.0f} %)" if abs(relative) >= 100 else f"{absolute} ({relative:+.1f} %)"
-
-
-def markdown(caption: str, header: list[str], rows: list[list[str]]) -> str:
-    """A caption line and a markdown table whose last three columns (100 %, 10 %, difference) are right-aligned."""
-    align = ["---"] * (len(header) - 3) + ["---:"] * 3
-    lines = [caption, "", "| " + " | ".join(header) + " |", "|" + "|".join(align) + "|"]
-    lines += ["| " + " | ".join(row) + " |" for row in rows]
-    return "\n".join(lines)
-
-
 def pair_row(label: str, kind: str, a: float, b: float, cells=None) -> list[str]:
     """[label, a, b, difference] for numbers of one kind; cells replace the formatted a and b."""
     shown = cells or (value(kind, a), value(kind, b))
@@ -450,7 +387,7 @@ def occupancy_table(rows: list, head: list[str]) -> str:
 
 
 def seed_text(c: Comparison, between: str) -> str:
-    return c.full.seed if c.full.seed == c.sample.seed else f"{c.full.seed}{between}{c.sample.seed}"
+    return runio.seed_text([c.full.seed, c.sample.seed], between)
 
 
 def report(c: Comparison) -> str:

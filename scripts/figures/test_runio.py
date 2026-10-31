@@ -169,6 +169,15 @@ def test_only_iteration_directories_with_the_stations_file_are_analysed(tmp_path
     assert run.analysed() == [0, 12]  # in numeric order
 
 
+def test_a_run_is_analysed_by_the_file_that_the_caller_names(tmp_path):
+    # a run without a cable car has the cost file of the analysis but no stations file
+    run = RunDir(tmp_path, "r.")
+    put(tmp_path, 0, "cablecar_costs.csv", "mode;line\n", "r.")
+    put(tmp_path, 5, "cablecar_costs.csv", "mode;line\n", "r.")
+    assert run.analysed() == []
+    assert run.analysed("cablecar_costs.csv") == [0, 5]
+
+
 # --- strict reading: ids stay text, columns are checked -------------------------------------------------------------
 
 def test_text_ids_that_pandas_takes_for_missing_stay_text(tmp_path):
@@ -278,3 +287,137 @@ def test_a_run_without_events_for_the_iteration_says_which(tmp_path):
     assert runio.events_file(run, 2) == path
     zst = put(tmp_path, 2, "events.xml.zst", "", "r.")
     assert runio.events_file(run, 2) == zst  # the order is .zst, .gz, plain
+
+
+# --- the iteration that samples.py and v2runs.py choose ---------------------------------------------------------------
+
+def runs_with(tmp_path, iterations_by_run, name="cablecar_costs.csv"):
+    """Run directories a, b, ... with the file `name` in the given iterations (a run id each)."""
+    runs = []
+    for run_id, iterations in zip("ab", iterations_by_run):
+        root = tmp_path / run_id
+        root.mkdir()
+        for iteration in iterations:
+            put(root, iteration, name, "mode;line\n", f"{run_id}.")
+        runs.append(RunDir(root, f"{run_id}."))
+    return runs
+
+
+def test_the_iteration_is_the_highest_one_that_every_run_has_the_named_file_for(tmp_path):
+    runs = runs_with(tmp_path, [(0, 5), (0, 5)])
+    (runs[1].path / "ITERS" / "it.7").mkdir()  # an iteration directory without the file does not count
+    assert runio.choose_iteration(runs, None, "cablecar_costs.csv") == 5
+    assert runio.choose_iteration(runs, 0, "cablecar_costs.csv") == 0  # an iteration that was asked for wins
+
+
+def test_the_default_file_is_the_stations_file_and_its_error_says_cable_car_files(tmp_path):
+    runs = runs_with(tmp_path, [(0, 5), (0, 5)])  # cost files only
+    with pytest.raises(RunError, match=r"a has no iteration with cable car files \(ITERS/it\.N/a\.N\.cablecar_stati"):
+        runio.choose_iteration(runs, None)
+
+
+def test_the_caller_says_what_the_file_is_and_why_a_run_may_lack_it(tmp_path):
+    runs = runs_with(tmp_path, [(), (0,)])
+    with pytest.raises(RunError, match=r"a has no iteration with a cost file \(ITERS/it\.N/a\.N\.cablecar_costs\.csv"
+                                       r"\): not before the cost model"):
+        runio.choose_iteration(runs, None, "cablecar_costs.csv", "a cost file", "not before the cost model")
+
+
+def test_runs_that_end_at_different_iterations_need_an_explicit_choice(tmp_path):
+    runs = runs_with(tmp_path, [(0, 5), (0, 3)])
+    with pytest.raises(RunError, match=r"different iterations \(.*a: 5, .*b: 3\); pass --iteration"):
+        runio.choose_iteration(runs, None, "cablecar_costs.csv")
+
+
+def test_an_iteration_that_a_run_has_no_file_for_names_the_run_and_the_iterations_it_has(tmp_path):
+    runs = runs_with(tmp_path, [(0, 3, 5), (0, 5)])
+    with pytest.raises(RunError, match=r"b has no cablecar_costs\.csv for iteration 3; .* are 0, 5"):
+        runio.choose_iteration(runs, 3, "cablecar_costs.csv")
+
+
+def test_a_long_list_of_iterations_is_shortened():
+    assert runio.listing([0, 2]) == "0, 2"
+    assert runio.listing(list(range(0, 510, 10))) == "0, 10, 20, ..., 480, 490, 500"
+
+
+# --- the text tables that samples.py and v2runs.py print --------------------------------------------------------------
+
+def test_values_are_formatted_by_kind():
+    assert runio.value("count", 1234) == "1,234"
+    assert runio.value("count", 4728.201) == "4,728"  # amounts and passenger-km are whole numbers
+    assert runio.value("count", -0.4) == "0"  # never "-0"
+    assert runio.value("seconds", 76.0) == "76.0"
+    assert runio.value("seconds", 1234.56) == "1234.6"  # seconds have no thousands separator
+    assert runio.value("share", 0.99822) == "99.8 %"
+    assert runio.value("share2", 0.7223) == "72.23 %"  # the mode shares of v2runs.py, whose differences are small
+    assert runio.value("persons", 12 / 7) == "1.714"
+    assert runio.value("ratio", 2.4667225796664534) == "2.467"
+    with pytest.raises(ValueError, match="unknown kind 'furlongs'"):
+        runio.value("furlongs", 1)
+
+
+def test_difference_of_counts_is_absolute_and_relative():
+    assert runio.difference("count", 819, 850) == "+31 (+3.8 %)"
+    assert runio.difference("count", 700, 835) == "+135 (+19.3 %)"
+    assert runio.difference("count", 3000, 2990) == "-10 (-0.3 %)"
+    assert runio.difference("count", 7, 28) == "+21 (+300 %)"
+    assert runio.difference("count", 5, 5) == "0"
+    assert runio.difference("count", 0, 150) == "+150 (n/a)"  # no relative difference to nothing
+    # thousands separators in a count, none in the relative difference or in seconds
+    assert runio.difference("count", 1000, 12000) == "+11,000 (+1100 %)"
+    assert runio.difference("seconds", 1000.0, 2234.5) == "+1234.5 (+123 %)"
+
+
+def test_difference_of_times_and_persons():
+    assert runio.difference("seconds", 1.1, 10.1) == "+9.0 (+818 %)"
+    assert runio.difference("seconds", 76.0, 4.5) == "-71.5 (-94.1 %)"
+    assert runio.difference("persons", 1.0, 12 / 7) == "+0.714 (+71.4 %)"
+    with pytest.raises(ValueError, match="unknown kind 'furlongs'"):
+        runio.difference("furlongs", 1, 2)
+
+
+def test_difference_of_shares_is_in_percentage_points():
+    assert runio.difference("share", 0.9982, 1.0) == "+0.2 pp"
+    assert runio.difference("share", 0.5, 0.4) == "-10.0 pp"
+    assert runio.difference("share", 0.25, 0.25) == "0.0 pp"
+    assert runio.difference("share2", 0.7, 0.69) == "-1.00 pp"
+    assert runio.difference("share2", 0.2, 0.215) == "+1.50 pp"
+
+
+def test_a_difference_that_rounds_to_nothing_has_no_sign():
+    assert runio.difference("count", 12050, 12048) == "-2 (0.0 %)"  # -0.017 %, not "-0.0 %"
+    assert runio.difference("count", 12050, 12050.0000000001) == "0"  # float noise, not "+0"
+    assert runio.difference("count", 1000, 999.6) == "0"  # less than half a unit
+    assert runio.difference("seconds", 1.0, 1.04) == "0.0"
+    assert runio.difference("share2", 0.2, 0.20004) == "0.00 pp"
+    assert runio.difference("share2", 0.20004, 0.2) == "0.00 pp"
+
+
+def test_an_undefined_value_has_no_difference():
+    nan = float("nan")
+    assert runio.value("seconds", nan) == "n/a"
+    assert runio.value("count", None) == "n/a"
+    assert runio.difference("share", nan, 0.5) == "n/a"
+    assert runio.difference("count", 3, nan) == "n/a"
+    assert runio.difference("count", None, 3) == "n/a"
+
+
+def test_ascii_text_writes_what_is_not_ascii_as_an_escape():
+    assert runio.ascii_text("Z\u00fcrich") == "Z\\xfcrich"
+    assert runio.ascii_text("plain") == "plain"
+    assert runio.ascii_text(7) == "7"
+
+
+def test_a_markdown_table_right_aligns_the_last_three_columns_unless_told_otherwise():
+    text = runio.markdown("**Caption**", ["facility", "100 %", "10 %", "difference"], [["x", "1", "2", "+1"]])
+    assert text.splitlines() == ["**Caption**", "", "| facility | 100 % | 10 % | difference |", "|---|---:|---:|---:|",
+                                 "| x | 1 | 2 | +1 |"]
+    assert "|---|---|---:|---:|---:|" in runio.markdown("c", ["f", "s", "a", "b", "d"], [])
+    assert "|---|---:|---:|" in runio.markdown("c", ["f", "a", "b"], [], text_columns=1)
+    assert "|---|---|---|---:|" in runio.markdown("c", ["a", "b", "c", "d"], [], text_columns=3)
+
+
+def test_seeds_are_shown_once_if_they_agree_and_all_if_not():
+    assert runio.seed_text(["4711", "4711"], " and ") == "4711"
+    assert runio.seed_text(["1", "4711"], " and ") == "1 and 4711"
+    assert runio.seed_text(["1", "4711", "1", "2"], ", ") == "1, 4711, 2"  # each once, in the order given

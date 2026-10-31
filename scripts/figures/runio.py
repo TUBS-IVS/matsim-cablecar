@@ -2,7 +2,10 @@
 
 A run is given either as a plain Path, the output directory of a run without run id and with the delimiter ';' (what
 make_figures.py has always passed), or as a RunDir from locate_run, which adds the run id that prefixes every file name
-of a MATSim output and the run's global.defaultDelimiter (what samples.py passes).
+of a MATSim output and the run's global.defaultDelimiter (what samples.py and v2runs.py pass).
+
+The module also holds what samples.py and v2runs.py share besides the readers: the choice of the iteration to compare
+(choose_iteration) and the text of their markdown tables (ascii_text, value, difference, markdown, seed_text).
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import math
 import re
 import xml.etree.ElementTree as ET
 import zlib
@@ -92,15 +96,16 @@ class RunDir:
         """A file of the output directory itself: <runId>.<name>, for example output_legs.csv.gz."""
         return self.path / f"{self.prefix}{name}"
 
-    def analysed(self) -> list[int]:
-        """The iterations that have cable car analysis files, ascending."""
+    def analysed(self, name: str = "cablecar_stations.csv") -> list[int]:
+        """The iterations that have the analysis file `name`, ascending: by default the stations file, which only a run
+        with a cable car writes; cablecar_costs.csv is written by every run with the analysis on."""
         iters = self.path / "ITERS"
         if not iters.is_dir():
             return []
         found = []
         for directory in iters.iterdir():
             match = re.fullmatch(r"it\.(\d+)", directory.name)
-            if match and self.file(int(match.group(1)), "cablecar_stations.csv").exists():
+            if match and self.file(int(match.group(1)), name).exists():
                 found.append(int(match.group(1)))
         return sorted(found)
 
@@ -131,6 +136,36 @@ def locate_run(path: Path) -> RunDir:
 
 def iteration_dir(run: Path | RunDir, iteration: int) -> Path:
     return (run.path if isinstance(run, RunDir) else Path(run)) / "ITERS" / f"it.{iteration}"
+
+
+def listing(iterations: list[int]) -> str:
+    """0, 10, 20, ..., 490, 500: all of them up to eight, else the first three and the last three."""
+    if len(iterations) <= 8:
+        return ", ".join(map(str, iterations))
+    return ", ".join(map(str, iterations[:3])) + ", ..., " + ", ".join(map(str, iterations[-3:]))
+
+
+def choose_iteration(runs: list[RunDir], given: int | None, name: str = "cablecar_stations.csv",
+                     what: str = "cable car files", hint: str = "") -> int:
+    """--iteration, else the highest iteration of which every run has the analysis file `name`, which has to be the same
+    in every run. A run that has no such iteration is an error that says what the file stands for (what) and, if given,
+    why a run may lack it (hint); so is an --iteration that a run has no file for, which lists the iterations it has."""
+    available = [run.analysed(name) for run in runs]
+    for run, iterations in zip(runs, available):
+        if not iterations:
+            raise RunError(f"{run.path} has no iteration with {what} (ITERS/it.N/{run.prefix}N.{name})"
+                           + (f": {hint}" if hint else ""))
+    if given is not None:
+        for run, iterations in zip(runs, available):
+            if given not in iterations:
+                raise RunError(f"{run.path} has no {name} for iteration {given}; the iterations with analysis files "
+                               f"are {listing(iterations)}")
+        return given
+    ends = [iterations[-1] for iterations in available]
+    if len(set(ends)) > 1:
+        raise RunError("the runs end at different iterations (" + ", ".join(
+            f"{run.path}: {end}" for run, end in zip(runs, ends)) + "); pass --iteration")
+    return ends[0]
 
 
 def read_table(path: Path, delimiter: str = ";", columns=None) -> pd.DataFrame:
@@ -390,3 +425,79 @@ def activity_coordinates(path: Path, cache_dir: Path) -> np.ndarray:
     arr = np.array(xs)
     np.save(cache, arr)
     return arr
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The text of the markdown tables of samples.py and v2runs.py
+# ---------------------------------------------------------------------------------------------------------------
+
+SHARE_DECIMALS = {"share": 1, "share2": 2}  # a share of 1 shown in %; the mode shares of v2runs.py have two decimals
+AMOUNT_DECIMALS = {"count": 0, "seconds": 1, "persons": 3, "ratio": 3}
+
+
+def ascii_text(text: object) -> str:
+    """The text with every character that is not ASCII written as an escape (an a-umlaut becomes \\xe4): what a table
+    may print."""
+    return str(text).encode("ascii", "backslashreplace").decode("ascii")
+
+
+def undefined(x) -> bool:
+    return x is None or (isinstance(x, float) and math.isnan(x))
+
+
+def value(kind: str, x) -> str:
+    """A number as the tables show it: count (a whole number with thousands separators: persons, USD, kWh, km), seconds,
+    share (of 1, shown in % with one decimal), share2 (two decimals), persons or ratio (three decimals)."""
+    if undefined(x):
+        return "n/a"
+    if kind in SHARE_DECIMALS:
+        return f"{100 * x:.{SHARE_DECIMALS[kind]}f} %"
+    if kind == "count":
+        return f"{int(round(x)):,}"
+    if kind in AMOUNT_DECIMALS:
+        return f"{x:.{AMOUNT_DECIMALS[kind]}f}"
+    raise ValueError(f"unknown kind {kind!r}")
+
+
+def signed(x: float, decimals: int, grouping: bool = False) -> str:
+    """x with its sign, and with thousands separators if asked; a number that rounds to zero has no sign."""
+    text = f"{x:+,.{decimals}f}" if grouping else f"{x:+.{decimals}f}"
+    return f"{0:.{decimals}f}" if float(text.replace(",", "")) == 0 else text
+
+
+def difference(kind: str, a, b) -> str:
+    """b - a, the second run minus the first. Shares are in percentage points; counts, seconds and the others come with
+    the relative difference in % (there is none to 0). A difference that rounds to nothing is shown as 0 without a
+    sign."""
+    if undefined(a) or undefined(b):
+        return "n/a"
+    d = b - a
+    if kind in SHARE_DECIMALS:
+        return signed(100 * d, SHARE_DECIMALS[kind]) + " pp"
+    if kind not in AMOUNT_DECIMALS:
+        raise ValueError(f"unknown kind {kind!r}")
+    absolute = signed(d, AMOUNT_DECIMALS[kind], grouping=kind == "count")
+    if float(absolute.replace(",", "")) == 0:
+        return absolute
+    if a == 0:
+        return f"{absolute} (n/a)"
+    relative = 100 * d / a
+    return f"{absolute} ({signed(relative, 0 if abs(relative) >= 100 else 1)} %)"
+
+
+def markdown(caption: str, header: list[str], rows: list[list[str]], text_columns: int | None = None) -> str:
+    """A caption line and a markdown table whose first text_columns columns are text and whose others are right-aligned
+    numbers. The default is a comparison table, where the last three columns (the two runs and the difference) are
+    numbers."""
+    if text_columns is None:
+        text_columns = len(header) - 3
+    align = ["---"] * text_columns + ["---:"] * (len(header) - text_columns)
+    lines = [caption, "", "| " + " | ".join(header) + " |", "|" + "|".join(align) + "|"]
+    lines += ["| " + " | ".join(row) + " |" for row in rows]
+    return "\n".join(lines)
+
+
+def seed_text(seeds: list[str], between: str) -> str:
+    """The seed if all runs have the same one, else every different seed in the order given, joined by `between`."""
+    different = list(dict.fromkeys(seeds))
+    return different[0] if len(different) == 1 else between.join(different)

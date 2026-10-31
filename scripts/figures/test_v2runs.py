@@ -9,7 +9,7 @@ revenue. The files are read by column name: the columns that the script does not
 may change. The readers themselves are tested in test_runio.py.
 """
 
-import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -95,11 +95,70 @@ def write_iteration(run, prefix, iteration, *, costs, stations=None, delimiter="
                   stations, delimiter)
 
 
+def stop_text(station_id, boards, capacity):
+    attributes = f'station="{station_id}"' + (' boardingOpen="0.0" boardingClose="16.0"' if boards else
+                                              ' alightingClose="10.0"')
+    if capacity is not None:
+        attributes += ' waitingAreaSquareMeters="60.0"'
+        if capacity != "area":  # "area" is a waiting area without a capacity, as the MDG file has: analysis only
+            attributes += f' waitingAreaCapacity="{capacity}"'
+    return f"\t\t\t<stop {attributes}/>"
+
+
+def spec_text(lines):
+    """An output_cablecar.xml, as the run writes it. lines is {line id: {route id: [(station, boards, area), ...]}}
+    where the area is None (no waiting area), "area" (an area of 60 m2 without a capacity, which only the analysis
+    uses) or a capacity in persons (with the area): a stop that boards may have one, a stop that only alights none."""
+    stations = sorted({stop[0] for routes in lines.values() for stops in routes.values() for stop in stops})
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', "<cablecar>", '\t<cabinType id="cabin8" capacity="8"/>']
+    out += [f'\t<station id="{name}" name="{name}" x="0.0" y="0.0"/>' for name in stations]
+    for line, routes in lines.items():
+        out.append(f'\t<line id="{line}" cabinType="cabin8">')
+        out.append(f'\t\t<section id="{line}-section" from="{stations[0]}" to="{stations[-1]}" '
+                   f'travelTimeSeconds="100.0" distanceMeters="1000.0"/>')
+        for route, stops in routes.items():
+            out.append(f'\t\t<route id="{route}" firstDeparture="06:00:00" lastDeparture="20:00:00" '
+                       f'headwaySeconds="8.0">')
+            out += [stop_text(*stop) for stop in stops]
+            out.append("\t\t</route>")
+        out.append("\t</line>")
+    return "\n".join(out + ["</cablecar>"]) + "\n"
+
+
+# Line L1 with waiting areas that have a capacity at S and M towards N and at M towards S; N towards S has an area of
+# 60 m2 without a capacity (an area alone is no limit, as in the MDG file), and the termini only alight
+MDG_LINE = {"SN": [("S", True, 200), ("M", True, 200), ("N", False, None)],
+            "NS": [("N", True, "area"), ("M", True, 200), ("S", False, None)]}
+MDG_SPEC = spec_text({"L1": MDG_LINE})
+# ... and as the 6-seat file has it: a capacity at every stop that boards
+SEAT_SPEC = spec_text({"L1": {"SN": [("S", True, 200), ("M", True, 200), ("N", False, None)],
+                              "NS": [("N", True, 200), ("M", True, 200), ("S", False, None)]}})
+
+# output_cablecar-costs.xml: the effective cost parameters of a run (what the cost model wrote at its start)
+COST_PARAMETERS = """<?xml version="1.0" encoding="UTF-8"?>
+<!-- The effective cost parameters of this run: the defaults merged with cablecar.costsFile. -->
+<costParameters currency="USD" priceYear="2025">
+	<finance interestRate="0.017" daysPerYear="365" status="derived" source="A3"/>
+	<cablecar technology="MDG" priceLevel="US">
+		<param name="capexPerKmAllIn" value="50000000" unit="USD/km" status="derived" source="R3"/>
+		<param name="stationStaffOnDuty" value="4.0" unit="persons" status="derived" source="N1"/>
+	</cablecar>
+	<busType id="diesel40ft_US">
+		<param name="purchasePrice" value="456000" unit="USD" status="derived" source="C4"/>
+	</busType>
+	<lineType vehicleType="Bus MAN NL323F" busType="diesel40ft_US"/>
+	<scenario cablecarPriceLevel="US"/>
+</costParameters>
+"""
+
+
 def write_run(root, name, *, modes, costs, stats=None, mode_shift=None, stations=None, run_id="auto", delimiter=";",
-              iterations=(0, 2), last=None, sample=1.0, seed=4711, cablecar_file="cablecar.xml", scramble=False):
-    """A run directory like MATSim writes it: the output config, modestats.csv and the costs of every iteration given;
-    a cable car run (stats is not None) also has the two KPI files and the stations file. With scramble every file but
-    modestats.csv has its columns in another order and a new one at the end."""
+              iterations=(0, 2), last=None, sample=1.0, seed=4711, cablecar_file="cablecar.xml", scramble=False,
+              spec=None, cost_parameters="default"):
+    """A run directory like MATSim writes it: the output config, modestats.csv, the cost parameters (cost_parameters;
+    None writes no file) and the costs of every iteration given; a cable car run (stats is not None) also has the two
+    KPI files, the stations file and its specification (spec, by default that of MDG_LINE). With scramble every file
+    but modestats.csv has its columns in another order and a new one at the end."""
     run = root / name
     run.mkdir(parents=True)
     run_id = name if run_id == "auto" else run_id
@@ -118,6 +177,10 @@ def write_run(root, name, *, modes, costs, stats=None, mode_shift=None, stations
         write_csv(run / f"{prefix}cablecar_stats.csv", scrambled(STATS_COLUMNS, scramble), stats, delimiter)
         write_csv(run / f"{prefix}cablecar_mode_shift.csv", scrambled(MODE_SHIFT_COLUMNS, scramble), mode_shift,
                   delimiter)
+        (run / f"{prefix}output_cablecar.xml").write_text(MDG_SPEC if spec is None else spec, encoding="utf-8")
+    if cost_parameters is not None:
+        (run / f"{prefix}output_cablecar-costs.xml").write_text(
+            COST_PARAMETERS if cost_parameters == "default" else cost_parameters, encoding="utf-8")
     for iteration in iterations:
         write_iteration(run, prefix, iteration, costs=costs, stations=stations, delimiter=delimiter,
                         scramble=scramble)
@@ -136,22 +199,26 @@ MDG_SHIFT = [shift(0, "cablecar", 1000), shift(0, "pt", 0), shift(0, "car", 0), 
              shift(0, "unknown", 0),
              shift(2, "cablecar", 1800), shift(2, "pt", 100), shift(2, "car", 80), shift(2, "walk", 0),
              shift(2, "unknown", 20)]
-# S/SN: 800 boardings; M/SN: a boarding station that nobody boards at; N/NS: 1,200 boardings, waits all in grade A
+# S/SN: 800 boardings, a waiting area, 17 people outside at most, and six different LOS shares (so that a grade read
+# from the wrong column shows); M/SN: a boarding station with a waiting area that nobody boards at; N/SN: the terminus,
+# which only alights; N/NS: 1,200 boardings, waits all in grade A, and no waiting area capacity (the file says 0)
 MDG_STATIONS = [station("S", "SN", 800, waitMean=12.5, waitP95=60, losA=0.9, losB=0.05, losC=0.03, losD=0.01,
-                        losE=0.005, losF=0.005, maxOutside=17),
+                        losE=0.004, losF=0.006, maxOutside=17),
                 station("M", "SN", 0),
+                station("N", "SN", 0, alightings=700),
                 station("N", "NS", 1200, waitMean=3.3, waitP95=15, losA=1, losB=0, losC=0, losD=0, losE=0, losF=0)]
 MDG_COSTS = [cost("cablecar", "L1", 5000, 150, passengers=2554, passengerKm=4728.201, kWh=11663.160167901504,
-                  kWhPerPassengerKm=2.4667225796664534),
+                  kWhPerPassengerKm=2.4667225796664534, unsourcedShare=0.6743018181232898),
              cost("bus", "Line1", 1010, 290), cost("bus", "Line2", 1980, 395)]
 
 # The 6-seat variant: car 68 %, pt 22 %, walk 10 %; Line1 costs what it costs in the base, Line3 only runs here
 SEAT_MODES = [dict(iteration=0, car=0.8, pt=0.15, walk=0.05), dict(iteration=2, car=0.68, pt=0.22, walk=0.1)]
 SEAT_STATS = [stat(2, rides=900, passengerKm=1800, transferShare=0.5, ptTripShare=0.04, maxOutside=40)]
 SEAT_SHIFT = [shift(2, "cablecar", 700), shift(2, "pt", 200)]
-SEAT_STATIONS = [station("S", "SN", 900, waitMean=100, waitP95=500, losA=0.5, losB=0.25, losC=0.25, losD=0, losE=0,
+SEAT_STATIONS = [station("S", "SN", 900, waitMean=100, waitP95=500, losA=0.5, losB=0.3, losC=0.2, losD=0, losE=0,
                          losF=0, maxOutside=40)]
-SEAT_COSTS = [cost("cablecar", "L1", 7000, 100, passengers=900, passengerKm=1800, kWh=1800, kWhPerPassengerKm=1),
+SEAT_COSTS = [cost("cablecar", "L1", 7000, 100, passengers=900, passengerKm=1800, kWh=1800, kWhPerPassengerKm=1,
+                   unsourcedShare=0.125),
               cost("bus", "Line1", 1000, 310), cost("bus", "Line2", 2020, 380), cost("bus", "Line3", 50, 5)]
 
 
@@ -167,7 +234,7 @@ def mdg_run(root, **overrides):
 
 def seat_run(root, **overrides):
     return write_run(root, "6seat", **{**dict(modes=SEAT_MODES, costs=SEAT_COSTS, stats=SEAT_STATS,
-                                            mode_shift=SEAT_SHIFT, stations=SEAT_STATIONS,
+                                            mode_shift=SEAT_SHIFT, stations=SEAT_STATIONS, spec=SEAT_SPEC,
                                             cablecar_file="scenarios/siouxfalls/cablecar-6seat.xml"), **overrides})
 
 
@@ -195,48 +262,6 @@ def mdg_section(report):
 @pytest.fixture
 def seat_section(report):
     return report.split("### 6seat\n")[1]
-
-
-# --- number formats ----------------------------------------------------------------------------------------------
-
-def test_values_are_formatted_by_kind():
-    assert v2runs.value("count", 1234) == "1,234"
-    assert v2runs.value("count", 4728.201) == "4,728"  # amounts and passenger-km are whole numbers
-    assert v2runs.value("count", -0.4) == "0"  # never "-0"
-    assert v2runs.value("seconds", 60) == "60.0"
-    assert v2runs.value("share", 0.99822) == "99.8 %"
-    assert v2runs.value("share2", 0.7223) == "72.23 %"  # the mode shares, whose differences are small
-    assert v2runs.value("ratio", 2.4667225796664534) == "2.467"
-
-
-def test_difference_of_counts_is_absolute_and_relative():
-    assert v2runs.difference("count", 700, 835) == "+135 (+19.3 %)"
-    assert v2runs.difference("count", 3000, 2990) == "-10 (-0.3 %)"
-    assert v2runs.difference("count", 7, 28) == "+21 (+300 %)"
-    assert v2runs.difference("count", 5, 5) == "0"
-    assert v2runs.difference("count", 0, 150) == "+150 (n/a)"  # no relative difference to nothing
-
-
-def test_a_difference_that_rounds_to_nothing_has_no_sign():
-    assert v2runs.difference("count", 12050, 12048) == "-2 (0.0 %)"  # -0.017 %, not "-0.0 %"
-    assert v2runs.difference("count", 12050, 12050.0000000001) == "0"  # float noise, not "+0"
-    assert v2runs.difference("count", 1000, 999.6) == "0"  # less than half a unit
-    assert v2runs.difference("seconds", 1.0, 1.04) == "0.0"
-
-
-def test_difference_of_shares_is_in_percentage_points():
-    assert v2runs.difference("share2", 0.7, 0.69) == "-1.00 pp"
-    assert v2runs.difference("share2", 0.2, 0.215) == "+1.50 pp"
-    assert v2runs.difference("share", 0.5, 0.4) == "-10.0 pp"
-    assert v2runs.difference("share2", 0.2, 0.20004) == "0.00 pp"  # a difference that rounds to nothing is no sign
-    assert v2runs.difference("share2", 0.20004, 0.2) == "0.00 pp"
-
-
-def test_an_undefined_value_has_no_difference():
-    nan = math.nan
-    assert v2runs.value("seconds", nan) == "n/a"
-    assert v2runs.difference("share", nan, 0.5) == "n/a"
-    assert v2runs.difference("count", 3, nan) == "n/a"
 
 
 # --- the labels of the variants --------------------------------------------------------------------------------
@@ -314,11 +339,6 @@ def test_a_run_without_analysis_files_has_no_iteration_to_choose(tmp_path):
     run = base_run(tmp_path, iterations=(), last=0)
     with pytest.raises(RunError, match="no iteration with a cablecar_costs.csv"):
         v2runs.choose_iteration([runio.locate_run(run)], None)
-
-
-def test_a_long_list_of_iterations_is_shortened():
-    assert v2runs.listing([0, 2]) == "0, 2"
-    assert v2runs.listing(list(range(0, 510, 10))) == "0, 10, 20, ..., 480, 490, 500"
 
 
 def test_a_base_without_cost_files_says_why_it_may_have_none(tmp_path):
@@ -444,17 +464,19 @@ def test_every_line_of_a_variant_has_its_own_rows_and_its_own_shares(tmp_path):
     # L1: 60 + 40 trips, L2: 10 + 30 trips; a share is of the trips of its own line, not of all the lines
     base = base_run(tmp_path)
     mdg = mdg_run(tmp_path,
-                  stats=[stat(2, line="L1", rides=500, maxOutside=1), stat(2, line="L2", rides=70, maxOutside=2)],
+                  stats=[stat(2, line="L1", rides=500, maxOutside=1), stat(2, line="L2", rides=70)],
                   mode_shift=[shift(2, "cablecar", 60), shift(2, "car", 40), shift(2, "cablecar", 10, line="L2"),
                               shift(2, "pt", 30, line="L2")],
-                  costs=[cost("cablecar", "L1", 3000, 100, kWh=900, kWhPerPassengerKm=1.5),
-                         cost("cablecar", "L2", 2000, 50, kWh=140, kWhPerPassengerKm=2),
-                         cost("bus", "Line1", 1000, 300), cost("bus", "Line2", 2000, 400)])
+                  costs=[cost("cablecar", "L1", 3000, 100, kWh=900, kWhPerPassengerKm=1.5, unsourcedShare=0.25),
+                         cost("cablecar", "L2", 2000, 50, kWh=140, kWhPerPassengerKm=2, unsourcedShare=0.75),
+                         cost("bus", "Line1", 1000, 300), cost("bus", "Line2", 2000, 400)],
+                  spec=spec_text({"L1": MDG_LINE, "L2": {"XY": [("X", True, None), ("Y", False, None)]}}))
     text = v2runs.report(compare(base, mdg))
-    assert "| L1 | 500 | 0 | n/a | n/a | 1 |" in text and "| L2 | 70 | 0 | n/a | n/a | 2 |" in text
+    # L1 has waiting area capacities, L2 has none: its maximum outside reads n/a
+    assert "| L1 | 500 | 0 | n/a | n/a | 1 |" in text and "| L2 | 70 | 0 | n/a | n/a | n/a |" in text
     assert "| L1 | cablecar | 60 | 60.0 % |" in text and "| L1 | car | 40 | 40.0 % |" in text
     assert "| L2 | cablecar | 10 | 25.0 % |" in text and "| L2 | pt | 30 | 75.0 % |" in text
-    assert "| L1 | 3,000 | 900 | 1.500 |" in text and "| L2 | 2,000 | 140 | 2.000 |" in text
+    assert "| L1 | 3,000 | 25.0 % | 900 | 1.500 |" in text and "| L2 | 2,000 | 75.0 % | 140 | 2.000 |" in text
     assert "| cable car | 0 | 150 | +150 (n/a) |" in text  # the fares of both lines
 
 
@@ -470,33 +492,72 @@ def test_the_waits_and_los_shares_are_listed_per_station_and_direction(mdg_secti
             "| LOS E | LOS F | max outside |")
     assert head in mdg_section
     assert "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|" in mdg_section
-    assert "| S / SN | 800 | 12.5 | 60.0 | 90.0 % | 5.0 % | 3.0 % | 1.0 % | 0.5 % | 0.5 % | 17 |" in mdg_section
-    assert "| N / NS | 1,200 | 3.3 | 15.0 | 100.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0 |" in mdg_section
+    # six different shares at S / SN: a grade that is read from the wrong column shows
+    assert "| S / SN | 800 | 12.5 | 60.0 | 90.0 % | 5.0 % | 3.0 % | 1.0 % | 0.4 % | 0.6 % | 17 |" in mdg_section
+    assert "| N / NS | 1,200 | 3.3 | 15.0 | 100.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 % | n/a |" in mdg_section
 
 
 def test_a_station_that_nobody_boards_at_has_a_row_with_undefined_waits(mdg_section):
-    # the analysis leaves the waits and the LOS shares empty, and the maximum outside is 0
+    # the analysis leaves the waits and the LOS shares empty; the stop has a waiting area, so its 0 outside is a real 0
     assert "| M / SN | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 0 |" in mdg_section
 
 
+def test_a_terminus_that_only_alights_has_no_waiting_area_and_reads_n_a(mdg_section):
+    assert "| N / SN | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |" in mdg_section
+
+
+def test_the_files_write_0_for_no_limit_and_for_nobody_outside_so_the_specification_tells_them_apart(tmp_path):
+    # four of the five Sioux Falls files set no waitingAreaCapacity: their 0 must not read as "never overflowed"
+    nowhere = spec_text({"L1": {"SN": [("S", True, "area"), ("M", True, "area"), ("N", False, None)],
+                               "NS": [("N", True, "area"), ("M", True, "area"), ("S", False, None)]}})
+    stats = [{**row, "maxOutside": 0} for row in MDG_STATS]
+    stations = [{**row, "maxOutside": 0} for row in MDG_STATIONS]
+    text = v2runs.report(compare(base_run(tmp_path), mdg_run(tmp_path, spec=nowhere, stats=stats, stations=stations)))
+    assert "| L1 | 2,554 | 4,728 | 87.5 % | 7.0 % | n/a |" in text
+    assert "| S / SN | 800 | 12.5 | 60.0 | 90.0 % | 5.0 % | 3.0 % | 1.0 % | 0.4 % | 0.6 % | n/a |" in text
+    assert "| M / SN | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |" in text
+
+
+def test_the_captions_say_where_the_maximum_outside_reads_n_a(mdg_section):
+    assert "n/a at a stop without a waitingAreaCapacity in output_cablecar.xml" in mdg_section
+    assert "n/a for a line none of whose stops has a waitingAreaCapacity in output_cablecar.xml" in mdg_section
+
+
 def test_the_maximum_outside_of_a_waiting_area_is_per_station(seat_section):
-    assert "| S / SN | 900 | 100.0 | 500.0 | 50.0 % | 25.0 % | 25.0 % | 0.0 % | 0.0 % | 0.0 % | 40 |" in seat_section
+    assert "| S / SN | 900 | 100.0 | 500.0 | 50.0 % | 30.0 % | 20.0 % | 0.0 % | 0.0 % | 0.0 % | 40 |" in seat_section
     assert "| L1 | 900 | 1,800 | 50.0 % | 4.0 % | 40 |" in seat_section  # and per line, from cablecar_stats.csv
 
 
 # --- costs, energy and fare revenue ------------------------------------------------------------------------------
 
-def test_the_cable_car_costs_come_with_the_energy_per_passenger_km_of_the_file(mdg_section):
-    assert "| line | cost per day (USD) | energy (kWh) | energy per passenger-km (kWh) |" in mdg_section
-    assert "| L1 | 5,000 | 11,663 | 2.467 |" in mdg_section  # 11,663.16 kWh over 4,728.201 passenger-km
+def test_the_cable_car_costs_come_with_the_unsourced_share_and_the_energy_per_passenger_km_of_the_file(
+        mdg_section, seat_section):
+    head = "| line | cost per day (USD) | unsourced share | energy (kWh) | energy per passenger-km (kWh) |"
+    assert head in mdg_section
+    assert "|---|---:|---:|---:|---:|" in mdg_section.splitlines()
+    # 67.4 % of the cost rests on unsourced parameters; 11,663.16 kWh over 4,728.201 passenger-km
+    assert "| L1 | 5,000 | 67.4 % | 11,663 | 2.467 |" in mdg_section
+    assert "| L1 | 7,000 | 12.5 % | 1,800 | 1.000 |" in seat_section
+
+
+def test_the_caption_of_the_costs_says_what_the_unsourced_share_is(mdg_section):
+    assert "unsourced share: the share of the cost that rests on parameters without a source" in mdg_section
 
 
 def test_the_energy_per_passenger_km_of_a_line_without_passengers_is_undefined(tmp_path):
     base = base_run(tmp_path)
-    costs = [cost("cablecar", "L1", 5000, 0, passengers=0, passengerKm=0, kWh=9000, kWhPerPassengerKm=None),
-             cost("bus", "Line1", 1010, 290), cost("bus", "Line2", 1980, 395)]
+    costs = [cost("cablecar", "L1", 5000, 0, passengers=0, passengerKm=0, kWh=9000, kWhPerPassengerKm=None,
+                  unsourcedShare=0.5), cost("bus", "Line1", 1010, 290), cost("bus", "Line2", 1980, 395)]
     mdg = mdg_run(tmp_path, costs=costs)
-    assert "| L1 | 5,000 | 9,000 | n/a |" in v2runs.report(compare(base, mdg))
+    assert "| L1 | 5,000 | 50.0 % | 9,000 | n/a |" in v2runs.report(compare(base, mdg))
+
+
+def test_the_unsourced_share_of_a_cost_of_nothing_is_undefined(tmp_path):
+    # the cost model leaves it empty for a total of 0 or less
+    costs = [cost("cablecar", "L1", 0, 0, kWh=0, kWhPerPassengerKm=None, unsourcedShare=None),
+             cost("bus", "Line1", 1010, 290), cost("bus", "Line2", 1980, 395)]
+    text = v2runs.report(compare(base_run(tmp_path), mdg_run(tmp_path, costs=costs)))
+    assert "| L1 | 0 | n/a | 0 | n/a |" in text
 
 
 def test_the_costs_of_the_other_pt_lines_are_compared_with_the_base_per_line_and_in_all(mdg_section):
@@ -529,7 +590,7 @@ def test_the_files_are_read_by_column_name_not_by_position(tmp_path):
     expected = v2runs.report(compare(base_run(plain), mdg_run(plain)))
     scrambled_report = v2runs.report(compare(base_run(other, scramble=True), mdg_run(other, scramble=True)))
     assert scrambled_report == expected
-    assert "| L1 | 5,000 | 11,663 | 2.467 |" in scrambled_report
+    assert "| L1 | 5,000 | 67.4 % | 11,663 | 2.467 |" in scrambled_report
 
 
 def test_a_run_with_another_delimiter_is_read_with_its_own(tmp_path):
@@ -538,7 +599,7 @@ def test_a_run_with_another_delimiter_is_read_with_its_own(tmp_path):
     text = v2runs.report(compare(base, mdg))
     assert "| pt | 20.00 % | 21.50 % | +1.50 pp |" in text
     assert "| S / SN | 800 | 12.5 |" in text
-    assert "| L1 | 5,000 | 11,663 | 2.467 |" in text
+    assert "| L1 | 5,000 | 67.4 % | 11,663 | 2.467 |" in text
 
 
 def test_ids_that_look_like_numbers_stay_text(tmp_path):
@@ -546,7 +607,8 @@ def test_ids_that_look_like_numbers_stay_text(tmp_path):
     base = base_run(tmp_path)
     mdg = mdg_run(tmp_path, stats=[stat(2, line="1", rides=7)], mode_shift=[shift(2, "cablecar", 7, line="1")],
                   stations=[station("1", "10", 7, waitMean=1, waitP95=2, losA=1)],
-                  costs=[cost("cablecar", "1", 5000, 150, kWh=1, kWhPerPassengerKm=1), cost("bus", "Line1", 1, 1)])
+                  costs=[cost("cablecar", "1", 5000, 150, kWh=1, kWhPerPassengerKm=1), cost("bus", "Line1", 1, 1)],
+                  spec=spec_text({"1": {"10": [("1", True, 5), ("2", False, None)]}}))
     text = v2runs.report(compare(base, mdg))
     assert "| 1 | 7 | 0 | n/a | n/a | 0 |" in text
     assert "| 1 | cablecar | 7 | 100.0 % |" in text
@@ -557,7 +619,8 @@ def test_ids_that_pandas_reads_as_missing_stay_text(tmp_path):
     base = base_run(tmp_path)
     mdg = mdg_run(tmp_path, stats=[stat(2, line="NA", rides=7)], mode_shift=[shift(2, "cablecar", 7, line="NA")],
                   stations=[station("null", "None", 7)],
-                  costs=[cost("cablecar", "NA", 5000, 150, kWh=1, kWhPerPassengerKm=1), cost("bus", "Line1", 1, 1)])
+                  costs=[cost("cablecar", "NA", 5000, 150, kWh=1, kWhPerPassengerKm=1), cost("bus", "Line1", 1, 1)],
+                  spec=spec_text({"NA": {"None": [("null", True, 5), ("x", False, None)]}}))
     text = v2runs.report(compare(base, mdg))
     assert "| NA | 7 |" in text
     assert "| null / None | 7 |" in text
@@ -614,7 +677,41 @@ def test_a_bus_line_may_have_the_id_of_a_cable_car_line(tmp_path):
     mdg = mdg_run(tmp_path, costs=MDG_COSTS + [cost("bus", "L1", 12, 1)])
     text = v2runs.report(compare(base, mdg))
     assert "| L1 | 10 | 12 | +2 (+20.0 %) |" in text
-    assert "| L1 | 5,000 | 11,663 | 2.467 |" in text  # and the cable car line L1 is still its own
+    assert "| L1 | 5,000 | 67.4 % | 11,663 | 2.467 |" in text  # and the cable car line L1 is still its own
+
+
+def test_a_run_without_its_specification_is_an_error(tmp_path):
+    base, mdg, _ = canonical(tmp_path)
+    (mdg / "mdg.output_cablecar.xml").unlink()
+    with pytest.raises(RunError, match=r"mdg\.output_cablecar\.xml, the specification the run used"):
+        compare(base, mdg)
+
+
+def test_a_stop_that_the_specification_does_not_have_is_an_error(tmp_path):
+    with pytest.raises(RunError, match=r"cablecar_stations\.csv.*X/SN.*not in mdg\.output_cablecar\.xml"):
+        compare(base_run(tmp_path), mdg_run(tmp_path, stations=[station("X", "SN", 5)]))
+
+
+def test_a_line_that_the_specification_does_not_have_is_an_error(tmp_path):
+    with pytest.raises(RunError, match=r"cablecar_stats\.csv.*line L1 is not in mdg\.output_cablecar\.xml"):
+        compare(base_run(tmp_path), mdg_run(tmp_path, spec=spec_text({"L9": MDG_LINE})))
+
+
+def test_a_maximum_outside_above_zero_at_a_stop_without_a_capacity_is_an_error(tmp_path):
+    # N/NS has no waitingAreaCapacity, so nobody can be outside there: the file and the specification contradict
+    stations = [station("N", "NS", 5, maxOutside=3)]
+    with pytest.raises(RunError, match=r"cablecar_stations\.csv.*N/NS has maxOutside 3, but .*output_cablecar\.xml "
+                                       r"gives that stop no waitingAreaCapacity"):
+        compare(base_run(tmp_path), mdg_run(tmp_path, stations=stations))
+
+
+def test_a_line_with_a_maximum_outside_above_zero_but_no_capacity_at_any_stop_is_an_error(tmp_path):
+    nowhere = spec_text({"L1": {"SN": [("S", True, "area"), ("M", True, "area"), ("N", False, None)],
+                               "NS": [("N", True, "area"), ("M", True, "area"), ("S", False, None)]}})
+    stations = [{**row, "maxOutside": 0} for row in MDG_STATIONS]  # MDG_STATS says 17 for the line
+    with pytest.raises(RunError, match=r"cablecar_stats\.csv.*line L1 has maxOutside 17, but .*output_cablecar\.xml "
+                                       r"gives none of its stops a waitingAreaCapacity"):
+        compare(base_run(tmp_path), mdg_run(tmp_path, spec=nowhere, stations=stations))
 
 
 def test_a_missing_file_is_an_error_that_names_it(tmp_path):
@@ -680,13 +777,14 @@ def test_the_report_says_what_was_compared_and_how_to_read_the_difference(report
     assert "persons" in intro and "companions" in intro
 
 
-def test_the_report_is_ascii_so_that_a_redirect_works_in_every_shell(report):
-    assert report.isascii()  # PowerShell and cmd decode a pipe with the OEM code page
+def test_the_report_is_ascii_so_that_every_shell_shows_the_same_text(report):
+    assert report.isascii()  # PowerShell and cmd decode what a program writes with the OEM code page
 
 
 def test_the_report_is_ascii_even_if_the_ids_are_not(tmp_path):
     base = base_run(tmp_path)
-    mdg = mdg_run(tmp_path, run_id="l\u00e4uft", stations=[station("Z\u00fcrich", "SN", 5)])
+    mdg = mdg_run(tmp_path, run_id="l\u00e4uft", stations=[station("Z\u00fcrich", "SN", 5)],
+                  spec=spec_text({"L1": {"SN": [("Z\u00fcrich", True, 200), ("N", False, None)]}}))
     text = v2runs.report(compare(base, mdg))
     assert text.isascii()
     assert "### l\\xe4uft" in text  # an escape, not a dropped letter
@@ -695,6 +793,12 @@ def test_the_report_is_ascii_even_if_the_ids_are_not(tmp_path):
 
 def test_the_docstring_is_ascii_because_it_is_the_help_text():
     assert v2runs.__doc__.isascii()
+
+
+def test_the_help_does_not_promise_a_redirect_that_windows_powershell_5_1_breaks():
+    # Windows PowerShell 5.1 writes UTF-16 with >: the help says so and names the way round it, as the docs do
+    assert "UTF-16" in v2runs.__doc__ and "Out-File -Encoding ascii" in v2runs.__doc__
+    assert "same tables in every shell" not in v2runs.__doc__
 
 
 # --- the notes on stderr -------------------------------------------------------------------------------------------
@@ -729,6 +833,62 @@ def test_the_notes_count_the_other_pt_lines_that_only_one_of_two_runs_has(tmp_pa
     notes = v2runs.run_notes(compare(base, mdg, seat), None)
     assert any("other pt lines" in n and "2 in base" in n and "2 in mdg (2 in both)" in n and
                "3 in 6seat (2 in both)" in n for n in notes)
+
+
+def test_the_notes_say_that_every_run_used_the_cost_parameters_of_the_base(tmp_path):
+    base, mdg, seat = canonical(tmp_path)
+    notes = v2runs.run_notes(compare(base, mdg, seat), None)
+    assert any("cost parameters" in n and "2 of 2" in n and "same output_cablecar-costs.xml as base" in n
+               for n in notes)
+    assert not any(n.startswith("note: the cost parameters") for n in notes)
+
+
+def test_cost_parameters_are_compared_as_entries_not_as_text(tmp_path):
+    # another comment, another order of the entries and of the attributes are no difference
+    first = '\t\t<param name="capexPerKmAllIn" value="50000000" unit="USD/km" status="derived" source="R3"/>\n'
+    second = '\t\t<param name="stationStaffOnDuty" value="4.0" unit="persons" status="derived" source="N1"/>\n'
+    assert first + second in COST_PARAMETERS
+    reordered = (COST_PARAMETERS.replace(first + second, second + first)
+                 .replace("effective cost parameters of this run", "another comment")
+                 .replace('value="4.0" unit="persons"', 'unit="persons" value="4.0"'))
+    notes = v2runs.run_notes(compare(base_run(tmp_path), mdg_run(tmp_path, cost_parameters=reordered)), None)
+    assert any("1 of 1" in n and "same output_cablecar-costs.xml as base" in n for n in notes)
+
+
+def test_a_different_cost_parameter_is_a_note_that_names_the_entry_and_no_error(tmp_path):
+    base, seat = base_run(tmp_path), seat_run(tmp_path)
+    mdg = mdg_run(tmp_path, cost_parameters=COST_PARAMETERS.replace('value="50000000"', 'value="60000000"'))
+    comparison = compare(base, mdg, seat)  # the tables are made all the same
+    assert "| Line1 | 1,000 | 1,010 |" in v2runs.report(comparison)
+    notes = v2runs.run_notes(comparison, None)
+    assert any("cost parameters of mdg differ from those of base" in n and re.search(r"1 of \d+ entries differ", n)
+               and "the costs of the other pt lines are not compared under the same parameters" in n
+               and "costParameters/cablecar[MDG][US]/param[capexPerKmAllIn]: value 50000000 -> 60000000" in n
+               for n in notes)
+    assert any("cost parameters" in n and "1 of 2" in n and "same output_cablecar-costs.xml as base" in n
+               for n in notes)  # the rate: only 6seat has the parameters of the base
+
+
+def test_an_entry_that_only_one_file_has_is_a_difference(tmp_path):
+    extra = COST_PARAMETERS.replace("</costParameters>", '\t<busType id="battery40ft_US"/>\n</costParameters>')
+    notes = v2runs.run_notes(compare(base_run(tmp_path), mdg_run(tmp_path, cost_parameters=extra)), None)
+    assert any("costParameters/busType[battery40ft_US] only in mdg" in n for n in notes)
+
+
+def test_a_base_without_its_cost_parameters_cannot_be_compared_and_the_note_says_so(tmp_path):
+    notes = v2runs.run_notes(compare(base_run(tmp_path, cost_parameters=None), mdg_run(tmp_path)), None)
+    assert any("base has no output_cablecar-costs.xml" in n and "is not known" in n for n in notes)
+
+
+def test_a_variant_without_its_cost_parameters_cannot_be_compared_and_the_note_says_so(tmp_path):
+    notes = v2runs.run_notes(compare(base_run(tmp_path), mdg_run(tmp_path, cost_parameters=None)), None)
+    assert any("mdg has no output_cablecar-costs.xml" in n and "is not known" in n for n in notes)
+    assert any("0 of 1" in n and "same output_cablecar-costs.xml as base" in n for n in notes)
+
+
+def test_a_cost_parameter_file_that_is_not_xml_is_an_error(tmp_path):
+    with pytest.raises(RunError, match=r"mdg\.output_cablecar-costs\.xml.*not well-formed"):
+        compare(base_run(tmp_path), mdg_run(tmp_path, cost_parameters="<costParameters"))
 
 
 # --- the script --------------------------------------------------------------------------------------------------
@@ -778,7 +938,7 @@ def test_the_command_of_the_brief_gives_ascii_markdown_with_line_feeds(tmp_path)
     done = subprocess.run([sys.executable, "-I", str(HERE / "v2runs.py"), "--base", str(base), str(mdg), str(seat)],
                           capture_output=True, timeout=300)
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
-    text = done.stdout.decode("ascii")  # plain ASCII: a redirect gives the same file in bash, PowerShell and cmd
+    text = done.stdout.decode("ascii")  # plain ASCII, so every shell shows the same text
     assert "| pt | 20.00 % | 21.50 % | +1.50 pp |" in text
     assert "| pt | 20.00 % | 22.00 % | +2.00 pp |" in text
     assert "\r" not in text  # plain line feeds, whatever the platform
