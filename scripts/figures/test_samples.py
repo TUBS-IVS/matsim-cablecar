@@ -547,7 +547,7 @@ def test_the_report_says_what_was_compared_and_how_to_read_the_difference(report
     assert "|---|---:|---:|---:|" in report  # the three number columns are right-aligned
 
 
-def test_the_report_is_ascii_so_that_a_redirect_works_in_every_shell(report):
+def test_the_report_is_ascii_so_that_a_redirect_gives_an_ascii_file_in_bash_and_cmd(report):
     assert report.isascii()  # PowerShell and cmd decode a pipe with the OEM code page: no middle dot, arrow or dash
 
 
@@ -768,7 +768,7 @@ def test_the_command_of_the_brief_gives_ascii_markdown_with_line_feeds(tmp_path)
     done = subprocess.run([sys.executable, "-I", str(HERE / "samples.py"), str(full), str(sample), str(out)],
                           capture_output=True, timeout=300)
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
-    text = done.stdout.decode("ascii")  # plain ASCII: a redirect gives the same file in bash, PowerShell and cmd
+    text = done.stdout.decode("ascii")  # plain ASCII: a redirect gives an ASCII file in bash and cmd (Windows PowerShell 5.1 writes UTF-16 with >)
     assert "| A / A -> B | 5 | 10 | +5 (+100 %) |" in text
     assert "\r" not in text  # plain line feeds, whatever the platform
     assert len(list(out.glob("samples_*.png"))) == 5

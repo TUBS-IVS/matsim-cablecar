@@ -143,7 +143,8 @@ public final class CostModel {
 	 * @param endSeconds the end of operation, the last departure plus the travel time
 	 * @param ropeSpeedMps the rope speed
 	 * @param roundTripSeconds the round-trip time: the sum over the routes of the arrival offset of the last stop, from the
-	 *            cabin's arrival at the first stop (the first stop's dwell and rope coupling and every section after it)
+	 *            cabin's arrival at the first stop (the first stop's dwell and rope coupling and every section after it); a line with
+	 *            a single route counts it twice, because its cabins come back on the same rope
 	 * @param headwaySeconds the headway of the line, which all its routes share (validation code {@code HEADWAY})
 	 * @param loads the merged section loads, see {@link SectionHourLoad}
 	 * @param heights the height difference of every section, the "up" end being the higher
@@ -576,6 +577,10 @@ public final class CostModel {
 					}
 				}
 			}
+		}
+		if (line.routes().size() == 1) {
+			// a line with one route: its cabins come back on the same rope, so the round trip is twice the one-way time
+			roundTrip *= 2;
 		}
 		double length = sections.values().stream().mapToDouble(SectionInfo::lengthM).sum();
 		double speedMps = speed.mps();

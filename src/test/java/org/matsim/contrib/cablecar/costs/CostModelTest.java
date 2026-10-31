@@ -327,11 +327,12 @@ class CostModelTest {
 	/**
 	 * The cost model takes the cabins in service from the specification and the schedule, not from the events: route AB of
 	 * fixture-6seat arrives at its last stop 68 s after the cabin's arrival at the first (8 s rope coupling and 60 s travel)
-	 * and runs every 12 s, so 68 / 12 cabins, whatever peak of cabins the operation reports. The operation runs from 28 to
+	 * and runs every 12 s. The line has a single route, so its cabins come back on the same rope: the round trip is twice the
+	 * one-way time, 136 s, and 136 / 12 cabins are in service, whatever peak of cabins the operation reports. The operation runs from 28 to
 	 * 120 s; the powers are those of these 92 s.
 	 */
 	@Test
-	void theCostModelTakesTheCabinsInServiceFromTheSchedule() throws IOException {
+	void theCostModelTakesTheCabinsInServiceFromTheScheduleAndASingleRouteLineRoundTripIsTwiceItsOneWayTime() throws IOException {
 		Scenario scenario = fixtureScenario("schedule", false);
 		CostModel model = costModel(scenario);
 		double lengthM = scenario.getNetwork().getLinks().get(Id.createLinkId("cc_AB_1")).getLength();
@@ -339,7 +340,7 @@ class CostModelTest {
 
 		HourEnergy h = model.compute(List.of(reportedPeak), Map.of(), List.of(), Map.of()).energy().getFirst().hour();
 
-		EnergyInputs expected = new EnergyInputs(lengthM, 2, 68 / 12.0, lengthM / 60, List.of(), Map.of(), 0, 0);
+		EnergyInputs expected = new EnergyInputs(lengthM, 2, 2 * 68 / 12.0, lengthM / 60, List.of(), Map.of(), 0, 0);
 		HourEnergy e = CablecarEnergyModel.perHour(expected, EnergyParameters.of(CostParametersReader.readDefaults(), "MDG")).getFirst();
 		assertThat(h.hour()).isZero();
 		assertThat(h.pRollKw()).isCloseTo(e.pRollKw(), within(1e-9));
