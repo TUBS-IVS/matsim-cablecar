@@ -19,8 +19,8 @@
 
 package org.matsim.contrib.cablecar.geometry;
 
-import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -41,6 +41,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.core.config.Config;
+import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.geometry.CoordinateTransformation;
 import org.matsim.core.utils.geometry.transformations.TransformationFactory;
 
@@ -104,7 +105,9 @@ public final class CablecarGeometryExporter {
 		collection.put("type", "FeatureCollection");
 		collection.put("features", features);
 		try {
-			new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT).writeValue(new File(file), collection);
+			try (OutputStream out = IOUtils.getOutputStream(IOUtils.getFileUrl(file), false)) {
+				new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT).writeValue(out, collection);
+			}
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot write " + file, e);
 		}
