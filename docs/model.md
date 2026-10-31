@@ -20,7 +20,7 @@ The cable car runs on the SBB deterministic transit engine. Only the mode `cable
 Operation is deterministic in these ways:
 
 - A cabin departs at its departure offset: the boarding close, or the alighting close at a stop without boarding. Boarding does not hold it longer, because a service starts only if it ends by the close.
-- The random service times are keyed draws. They depend on the seed and on the person, leg, station and process, not on the order of events, see [Keyed draws](configuration.md#keyed-draws).
+- The random service times are keyed draws. They depend on the seed and on the person, leg, station and process, not on the order of events, see [Keyed draws](reference.md#keyed-draws).
 - Geometry never changes operation: the same specification with and without `<geometry>` gives identical events, routes and scores (T19).
 
 ## Timeline of a cabin visit

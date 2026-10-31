@@ -14,6 +14,7 @@ A cable car runs as a regular public transport line with many small vehicles. Th
 |---|---|
 | [Getting started](getting-started.md) | Requirements, build, the activation code of a runner, the validator's settings in short, how to run the grid and the Sioux Falls example, and where the outputs land. |
 | [Configuration](configuration.md) | The `cablecar` config group with the `fare` parameter set, the settings other config groups must have, the `cablecar.xml` format with an annotated example, an element reference, technology presets, station access times, the waiting area limit, the validation codes, service time profiles with keyed draws, and the `sharingRule` element. |
+| [Reference](reference.md) | How the cable car file is checked, keyed random draws and every validation code |
 | [Model](model.md) | How a station works: offsets relative to the cabin's arrival, alighting and boarding, serial service, close reasons, parallel boarding, the sharing rule, the waiting area limit, samples and companions, station access, departure time and SwissRailRaptor, and the custom events. |
 | [Analysis](analysis.md) | The analysis files with every column, the cost and energy files, re-analysing a finished run, how a passenger is measured, the Flesser level of service, and how to read the charts of the Sioux Falls example. |
 | [Visualization](visualization.md) | The GeoJSON geometry export, the cabin trajectories, loading both in kepler.gl and QGIS, and regenerating the figures. |

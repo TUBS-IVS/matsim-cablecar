@@ -5,13 +5,13 @@
 		<param name="autoAreaPerPersonSquareMeters" value="0.3" />
 		<!-- Path to cablecar.xml, relative to the config file. Required to add cable cars with CablecarSupplyBuilder.addCablecars. -->
 		<param name="cablecarFile" value="cablecar.xml" />
-		<!-- Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces the shipped defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults. -->
+		<!-- Path to the user's cost parameter file, relative to the config file. It replaces the shipped defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults. -->
 		<param name="costsFile" value="null" />
-		<!-- Utility per hour of waiting outside a full waiting area (design section 10.2), thrown as a PersonScoreEvent of kind cablecarOutsideWaiting; a disutility is negative. One value for all stations. 0 switches it off. Default: 0. -->
+		<!-- Utility per hour of waiting outside a full waiting area, thrown as a PersonScoreEvent of kind cablecarOutsideWaiting; a disutility is negative. One value for all stations. 0 switches it off. Default: 0. -->
 		<param name="outsideWaitingUtilsPerHour" value="0.0" />
 		<!-- Normalize SwissRailRaptor's occupancy data at the end of each iteration, the local workaround for matsim-org/matsim-libs#5236 on MATSim 2026.0. Only acts with swissRailRaptor.useCapacityConstraints. Default: true. -->
 		<param name="raptorOccupancyFix" value="true" />
-		<!-- The population sample f in [0.001, 1] (design section 11). Below 1, every agent who joins a cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least 0.001 (999 companions per agent). Default: 1. -->
+		<!-- The population sample f in [0.001, 1]. Below 1, every agent who joins a cable car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, take seats, ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapacityFactor. Capacity learning (swissRailRaptor.useCapacityConstraints) is not supported below 1. At least 0.001 (999 companions per agent). Default: 1. -->
 		<param name="sampleSize" value="1.0" />
 		<!-- Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 switches them off. The over-iteration files (cablecar_stats.csv and others) are written in every iteration. Operation and events are not affected. Default: 1. -->
 		<param name="writeAnalysisInterval" value="1" />

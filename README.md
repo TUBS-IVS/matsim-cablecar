@@ -116,7 +116,8 @@ default. [Getting started](docs/getting-started.md) has the full setup and the e
 | Page | What you find there |
 |---|---|
 | [Getting started](docs/getting-started.md) | Build, activation, the grid and Sioux Falls examples |
-| [Configuration](docs/configuration.md) | Config group and fare, required settings, the `cablecar.xml` format with technologies, validation codes |
+| [Configuration](docs/configuration.md) | Config group and fare, required settings, the `cablecar.xml` format with technologies |
+| [Reference](docs/reference.md) | File checks, keyed draws, validation codes |
 | [Station model](docs/model.md) | Windows, service times, close reasons, parallel boarding, sharing rule, events |
 | [Analysis and LOS](docs/analysis.md) | Output files and columns, Flesser level of service, how to read the results |
 | [Visualization](docs/visualization.md) | GeoJSON, kepler.gl trajectories, regenerating these figures |

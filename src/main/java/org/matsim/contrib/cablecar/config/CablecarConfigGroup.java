@@ -102,21 +102,21 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private boolean raptorOccupancyFix = DEFAULT_RAPTOR_OCCUPANCY_FIX;
 
 	@Parameter
-	@Comment("Utility per hour of waiting outside a full waiting area (design section 10.2), thrown as a PersonScoreEvent of kind "
+	@Comment("Utility per hour of waiting outside a full waiting area, thrown as a PersonScoreEvent of kind "
 			+ "cablecarOutsideWaiting; a disutility is negative. One value for all stations. 0 switches it off. Default: "
 			+ (long) DEFAULT_OUTSIDE_WAITING_UTILS_PER_HOUR + ".")
 	private double outsideWaitingUtilsPerHour = DEFAULT_OUTSIDE_WAITING_UTILS_PER_HOUR;
 
 	@Parameter
-	@Comment("The population sample f in [" + MIN_SAMPLE_SIZE + ", 1] (design section 11). Below 1, every agent who joins a cable "
+	@Comment("The population sample f in [" + MIN_SAMPLE_SIZE + ", 1]. Below 1, every agent who joins a cable "
 			+ "car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, take seats, "
-			+ "ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. Capacity learning "
+			+ "ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapacityFactor. Capacity learning "
 			+ "(swissRailRaptor.useCapacityConstraints) is not supported below 1. At least " + MIN_SAMPLE_SIZE
 			+ " (999 companions per agent). Default: " + (long) DEFAULT_SAMPLE_SIZE + ".")
 	private double sampleSize = DEFAULT_SAMPLE_SIZE;
 
 	@Parameter
-	@Comment("Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces the shipped "
+	@Comment("Path to the user's cost parameter file, relative to the config file. It replaces the shipped "
 			+ "defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults.")
 	private String costsFile;
 
@@ -352,7 +352,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		}
 	}
 
-	/** The pt fare of design section 9.1, the parameter set {@code fare}; the defaults switch the fare off. */
+	/** The pt fare, the parameter set {@code fare}; the defaults switch the fare off. */
 	public static final class FareParameterSet extends ReflectiveConfigGroup {
 
 		public static final String TYPE = "fare";
