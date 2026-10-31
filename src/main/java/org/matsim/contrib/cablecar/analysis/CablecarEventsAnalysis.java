@@ -207,7 +207,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	/**
 	 * Events since {@link #startIteration} whose time lies in a minute that is already closed, that is a minute that
-	 * ends before the last event time minus the longest boarding window and one second (K7). They are still handled like
+	 * ends at or before the last event time minus the longest boarding window and one second (K7). They are still handled like
 	 * any other event, so no episode is left open: their queue entries, services and waits count in their own minutes. Only a
 	 * change of the queue curve that lies before the time the curve is already integrated up to counts from that time, in
 	 * that minute ({@link #shiftedChangePoints}).
