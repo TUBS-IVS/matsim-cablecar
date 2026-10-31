@@ -181,12 +181,15 @@ Why these settings are required: [Known limitations](limitations.md#hard-qsim-re
 
 `cablecar.xml` describes the cable cars: cabin types, service time profiles, sharing rules, stations, and lines with their sections and routes, optionally with geometry. The reader checks the structure (elements, attributes, references, order). The validator checks the meaning. All offsets are seconds relative to the cabin's arrival at the station. All times and durations of the schedule (offsets, headways, travel times, departures) are whole seconds. The durations of service time profiles are the exception: they are real numbers, such as 1.4 s.
 
+The format has version 1. Its DTD is `cablecar_v1.dtd`, which the contrib ships in `src/main/resources/dtd/`, so it is on the classpath as `dtd/cablecar_v1.dtd`. A file declares it after the XML declaration: `<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">`. `CablecarWriterXMLv1` writes this line, and the shipped files have it. `CablecarReaderXMLv1` validates a file that declares the DTD against it, as the readers of MATSim do. The parser takes the DTD from the classpath, so no network is needed. A file without the DOCTYPE, such as a v1 file written before the DTD existed, is read as before: the reader checks its structure itself (see [Structure and order](#structure-and-order)). A file that declares another DTD, such as `cablecar_v2.dtd`, is rejected.
+
 ### Annotated example
 
 This is the file of the Sioux Falls example, `scenarios/siouxfalls/cablecar.xml`, with comments added. It describes one line with three stations and one route per direction. Cabin, headway, windows and profiles are synthetic placeholders.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">
 <cablecar>
 	<!-- A cabin type: an id and the number of seats. -->
 	<cabinType id="cabin10" capacity="10"/>
@@ -301,6 +304,8 @@ The reader throws a `CablecarFormatException` with a message that names the elem
 - two consecutive stops of a route that no section of the line joins (in either direction), and a route that visits a station twice;
 - a geometry that has fewer than two vertices or does not run from the `from` station to the `to` station, a station vertex with coordinates, a point vertex without `x` and `y`, and a `support` on a station vertex or a second one on a point vertex;
 - profile parameters that do not belong to the type, and profiles that break the rules under [Service time profiles](#service-time-profiles).
+
+In a file that declares `cablecar_v1.dtd`, the DTD finds the faults of the first two items (except numbers that do not parse), an unknown profile `type`, a second geometry or support, and a geometry with fewer than two vertices before the reader does. Its message is a `CablecarFormatException` that names the file, the line and the column.
 
 Route ids should be unique in the whole file. The generated ids start with `cc_` and contain the route id, so two routes with the same id collide, and `addCablecars` throws an `IllegalStateException` that lists the ids.
 

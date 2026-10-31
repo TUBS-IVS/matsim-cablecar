@@ -39,7 +39,7 @@ import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.fare.FareModule;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
@@ -164,7 +164,7 @@ class CablecarReanalysisTest {
 					</cablecar>
 				</costParameters>""");
 		Path run = liveRun("usercosts", null, ";", 13, 0, 1.0, user);
-		assertThat(Files.readString(run.resolve("output_cablecar-costs.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
+		assertThat(Files.readString(run.resolve("output_cablecarCosts.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
 		Path out = Path.of(utils.getOutputDirectory(), "re-usercosts");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
@@ -188,7 +188,7 @@ class CablecarReanalysisTest {
 					</cablecar>
 				</costParameters>""");
 		Path run = liveRun("oldrun", null, ";", 13, 0, 1.0, user);
-		Files.delete(run.resolve("output_cablecar-costs.xml"));
+		Files.delete(run.resolve("output_cablecarCosts.xml"));
 		Path out = Path.of(utils.getOutputDirectory(), "re-oldrun");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
@@ -381,7 +381,7 @@ class CablecarReanalysisTest {
 		SimulationRun.run(scenario, new CablecarModule(), new FareModule());
 		Path run = Path.of(utils.getOutputDirectory(), name);
 		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml
-		CablecarWriter.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
+		CablecarWriterXMLv1.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
 				run.resolve("cablecar.xml").toString());
 		return run;
 	}

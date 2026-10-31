@@ -46,8 +46,8 @@ import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
 import org.matsim.contrib.cablecar.events.CloseReason;
-import org.matsim.contrib.cablecar.io.CablecarReader;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles.MinuteRow;
@@ -232,13 +232,13 @@ class GridRoutingTest {
 		outputDirectory = utils.getOutputDirectory() + name + "/";
 		Config config = CreateCablecarGridExample.createConfig(outputDirectory, "grid-cablecar.xml");
 		if (!stationSeconds.isEmpty()) {
-			CablecarSpecification spec = CablecarReader.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
+			CablecarSpecification spec = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
 			List<Station> stations = spec.stations().stream().map(st -> {
 				double sec = stationSeconds.getOrDefault(st.id(), 0.0);
 				return new Station(st.id(), st.name(), st.x(), st.y(), st.z(), sec, sec);
 			}).toList();
 			String file = outputDirectory + "timed-cablecar.xml";
-			CablecarWriter.write(new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(),
+			CablecarWriterXMLv1.write(new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(),
 				spec.sharingRules(), stations, spec.lines(), spec.technologies()), file);
 			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setCablecarFile(Path.of(file).toAbsolutePath().toString());
 		}

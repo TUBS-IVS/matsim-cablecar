@@ -44,6 +44,6 @@ public final class CablecarSpecificationListener implements StartupListener {
 
 	@Override
 	public void notifyStartup(StartupEvent event) {
-		CablecarWriter.write(spec, io.getOutputFilename(FILE));
+		CablecarWriterXMLv1.write(spec, io.getOutputFilename(FILE));
 	}
 }
