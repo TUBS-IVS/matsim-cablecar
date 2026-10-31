@@ -65,8 +65,8 @@ import org.matsim.vehicles.MatsimVehicleReader;
  * <p>
  * Every iteration asked for writes its per-iteration files into {@code it.N} of the output directory, and the
  * over-iteration files of the iterations asked for go into its root. Every iteration asked for gets its full files,
- * whatever {@code writeAnalysisInterval} of the run was. The iterations must be strictly ascending. The history starts at the first iteration given,
- * which is also the baseline of the mode before. The charts follow {@code controller.createGraphsInterval} of the run,
+ * whatever {@code writeAnalysisInterval} of the run was. The iterations must be strictly ascending. The history starts
+ * at the first iteration given, which is also the baseline of the mode before. The charts follow {@code controller.createGraphsInterval} of the run,
  * with the last iteration given as the last one.
  *
  * <p>
