@@ -50,9 +50,14 @@ public record AnalysisSettings(List<Double> waitBoundsMinutes, List<Double> area
 	/** The number of bounds of both lists: the grades A to F have five borders. */
 	public static final int BOUNDS = 5;
 
+	/** The default of {@code peakWindowMinutes}; a constant, so that the config comment can name it. */
+	public static final int DEFAULT_PEAK_WINDOW_MINUTES = 60;
+	/** The default of {@code binMinutes}. */
+	public static final int DEFAULT_BIN_MINUTES = 15;
+
 	/** Today's values: waits 5, 10, 15, 20, 30 min; areas 1.20, 0.90, 0.70, 0.30, 0.20 m² per person; 60 min; 15 min. */
 	public static final AnalysisSettings DEFAULTS = new AnalysisSettings(List.of(5.0, 10.0, 15.0, 20.0, 30.0),
-			List.of(1.20, 0.90, 0.70, 0.30, 0.20), 60, 15, Optional.empty(), true, true, true);
+			List.of(1.20, 0.90, 0.70, 0.30, 0.20), DEFAULT_PEAK_WINDOW_MINUTES, DEFAULT_BIN_MINUTES, Optional.empty(), true, true, true);
 
 	public AnalysisSettings {
 		String prefix = CablecarConfigGroup.GROUP_NAME + "." + CablecarConfigGroup.EvaluationParameterSet.TYPE + ".";

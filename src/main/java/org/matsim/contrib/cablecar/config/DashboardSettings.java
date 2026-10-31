@@ -51,9 +51,16 @@ public record DashboardSettings(boolean enabled, int flowMapZoom, double waiting
 
 	private static final Pattern COLOR = Pattern.compile("#[0-9a-fA-F]{6}");
 
+	/** The defaults of the single parameters; constants, so that the config comments can name them. */
+	public static final boolean DEFAULT_ENABLED = true;
+	public static final int DEFAULT_FLOW_MAP_ZOOM = 11;
+	public static final double DEFAULT_WAITING_RADIUS_METERS = 50.0;
+	public static final String DEFAULT_CABLECAR_COLOR = "#00E5FF";
+	public static final String DEFAULT_OTHER_PT_COLOR = "#888888";
+
 	/** Today's values: zoom 11, radius 50 m, breakpoints 1, 5 and 20 persons, cyan for the cable car and grey for other pt. */
-	public static final DashboardSettings DEFAULTS = new DashboardSettings(true, 11, 50.0, List.of(1.0, 5.0, 20.0), "#00E5FF",
-			"#888888");
+	public static final DashboardSettings DEFAULTS = new DashboardSettings(DEFAULT_ENABLED, DEFAULT_FLOW_MAP_ZOOM,
+			DEFAULT_WAITING_RADIUS_METERS, List.of(1.0, 5.0, 20.0), DEFAULT_CABLECAR_COLOR, DEFAULT_OTHER_PT_COLOR);
 
 	public DashboardSettings {
 		String prefix = CablecarConfigGroup.GROUP_NAME + "." + CablecarConfigGroup.DashboardParameterSet.TYPE + ".";

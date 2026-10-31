@@ -57,6 +57,18 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	/** The area per waiting person that resolves {@code waitingAreaCapacity="auto"} by default, Flesser's LOS D bound. */
 	public static final double DEFAULT_AUTO_AREA_PER_PERSON = 0.30;
 
+	// the defaults of the parameters; compile-time constants, so that the @Comment texts are built from them and cannot
+	// drift from the field defaults. A double that is a whole number is cast to long to read "1", not "1.0".
+	private static final int DEFAULT_WRITE_ANALYSIS_INTERVAL = 1;
+	private static final boolean DEFAULT_WRITE_GEOMETRY = true;
+	private static final boolean DEFAULT_ANALYSIS = true;
+	private static final boolean DEFAULT_RAPTOR_OCCUPANCY_FIX = true;
+	private static final double DEFAULT_OUTSIDE_WAITING_UTILS_PER_HOUR = 0;
+	private static final double DEFAULT_SAMPLE_SIZE = 1.0;
+	private static final boolean DEFAULT_WRITE_PASSENGER_FILE = true;
+	private static final boolean DEFAULT_WRITE_TRAJECTORIES = true;
+	private static final boolean DEFAULT_WRITE_VEHICLE_ANIMATION = true;
+
 	private static final String CABLECAR_FILE = "cablecarFile";
 	private static final String SAMPLE_SIZE = "sampleSize";
 	private static final String OUTSIDE_WAITING_UTILS_PER_HOUR = "outsideWaitingUtilsPerHour";
@@ -69,37 +81,39 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	@Parameter
 	@Comment("Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 "
 			+ "switches them off. The over-iteration files (cablecar_stats.csv and others) are written in every iteration. "
-			+ "Operation and events are not affected. Default: 1.")
+			+ "Operation and events are not affected. Default: " + DEFAULT_WRITE_ANALYSIS_INTERVAL + ".")
 	@PositiveOrZero
-	private int writeAnalysisInterval = 1;
+	private int writeAnalysisInterval = DEFAULT_WRITE_ANALYSIS_INTERVAL;
 
 	@Parameter
-	@Comment("Write the geometry once at startup. Default: true.")
-	private boolean writeGeometry = true;
+	@Comment("Write the geometry once at startup. Default: " + DEFAULT_WRITE_GEOMETRY + ".")
+	private boolean writeGeometry = DEFAULT_WRITE_GEOMETRY;
 
 	@Parameter
 	@Comment("Switch the cable car analysis on or off. Off binds no analysis handler, listener or file, including the KPI files; "
 			+ "the geometry is still written if writeGeometry is true. Operation and events are not affected. Calibration runs "
-			+ "switch it off. Default: true.")
-	private boolean analysis = true;
+			+ "switch it off. Default: " + DEFAULT_ANALYSIS + ".")
+	private boolean analysis = DEFAULT_ANALYSIS;
 
 	@Parameter
 	@Comment("Normalize SwissRailRaptor's occupancy data at the end of each iteration, the local workaround for "
-			+ "matsim-org/matsim-libs#5236 on MATSim 2026.0. Only acts with swissRailRaptor.useCapacityConstraints. Default: true.")
-	private boolean raptorOccupancyFix = true;
+			+ "matsim-org/matsim-libs#5236 on MATSim 2026.0. Only acts with swissRailRaptor.useCapacityConstraints. Default: "
+			+ DEFAULT_RAPTOR_OCCUPANCY_FIX + ".")
+	private boolean raptorOccupancyFix = DEFAULT_RAPTOR_OCCUPANCY_FIX;
 
 	@Parameter
 	@Comment("Utility per hour of waiting outside a full waiting area (design section 10.2), thrown as a PersonScoreEvent of kind "
-			+ "cablecarOutsideWaiting; a disutility is negative. One value for all stations. 0 switches it off. Default: 0.")
-	private double outsideWaitingUtilsPerHour = 0;
+			+ "cablecarOutsideWaiting; a disutility is negative. One value for all stations. 0 switches it off. Default: "
+			+ (long) DEFAULT_OUTSIDE_WAITING_UTILS_PER_HOUR + ".")
+	private double outsideWaitingUtilsPerHour = DEFAULT_OUTSIDE_WAITING_UTILS_PER_HOUR;
 
 	@Parameter
 	@Comment("The population sample f in [" + MIN_SAMPLE_SIZE + ", 1] (design section 11). Below 1, every agent who joins a cable "
 			+ "car queue brings 1/f - 1 companions (rounded randomly, keyed by person, leg and station), who queue, take seats, "
 			+ "ride and alight like persons but are no MATSim agents. Should equal qsim.flowCapFactor. Capacity learning "
 			+ "(swissRailRaptor.useCapacityConstraints) is not supported below 1. At least " + MIN_SAMPLE_SIZE
-			+ " (999 companions per agent). Default: 1.")
-	private double sampleSize = 1.0;
+			+ " (999 companions per agent). Default: " + (long) DEFAULT_SAMPLE_SIZE + ".")
+	private double sampleSize = DEFAULT_SAMPLE_SIZE;
 
 	@Parameter
 	@Comment("Path to the user's cost parameter file, relative to the config file (design section 12.1). It replaces the shipped "
@@ -113,18 +127,18 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	private double autoAreaPerPersonSquareMeters = DEFAULT_AUTO_AREA_PER_PERSON;
 
 	@Parameter
-	@Comment("Write cablecar_passengers.csv.gz in the iterations that write the analysis files. Default: true.")
-	private boolean writePassengerFile = true;
+	@Comment("Write cablecar_passengers.csv.gz in the iterations that write the analysis files. Default: " + DEFAULT_WRITE_PASSENGER_FILE + ".")
+	private boolean writePassengerFile = DEFAULT_WRITE_PASSENGER_FILE;
 
 	@Parameter
 	@Comment("Write the cabin trajectories (cablecar_trajectories.json) in the iterations that write the analysis files. "
-			+ "Default: true.")
-	private boolean writeTrajectories = true;
+			+ "Default: " + DEFAULT_WRITE_TRAJECTORIES + ".")
+	private boolean writeTrajectories = DEFAULT_WRITE_TRAJECTORIES;
 
 	@Parameter
 	@Comment("Write the cabin animation (cablecar_vehicles.json.gz) in the iterations that write the analysis files; the "
-			+ "dashboard needs it. Default: true.")
-	private boolean writeVehicleAnimation = true;
+			+ "dashboard needs it. Default: " + DEFAULT_WRITE_VEHICLE_ANIMATION + ".")
+	private boolean writeVehicleAnimation = DEFAULT_WRITE_VEHICLE_ANIMATION;
 
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
@@ -346,21 +360,28 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		/** The person attribute that the fare classes read by default. */
 		public static final String DEFAULT_CLASS_ATTRIBUTE = "age";
 
-		@Parameter
-		@Comment("Money per pt trip, charged once whatever the number of transfers. 0 switches the fare off. Default: 0.")
-		private double fare;
+		private static final double DEFAULT_FARE = 0;
+		private static final double DEFAULT_CABLECAR_SURCHARGE = 0;
+		private static final boolean DEFAULT_SURCHARGE_IN_ROUTING = true;
+		private static final String DEFAULT_TRANSACTION_PARTNER = "pt operator";
 
 		@Parameter
-		@Comment("Extra money per pt trip with at least one cable car ride. Default: 0.")
-		private double cablecarSurcharge;
+		@Comment("Money per pt trip, charged once whatever the number of transfers. 0 switches the fare off. Default: "
+				+ (long) DEFAULT_FARE + ".")
+		private double fare = DEFAULT_FARE;
 
 		@Parameter
-		@Comment("Whether the pt router sees the surcharge. Default: true.")
-		private boolean surchargeInRouting = true;
+		@Comment("Extra money per pt trip with at least one cable car ride. Default: "
+				+ (long) DEFAULT_CABLECAR_SURCHARGE + ".")
+		private double cablecarSurcharge = DEFAULT_CABLECAR_SURCHARGE;
 
 		@Parameter
-		@Comment("The transaction partner written into the money events. Default: pt operator.")
-		private String transactionPartner = "pt operator";
+		@Comment("Whether the pt router sees the surcharge. Default: " + DEFAULT_SURCHARGE_IN_ROUTING + ".")
+		private boolean surchargeInRouting = DEFAULT_SURCHARGE_IN_ROUTING;
+
+		@Parameter
+		@Comment("The transaction partner written into the money events. Default: " + DEFAULT_TRANSACTION_PARTNER + ".")
+		private String transactionPartner = DEFAULT_TRANSACTION_PARTNER;
 
 		@Parameter
 		@Comment("The person attribute, a whole number, whose value selects the fareClass (minAge to maxAge). Default: "
@@ -556,13 +577,14 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		private List<Double> areaBoundsSquareMeters = AnalysisSettings.DEFAULTS.areaBoundsSquareMeters();
 
 		@Parameter
-		@Comment("Length in minutes of the peak window of a station, the window with the most queue entries. Above 0. Default: 60.")
+		@Comment("Length in minutes of the peak window of a station, the window with the most queue entries. Above 0. Default: "
+				+ AnalysisSettings.DEFAULT_PEAK_WINDOW_MINUTES + ".")
 		@Positive
 		private int peakWindowMinutes = AnalysisSettings.DEFAULTS.peakWindowMinutes();
 
 		@Parameter
 		@Comment("Width in minutes of the bins of cablecar_boardings.csv and cablecar_waits.csv and their charts. A divisor of 60. "
-				+ "Default: 15.")
+				+ "Default: " + AnalysisSettings.DEFAULT_BIN_MINUTES + ".")
 		private int binMinutes = AnalysisSettings.DEFAULTS.binMinutes();
 
 		@Parameter
@@ -699,29 +721,30 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		private static final String WAITING_BREAKPOINTS = "waitingBreakpoints";
 
 		@Parameter
-		@Comment("Whether a run with SimWrapper gets the cable car dashboard. Default: true.")
+		@Comment("Whether a run with SimWrapper gets the cable car dashboard. Default: " + DashboardSettings.DEFAULT_ENABLED + ".")
 		private boolean enabled = DashboardSettings.DEFAULTS.enabled();
 
 		@Parameter
 		@Comment("Zoom of the flow map of the Riders tab, " + DashboardSettings.MIN_ZOOM + " to " + DashboardSettings.MAX_ZOOM
-				+ ". Default: 11.")
+				+ ". Default: " + DashboardSettings.DEFAULT_FLOW_MAP_ZOOM + ".")
 		@Min(DashboardSettings.MIN_ZOOM)
 		@Max(DashboardSettings.MAX_ZOOM)
 		private int flowMapZoom = DashboardSettings.DEFAULTS.flowMapZoom();
 
 		@Parameter
-		@Comment("Radius in metres of the dots of the waiting points of the Live tab, 5 to 50 (the largest the view accepts). "
-				+ "Default: 50.")
+		@Comment("Radius in metres of the dots of the waiting points of the Live tab, " + (long) DashboardSettings.MIN_RADIUS + " to "
+				+ (long) DashboardSettings.MAX_RADIUS + " (the largest the view accepts). Default: "
+				+ (long) DashboardSettings.DEFAULT_WAITING_RADIUS_METERS + ".")
 		private double waitingRadiusMeters = DashboardSettings.DEFAULTS.waitingRadiusMeters();
 
 		private List<Double> waitingBreakpoints = DashboardSettings.DEFAULTS.waitingBreakpoints();
 
 		@Parameter
-		@Comment("Color of the cable car in the pt network view, #RRGGBB. Default: #00E5FF.")
+		@Comment("Color of the cable car in the pt network view, #RRGGBB. Default: " + DashboardSettings.DEFAULT_CABLECAR_COLOR + ".")
 		private String cablecarColor = DashboardSettings.DEFAULTS.cablecarColor();
 
 		@Parameter
-		@Comment("Color of the other pt lines in the pt network view, #RRGGBB. Default: #888888.")
+		@Comment("Color of the other pt lines in the pt network view, #RRGGBB. Default: " + DashboardSettings.DEFAULT_OTHER_PT_COLOR + ".")
 		private String otherPtColor = DashboardSettings.DEFAULTS.otherPtColor();
 
 		public DashboardParameterSet() {
