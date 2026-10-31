@@ -13,7 +13,7 @@ The defaults ship with the contrib as the resource `cablecar/cablecar-costs.xml`
 ```xml
 <costParameters currency="USD" priceYear="2025">
 	<finance interestRate="0.017" daysPerYear="365" status="derived" source="..."/>
-	<cablecar technology="MDG" priceLevel="EU|US">
+	<cablecar technology="MDG" priceLevel="EU|US" energyMode="physics|perCabinHour|kwPerKm" regeneration="false|true">
 		<param name="capexPerKmAllIn" value="20000000" unit="USD/km" status="sourced|derived|unsourced" source="..."/>
 	</cablecar>
 	<busType id="diesel40ft_US">
@@ -27,14 +27,14 @@ The defaults ship with the contrib as the resource `cablecar/cablecar-costs.xml`
 | Element | Keys that a user file replaces | Notes |
 |---|---|---|
 | `finance` | `interestRate` (with its `status` and `source`), `daysPerYear` | One real rate for the annuity of cable car and bus alike. Capital and insurance are counted per calendar day: annual amount / `daysPerYear`. A user file that gives `interestRate` must give its `status` and `source`. |
-| `cablecar` | technology + `priceLevel` + `param` name | Technologies in the defaults: `MDG`, `BDG`, `TDG`, `TDG_TRI`, each at `EU` and `US`. A user file may add a technology; its block must then be complete. |
+| `cablecar` | technology + `priceLevel` + `param` name; technology + `priceLevel` + the attributes `energyMode` and `regeneration` | Technologies in the defaults: `MDG`, `BDG`, `TDG`, `TDG_TRI`, each at `EU` and `US`. A user file may add a technology; its block must then be complete. The two optional attributes select the energy model of the technology (design section 12.3): `energyMode` is `physics` (the default), `perCabinHour` or `kwPerKm`, and `regeneration` is `false` (the default) or `true`; see [Energy modes and regeneration](#energy-modes-and-regeneration). |
 | `busType` | bus type `id` + `param` name | Defaults: `diesel40ft_US`, `battery40ft_US`, `diesel12m_DE`, `battery12m_DE`. |
 | `lineType` | `vehicleType` | Maps the vehicle type of a transit line to a bus type. A transit line whose vehicle type is not mapped is costed as `diesel40ft_US`. |
 | `scenario` | `cablecarPriceLevel` | The price level of the cable cars of the scenario. The default is `US`, so that cable car and bus are priced at one level in Sioux Falls. |
 
 A `param` replaces the whole parameter: value, unit, status and source come together from the user file, and all of them are required. The root attributes `currency` and `priceYear` of a user file must equal the defaults', because the reader does not convert.
 
-**Problems.** Everything that is wrong in the content is a validation problem with the code `COSTS` (see [Configuration](configuration.md#validation-codes)); all problems are reported together in one `CablecarValidationException`. They are: a missing or non-numeric `value`, a missing `unit` or `source`, a status other than `sourced`, `derived` or `unsourced`, a negative value, a parameter given twice in a block, an unknown price level, a missing required parameter, shares that do not add up to 1, a lifetime that is not positive, a `lineType` that names an unknown bus type, and a missing default bus type. A file that is not well-formed XML is a format error.
+**Problems.** Everything that is wrong in the content is a validation problem with the code `COSTS` (see [Configuration](configuration.md#validation-codes)); all problems are reported together in one `CablecarValidationException`. They are: a missing or non-numeric `value`, a missing `unit` or `source`, a status other than `sourced`, `derived` or `unsourced`, a negative value, a parameter given twice in a block, an unknown price level, a missing required parameter, shares that do not add up to 1, a lifetime that is not positive, a `lineType` that names an unknown bus type, a missing default bus type, an `energyMode` other than `physics`, `perCabinHour` or `kwPerKm`, a `regeneration` other than `true` or `false`, regeneration on with an `energyMode` other than `physics`, and an unknown attribute of a `cablecar` element. A file that is not well-formed XML is a format error.
 
 **Fallback rate.** The default bus type is a fallback. The first use of it for a vehicle type is logged as a warning, and `CostParameters.busTypeFallbackSummary()` gives the number of lookups by mapping and by default.
 
@@ -147,7 +147,29 @@ The physics model of the hourly energy (design section 12.3, `CablecarEnergyMode
 - Wuppertal: the research notes give a net gravity power of about 14 kW; the symmetric-flow assumption leaves it out, which would lower the TDG factor by about 5 % (0.332 to 0.316: (279.3 - 14) / 841 kW of rolling power).
 - The uncalibrated TDG model gives about 1,000 kW, which lies inside the 600 to 1,000 kW that the Wuppertal review quotes. So the 377 kW anchor itself is a doubt, and the TDG factor of 0.33 may fit a low planning figure.
 - The hourly power `pElKw` is signed. With regeneration on, a negative hour is net feed-in; a cost model sums the signed kWh and credits them at the electricity price.
-- The modes `perCabinHour` and `kwPerKm` do not use the factor. The caller of `CablecarEnergyModel.perHour` chooses the mode; the parameter file has no mode.
+- The modes `perCabinHour` and `kwPerKm` do not use the factor.
+
+### Energy modes and regeneration
+
+Each `cablecar` block of the cost file selects the energy model of its technology and price level with two optional attributes (design section 12.3). A block that leaves them out keeps the value it has (the defaults' value for a block of the defaults), and the shipped defaults give `energyMode="physics"` and `regeneration="false"` on every block, so a run without these attributes computes as before they existed.
+
+| Attribute | Values | Energy of a clock hour |
+|---|---|---|
+| `energyMode` | `physics` (default) | The physics model above, with the calibration factor. |
+| | `perCabinHour` | `kwhPerCabinHour` x the cabins in service of the hour, a quick estimate. |
+| | `kwPerKm` | `kwPerKmOfLine` x the line length in km, a quick estimate. |
+| `regeneration` | `false` (default) | Nothing is fed back: `regenerated` is 0, and `P_el` is at least the station auxiliaries over the drive efficiency. |
+| | `true` | In an hour whose passengers going down outweigh the calibrated rolling power, `regenEfficiency` x that surplus is fed back and subtracted from `P_el`, which can then be negative (net feed-in, a credit at the electricity price). Only with `energyMode="physics"`; with another mode it is a `COSTS` problem. |
+
+Regeneration is off by default because no ropeway measurement of it was found, and `regenEfficiency` (0.80) is unsourced. The run writes both attributes of every block into `output_cablecar-costs.xml`, so a reanalysis computes the energy as the run did, and the dashboard's settings table shows them.
+
+```xml
+<costParameters currency="USD" priceYear="2025">
+	<!-- MDG lines at the US level are estimated per cabin-hour; TDG lines feed back power on downhill-heavy hours -->
+	<cablecar technology="MDG" priceLevel="US" energyMode="perCabinHour"/>
+	<cablecar technology="TDG" priceLevel="US" regeneration="true"/>
+</costParameters>
+```
 
 ### Buses
 

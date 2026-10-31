@@ -34,6 +34,8 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.EnergyParameters;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.Mode;
 import org.matsim.contrib.cablecar.costs.CostParameters.BusCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.Param;
@@ -299,6 +301,60 @@ class CostParametersReaderTest {
 		assertThat(messages).anyMatch(m -> m.contains("electromechanicalLifetimeYears") && m.contains("lifetime must be positive"));
 		assertThat(messages).anyMatch(m -> m.contains("currency EUR"));
 		assertThat(messages).anyMatch(m -> m.contains("priceYear 2016"));
+	}
+
+	/** I4: energyMode and regeneration are optional attributes of a cablecar block; the defaults are physics, off. */
+	@Test
+	void theEnergyModeAndTheRegenerationAreSetPerBlock() throws IOException {
+		CostParameters defaults = CostParametersReader.readDefaults();
+		assertThat(defaults.cablecarBlocks()).isNotEmpty().allSatisfy(c -> {
+			assertThat(c.energyMode()).isEqualTo(Mode.PHYSICS);
+			assertThat(c.regeneration()).isFalse();
+		});
+
+		CostParameters costs = CostParametersReader.read(file("modes.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" energyMode="perCabinHour"/>
+					<cablecar technology="BDG" priceLevel="US" energyMode="kwPerKm"/>
+					<cablecar technology="TDG" priceLevel="US" regeneration="true"/>
+				</costParameters>
+				"""));
+
+		assertThat(costs.cablecar("MDG", PriceLevel.US).energyMode()).isEqualTo(Mode.PER_CABIN_HOUR);
+		assertThat(costs.cablecar("BDG", PriceLevel.US).energyMode()).isEqualTo(Mode.KW_PER_KM);
+		assertThat(costs.cablecar("TDG", PriceLevel.US).energyMode()).isEqualTo(Mode.PHYSICS);
+		assertThat(costs.cablecar("TDG", PriceLevel.US).regeneration()).isTrue();
+		assertThat(costs.cablecar("MDG", PriceLevel.US).regeneration()).isFalse();
+		// a block without the attributes, and the other price level, keep the defaults; the parameters stay as they were
+		assertThat(costs.cablecar("MDG", PriceLevel.EU).energyMode()).isEqualTo(Mode.PHYSICS);
+		assertThat(costs.cablecar("TDG_TRI", PriceLevel.US).regeneration()).isFalse();
+		assertThat(costs.cablecar("MDG", PriceLevel.US).params()).isEqualTo(defaults.cablecar("MDG", PriceLevel.US).params());
+		// the energy model takes them over
+		assertThat(EnergyParameters.of(costs, "MDG").mode()).isEqualTo(Mode.PER_CABIN_HOUR);
+		assertThat(EnergyParameters.of(costs, "TDG").regenEnabled()).isTrue();
+		assertThat(EnergyParameters.of(defaults, "TDG").regenEnabled()).isFalse();
+	}
+
+	@Test
+	void anUnknownEnergyModeOrRegenerationValueIsAProblem() throws IOException {
+		URL user = file("bad-modes.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" energyMode="fast"/>
+					<cablecar technology="BDG" priceLevel="US" regeneration="yes"/>
+					<cablecar technology="TDG" priceLevel="US" energymode="kwPerKm"/>
+					<cablecar technology="TDG_TRI" priceLevel="US" energyMode="kwPerKm" regeneration="true"/>
+				</costParameters>
+				""");
+
+		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class, () -> CostParametersReader.read(user));
+
+		assertThat(e).isNotNull();
+		assertThat(e.problems()).extracting(ValidationProblem::code).containsOnly(Code.COSTS);
+		List<String> messages = e.problems().stream().map(ValidationProblem::toString).toList();
+		assertThat(messages).anyMatch(m -> m.contains("MDG/US") && m.contains("energyMode 'fast'") && m.contains("perCabinHour"));
+		assertThat(messages).anyMatch(m -> m.contains("BDG/US") && m.contains("regeneration 'yes'"));
+		assertThat(messages).anyMatch(m -> m.contains("TDG/US") && m.contains("unknown attribute 'energymode'"));
+		assertThat(messages).anyMatch(m -> m.contains("TDG_TRI/US") && m.contains("regeneration") && m.contains("physics"));
 	}
 
 	@Test

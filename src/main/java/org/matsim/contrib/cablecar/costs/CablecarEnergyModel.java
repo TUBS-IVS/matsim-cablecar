@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -52,8 +53,9 @@ import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
  *
  * The passengers per cabin are the passengers on the line at one time (the flows times the section length over the
  * rope speed) divided by the cabins in service. The other two modes are quick estimates: {@link Mode#PER_CABIN_HOUR}
- * (a rate times the cabins in service) and {@link Mode#KW_PER_KM} (a rate times the line length). The caller chooses
- * the mode, not the parameter file.
+ * (a rate times the cabins in service) and {@link Mode#KW_PER_KM} (a rate times the line length). The cost file selects
+ * the mode and the regeneration per technology ({@code energyMode} and {@code regeneration} of a {@code cablecar} block);
+ * the defaults are the physics mode without regeneration.
  */
 public final class CablecarEnergyModel {
 
@@ -64,9 +66,35 @@ public final class CablecarEnergyModel {
 	private CablecarEnergyModel() {
 	}
 
-	/** The way the energy of an hour is computed. */
+	/** The way the energy of an hour is computed; the attribute {@code energyMode} of a {@code cablecar} block selects it. */
 	public enum Mode {
-		PHYSICS, PER_CABIN_HOUR, KW_PER_KM
+		/** The steady-state model of Szlosarek et al. (2019), the default. */
+		PHYSICS("physics"),
+		/** {@code kwhPerCabinHour} times the cabins in service. */
+		PER_CABIN_HOUR("perCabinHour"),
+		/** {@code kwPerKmOfLine} times the line length. */
+		KW_PER_KM("kwPerKm");
+
+		private final String id;
+
+		Mode(String id) {
+			this.id = id;
+		}
+
+		/** The word of the cost file, for example {@code perCabinHour}. */
+		public String id() {
+			return id;
+		}
+
+		/** The mode of a word of the cost file, or empty. */
+		public static Optional<Mode> parse(String id) {
+			for (Mode m : values()) {
+				if (m.id.equals(id)) {
+					return Optional.of(m);
+				}
+			}
+			return Optional.empty();
+		}
 	}
 
 	/**
@@ -160,12 +188,12 @@ public final class CablecarEnergyModel {
 			double airDragShareOfRolling, double paxMassKg, double cabinMassKg, double ropeMassKgPerM, double stationAuxKw,
 			double calibrationFactor, boolean regenEnabled, double regenEfficiency, double kwhPerCabinHour, double kwPerKmOfLine) {
 
-		/** The parameters of the technology at the price level; physics mode, regeneration off. */
+		/** The parameters of the technology at the price level, with the energy mode and the regeneration of its block. */
 		public static EnergyParameters of(CostParameters costs, String technology, PriceLevel level) {
 			CablecarCosts c = costs.cablecar(technology, level);
-			return new EnergyParameters(Mode.PHYSICS, c.rollingResistanceBase().value(), c.rollingResistancePerMps().value(),
+			return new EnergyParameters(c.energyMode(), c.rollingResistanceBase().value(), c.rollingResistancePerMps().value(),
 					c.driveEfficiency().value(), c.airDragShareOfRolling().value(), c.paxMassKg().value(), c.cabinMassKg().value(),
-					c.ropeMassKgPerM().value(), c.stationAuxKw().value(), c.calibrationFactor().value(), false,
+					c.ropeMassKgPerM().value(), c.stationAuxKw().value(), c.calibrationFactor().value(), c.regeneration(),
 					c.regenEfficiency().value(), c.kwhPerCabinHour().value(), c.kwPerKmOfLine().value());
 		}
 

@@ -32,8 +32,9 @@ import org.matsim.core.utils.io.IOUtils;
 
 /**
  * Writes the effective cost parameters of a run (the defaults merged with the user file) in the format of the parameter
- * file, so that {@link CostParametersReader#read} reads them back to equal parameters. The run writes them as
- * {@code output_cablecar-costs.xml}, and the reanalysis reads that file instead of resolving {@code cablecar.costsFile}.
+ * file, so that {@link CostParametersReader#read} reads them back to equal parameters. Every {@code cablecar} block gets its
+ * energy mode and regeneration, also where they are the defaults. The run writes them as {@code output_cablecar-costs.xml},
+ * and the reanalysis reads that file instead of resolving {@code cablecar.costsFile}.
  */
 public final class CostParametersWriter {
 
@@ -53,7 +54,9 @@ public final class CostParametersWriter {
 			out.write("\t<finance interestRate=\"" + f.interestRate() + "\" daysPerYear=\"" + f.daysPerYear() + "\" status=\""
 					+ f.status().id() + "\" source=\"" + escape(f.source()) + "\"/>\n");
 			for (CablecarCosts c : costs.cablecarBlocks()) {
-				out.write("\t<cablecar technology=\"" + escape(c.technology()) + "\" priceLevel=\"" + c.level().name() + "\">\n");
+				out.write("\t<cablecar technology=\"" + escape(c.technology()) + "\" priceLevel=\"" + c.level().name() + "\" "
+						+ CostParameters.ENERGY_MODE + "=\"" + c.energyMode().id() + "\" " + CostParameters.REGENERATION + "=\""
+						+ c.regeneration() + "\">\n");
 				params(out, c.params());
 				out.write("\t</cablecar>\n");
 			}

@@ -90,6 +90,14 @@ public final class CostParameters {
 	public static final String FUEL_PRICE_PER_LITRE = "fuelPricePerLitre";
 	public static final String KWH_PER_KM = "kwhPerKm";
 
+	/**
+	 * The optional attribute of a {@code cablecar} block that selects the energy model of the technology (design section 12.3):
+	 * {@code physics} (the default), {@code perCabinHour} or {@code kwPerKm}, see {@link CablecarEnergyModel.Mode}.
+	 */
+	public static final String ENERGY_MODE = "energyMode";
+	/** The optional attribute of a {@code cablecar} block that switches regeneration on: {@code true} or {@code false} (the default). */
+	public static final String REGENERATION = "regeneration";
+
 	/** The default bus type of a transit line whose vehicle type no {@code lineType} maps (design section 12.4). */
 	public static final String DEFAULT_BUS_TYPE = "diesel40ft_US";
 
@@ -201,8 +209,14 @@ public final class CostParameters {
 	public record Component(String name, Param share, Param lifetimeYears) {
 	}
 
-	/** The parameters of one technology at one price level. */
-	public record CablecarCosts(String technology, PriceLevel level, Map<String, Param> params) {
+	/**
+	 * The parameters of one technology at one price level.
+	 *
+	 * @param energyMode the energy model of the technology, the attribute {@value #ENERGY_MODE}
+	 * @param regeneration whether a downhill-heavy hour feeds power back, the attribute {@value #REGENERATION}
+	 */
+	public record CablecarCosts(String technology, PriceLevel level, Map<String, Param> params, CablecarEnergyModel.Mode energyMode,
+			boolean regeneration) {
 
 		public CablecarCosts {
 			params = Map.copyOf(params);
@@ -249,8 +263,7 @@ public final class CostParameters {
 			return param(VEHICLES_AND_ROPES_LIFETIME_YEARS);
 		}
 
-		// inputs of the energy model (design section 12.3); the energy mode (physics, perCabinHour, kwPerKm) is not a
-		// parameter of the file: the model's caller chooses it per technology
+		// inputs of the energy model (design section 12.3); which of them a block needs depends on its energy mode
 
 		public Param rollingResistanceBase() {
 			return param(ROLLING_RESISTANCE_BASE);
