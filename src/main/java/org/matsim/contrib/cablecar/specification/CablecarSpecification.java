@@ -225,6 +225,7 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 		}
 	}
 
+	/** An empirical distribution; without points its support is {@code NaN}, which the validator reports. */
 	public record Empirical(String id, List<CdfPoint> points, Optional<Truncation> truncation)
 			implements ProfileSpec {
 		public Empirical {
@@ -233,12 +234,18 @@ public record CablecarSpecification(GeoAnchor geoAnchor, List<CabinType> cabinTy
 
 		@Override
 		public double supportMin() {
+			if (points.isEmpty()) {
+				return Double.NaN;
+			}
 			double first = points.get(0).value();
 			return truncation.map(t -> Math.max(first, t.min())).orElse(first);
 		}
 
 		@Override
 		public double supportMax() {
+			if (points.isEmpty()) {
+				return Double.NaN;
+			}
 			double last = points.get(points.size() - 1).value();
 			return truncation.map(t -> Math.min(last, t.max())).orElse(last);
 		}

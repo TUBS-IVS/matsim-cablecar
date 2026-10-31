@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
@@ -382,6 +383,33 @@ class CablecarScenarioValidatorTest {
 			assertThat(p.code()).isEqualTo(Code.PROFILE_PARAMETERS);
 			assertThat(p.location()).isEqualTo("profile board");
 			assertThat(p.message()).contains("shape");
+		});
+	}
+
+	/**
+	 * The validator checks an empirical profile itself, as the reader does for a file: a specification built in code gets
+	 * a PROFILE_PARAMETERS problem, not an exception or a silent pass.
+	 */
+	@Test
+	void invalidEmpiricalPointsAreProblemsNotExceptions() throws Exception {
+		init();
+		CablecarSpecification valid = spec;
+		Map<List<CdfPoint>, String> invalid = Map.of(
+				List.of(), "at least two points",
+				List.of(new CdfPoint(1, 0)), "at least two points",
+				List.of(new CdfPoint(1, 0), new CdfPoint(2, 0.9)), "probability 0 and the last probability 1",
+				List.of(new CdfPoint(1, 0), new CdfPoint(3, 0.6), new CdfPoint(2, 1)), "increase in value and in probability",
+				List.of(new CdfPoint(1, 0), new CdfPoint(2, 0.6), new CdfPoint(3, 0.4), new CdfPoint(4, 1)),
+				"increase in value and in probability",
+				List.of(new CdfPoint(1, 0), new CdfPoint(Double.NaN, 0.5), new CdfPoint(3, 1)), "finite");
+		invalid.forEach((points, message) -> {
+			spec = with(valid, replaceProfile(valid, "board", new Empirical("board", points, Optional.empty())), valid.sharingRules(),
+					valid.lines());
+			assertThat(CablecarScenarioValidator.validate(config, spec)).as("points %s", points).singleElement().satisfies(p -> {
+				assertThat(p.code()).isEqualTo(Code.PROFILE_PARAMETERS);
+				assertThat(p.location()).isEqualTo("profile board");
+				assertThat(p.message()).contains(message);
+			});
 		});
 	}
 

@@ -32,7 +32,9 @@ import org.matsim.contrib.cablecar.qsim.Companions;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Empirical;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.LogNormal;
@@ -381,6 +383,12 @@ public final class CablecarScenarioValidator {
 
 	private static void checkProfile(ProfileSpec profile, List<ValidationProblem> problems) {
 		String where = "profile " + profile.id();
+		Optional<String> parameters = parameterProblem(profile);
+		if (profile instanceof Empirical && parameters.isPresent()) {
+			// the points give the support of an empirical profile, so nothing else can be checked without valid points
+			problems.add(new ValidationProblem(Code.PROFILE_PARAMETERS, where, parameters.get()));
+			return;
+		}
 		if (!profile.bounded()) {
 			problems.add(new ValidationProblem(Code.UNBOUNDED_PROFILE, where,
 					"the distribution is unbounded; give it a truncation (design section 5.2)"));
@@ -388,7 +396,6 @@ public final class CablecarScenarioValidator {
 			problems.add(new ValidationProblem(Code.NON_POSITIVE_DURATION, where,
 					"service times must be positive, but the smallest possible value is " + profile.supportMin()));
 		}
-		Optional<String> parameters = parameterProblem(profile);
 		if (parameters.isPresent()) {
 			problems.add(new ValidationProblem(Code.PROFILE_PARAMETERS, where, parameters.get()));
 			return; // the distribution cannot be built, so there is no truncation to check
@@ -403,10 +410,17 @@ public final class CablecarScenarioValidator {
 		}
 	}
 
-	/** The first parameter of the profile that the distribution cannot take, or empty if they are all valid. */
+	/**
+	 * The first parameter of the profile that the distribution cannot take, or empty if they are all valid. An empirical
+	 * profile is checked here as the reader checks one from a file, so that a specification built in code gets a problem
+	 * instead of an exception.
+	 */
 	private static Optional<String> parameterProblem(ProfileSpec profile) {
+		if (profile instanceof Empirical e) {
+			return empiricalProblem(e.points());
+		}
 		if (profile instanceof Triangular t) {
-			if (!(isFinite(t.min()) && isFinite(t.mode()) && isFinite(t.max()))) {
+			if (!(Double.isFinite(t.min()) && Double.isFinite(t.mode()) && Double.isFinite(t.max()))) {
 				return Optional.of("triangular min, mode and max must be finite, but are " + t.min() + ", " + t.mode() + " and " + t.max());
 			}
 			if (!(t.min() < t.max() && t.min() <= t.mode() && t.mode() <= t.max())) {
@@ -421,7 +435,7 @@ public final class CablecarScenarioValidator {
 				return Optional.of("gamma scale must be positive and finite, but is " + g.scale());
 			}
 		} else if (profile instanceof LogNormal l) {
-			if (!isFinite(l.mu())) {
+			if (!Double.isFinite(l.mu())) {
 				return Optional.of("lognormal mu must be finite, but is " + l.mu());
 			}
 			if (!isPositiveFinite(l.sigma())) {
@@ -431,8 +445,31 @@ public final class CablecarScenarioValidator {
 		return Optional.empty();
 	}
 
-	private static boolean isFinite(double value) {
-		return Double.isFinite(value);
+	/** At least two finite points, from probability 0 to 1, increasing in value and in probability. */
+	private static Optional<String> empiricalProblem(List<CdfPoint> points) {
+		if (points.size() < 2) {
+			return Optional.of("an empirical profile needs at least two points, but has " + points.size());
+		}
+		for (CdfPoint p : points) {
+			if (!(Double.isFinite(p.value()) && Double.isFinite(p.cumulativeProbability()))) {
+				return Optional.of("empirical points must be finite, but one is (" + p.value() + ", " + p.cumulativeProbability() + ")");
+			}
+		}
+		double first = points.getFirst().cumulativeProbability();
+		double last = points.getLast().cumulativeProbability();
+		if (first != 0.0 || last != 1.0) {
+			return Optional.of("the first empirical point must have probability 0 and the last probability 1, but they have "
+					+ first + " and " + last);
+		}
+		for (int i = 1; i < points.size(); i++) {
+			CdfPoint before = points.get(i - 1);
+			CdfPoint p = points.get(i);
+			if (!(p.value() > before.value() && p.cumulativeProbability() > before.cumulativeProbability())) {
+				return Optional.of("empirical points must increase in value and in probability, but (" + p.value() + ", "
+						+ p.cumulativeProbability() + ") follows (" + before.value() + ", " + before.cumulativeProbability() + ")");
+			}
+		}
+		return Optional.empty();
 	}
 
 	private static boolean isPositiveFinite(double value) {
