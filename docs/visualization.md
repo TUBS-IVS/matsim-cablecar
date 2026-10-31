@@ -88,10 +88,10 @@ The run must have written the events (`output_events.xml.zst`, which for the las
 
 `scripts/figures/samples.py` compares a run made with `--sample 0.1` with the 100 % run of the same line and seed, station by station (see [Samples](samples.md)):
 
-```powershell
+```bash
 python -I scripts/figures/samples.py output/6seat-100 output/6seat-10 docs/img/ > samples-tables.md
 ```
 
-It writes `samples_boardings.png`, `samples_queue.png`, `samples_waits.png`, `samples_los.png` and `samples_occupancy.png` to the directory and prints one markdown table per metric group to stdout. The tables are plain ASCII, so the redirect gives the same file in PowerShell, cmd and bash; the notes about the runs go to stderr. Both runs need the analysis files and the events of the iteration that is compared: the last one that both runs analysed, or the one given with `--iteration N`. The script checks every number against the `cablecar_stations.csv` of its run and stops if one differs.
+It writes `samples_boardings.png`, `samples_queue.png`, `samples_waits.png`, `samples_los.png` and `samples_occupancy.png` to the directory and prints one markdown table per metric group to stdout. The tables are plain ASCII, so every shell shows the same text; the notes about the runs go to stderr. The redirect above gives an ASCII file in bash and cmd. Windows PowerShell 5.1 writes UTF-16 with `>`, so there pipe into `Out-File -Encoding ascii samples-tables.md` instead. Both runs need the analysis files and the events of the iteration that is compared: the last one that both runs analysed, or the one given with `--iteration N`. The script checks every number against the `cablecar_stations.csv` of its run and stops if one differs.
 
 The tests of the figure scripts need the `pytest` line of `requirements.txt`: `python -m pytest scripts/figures`.
