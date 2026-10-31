@@ -112,6 +112,18 @@ class CablecarChartsTest {
 	}
 
 	@Test
+	void queueAxisScalesToTheDataNotToTheAreaMarker() {
+		// Sioux Falls: queues of 3 to 8 people were a flat line under the marker at 200
+		XYLineChart chart = new XYLineChart("t", "iteration", "persons");
+		chart.addSeries("longest queue", new double[] { 0, 1, 2 }, new double[] { 3, 8, 5 });
+		ChartStyle.english(chart.getChart());
+		XYPlot plot = chart.getChart().getXYPlot();
+		CablecarCharts.areaMarker(plot, spec(), "L1");
+		assertThat(plot.getRangeMarkers(org.jfree.chart.ui.Layer.FOREGROUND)).hasSize(1);
+		assertThat(plot.getRangeAxis().getRange().getUpperBound()).isLessThan(20);
+	}
+
+	@Test
 	void dayChartsPerLine() throws IOException {
 		CablecarSpecification spec = spec();
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(List.of(

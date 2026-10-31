@@ -410,7 +410,7 @@ public final class CablecarCharts {
 	 * The queue length at which the smallest waiting area of the line drops to 0.30 m² per person, the border between
 	 * the area classes D and E. Nothing is drawn if no stop of the line has an area.
 	 */
-	private static void areaMarker(XYPlot plot, CablecarSpecification spec, String lineId) {
+	static void areaMarker(XYPlot plot, CablecarSpecification spec, String lineId) {
 		OptionalDouble smallest = spec.lines().stream().filter(line -> line.id().equals(lineId))
 				.flatMap(line -> line.routes().stream()).map(Route::stops).flatMap(List::stream)
 				.map(RouteStop::waitingAreaSquareMeters).filter(OptionalDouble::isPresent)
@@ -421,10 +421,7 @@ public final class CablecarCharts {
 		double area = smallest.getAsDouble();
 		int persons = FlesserLevelOfService.personsAtAreaLimit(area);
 		String areaText = area == Math.rint(area) ? String.valueOf((long) area) : String.valueOf(area);
+		// like the LOS markers, the axis scales to the data, so the marker stays outside while queues are short
 		ChartStyle.marker(plot, persons, persons + " waiting on " + areaText + " m²: LOS D/E limit");
-		// the marker only shows if the axis reaches it
-		Range data = plot.getDataRange(plot.getRangeAxis());
-		double upper = Math.max(data == null ? 0 : data.getUpperBound() * 1.05, persons * 1.1);
-		plot.getRangeAxis().setRange(0, upper);
 	}
 }
