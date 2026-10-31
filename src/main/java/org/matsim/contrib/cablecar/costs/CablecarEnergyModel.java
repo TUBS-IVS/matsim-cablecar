@@ -55,8 +55,9 @@ import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
  * power times the operating time, so in an hour the line runs only partly the passengers of the hour count once.
  *
  * The passengers per cabin are the passengers on the line at one time (the persons of the hour times the section length
- * over the rope speed, over {@code t(h)}) divided by the cabins in service. The other two modes are quick estimates: {@link Mode#PER_CABIN_HOUR}
- * (a rate times the cabins in service) and {@link Mode#KW_PER_KM} (a rate times the line length). The cost file selects
+ * over the rope speed, over {@code t(h)}) divided by the cabins in service. The other two modes are quick estimates:
+ * {@link Mode#PER_CABIN_HOUR} (a rate times the cabins in service) and {@link Mode#KW_PER_KM} (a rate times the line
+ * length), each power times the operating time. The cost file selects
  * the mode and the regeneration per technology ({@code energyMode} and {@code regeneration} of a {@code cablecar} block);
  * the defaults are the physics mode without regeneration.
  */
