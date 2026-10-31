@@ -215,10 +215,13 @@ public final class CostParametersReader {
 			});
 			String technologyDefault = defaultTechnology == null ? CostModel.DEFAULT_TECHNOLOGY : defaultTechnology;
 			String busTypeDefault = defaultBusType == null ? CostParameters.DEFAULT_BUS_TYPE : defaultBusType;
-			if (cablecar.keySet().stream().noneMatch(k -> cablecarKeys.get(k)[0].equals(technologyDefault))) {
+			boolean technologyKnown = level == null
+					? cablecar.keySet().stream().anyMatch(k -> cablecarKeys.get(k)[0].equals(technologyDefault))
+					: cablecar.containsKey(CostParameters.key(technologyDefault, level));
+			if (!technologyKnown) {
 				problems.add(problem("costs file " + file + ", scenario", DEFAULT_TECHNOLOGY_ATTRIBUTE + " '" + technologyDefault
-						+ "' is not a technology of a cablecar element; known: "
-						+ cablecar.keySet().stream().map(k -> cablecarKeys.get(k)[0]).distinct().sorted().toList()));
+						+ "' has no cablecar element" + (level == null ? "" : " at the price level " + level) + "; known: "
+						+ cablecar.keySet().stream().sorted().toList()));
 			}
 			if (!busTypes.containsKey(busTypeDefault)) {
 				problems.add(problem("costs file " + file + ", scenario", DEFAULT_BUS_TYPE_ATTRIBUTE + " '" + busTypeDefault
@@ -311,7 +314,7 @@ public final class CostParametersReader {
 			throw new CablecarFormatException("the root element of " + url + " must be costParameters, but is " + root.getTagName());
 		}
 		Content c = new Content();
-		checkAttributes(root, ROOT_ATTRIBUTES, "costs file " + file, problems);
+		checkAttributes(root, ROOT_ATTRIBUTES, true, "costs file " + file, problems);
 		c.currency = attribute(root, "currency");
 		c.priceYear = integer(root, "priceYear", "costs file " + file, problems);
 		Set<String> seenLineTypes = new HashSet<>();
@@ -513,8 +516,17 @@ public final class CostParametersReader {
 
 	/** A COSTS problem for every attribute of {@code e} that is not in {@code allowed}. */
 	private static void checkAttributes(Element e, List<String> allowed, String where, List<ValidationProblem> problems) {
+		checkAttributes(e, allowed, false, where, problems);
+	}
+
+	/** As above; {@code schemaHeader} lets the {@code xmlns}, {@code xmlns:*} and {@code xsi:*} attributes of a schema header pass. */
+	private static void checkAttributes(Element e, List<String> allowed, boolean schemaHeader, String where,
+			List<ValidationProblem> problems) {
 		for (int i = 0; i < e.getAttributes().getLength(); i++) {
 			String name = e.getAttributes().item(i).getNodeName();
+			if (schemaHeader && (name.equals("xmlns") || name.startsWith("xmlns:") || name.startsWith("xsi:"))) {
+				continue;
+			}
 			if (!allowed.contains(name)) {
 				problems.add(problem(where, "unknown attribute '" + name + "'; a " + e.getTagName() + " element takes " + allowed));
 			}

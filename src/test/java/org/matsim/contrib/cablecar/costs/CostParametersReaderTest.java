@@ -533,4 +533,60 @@ class CostParametersReaderTest {
 		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("defaultTechnology 'XYZ'"));
 		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("defaultBusType 'hovercraft'"));
 	}
+
+	@Test
+	void aDefaultTechnologyMustExistAtTheScenarioPriceLevel() throws IOException {
+		// the defaults have MDG at EU and US; a new technology only at EU is no default for a US scenario
+		List<String> messages = problems(file("other-level.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="EUONLY" priceLevel="EU"/>
+					<scenario cablecarPriceLevel="US" defaultTechnology="EUONLY"/>
+				</costParameters>
+				"""));
+
+		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("defaultTechnology 'EUONLY'") && m.contains("US"));
+	}
+
+	@Test
+	void aSchemaHeaderOnTheRootIsNotAnUnknownAttribute() throws IOException {
+		CostParameters costs = CostParametersReader.read(file("schema-header.xml", """
+				<costParameters xmlns="urn:cablecar" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+						xsi:schemaLocation="urn:cablecar costs.xsd" currency="USD" priceYear="2025"/>
+				"""));
+
+		assertThat(costs.currency()).isEqualTo("USD");
+	}
+
+	@Test
+	void aCablecarAndItsParamRejectUnknownAttributes() throws IOException {
+		List<String> messages = problems(file("cablecar-unknown.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" colour="red">
+						<param name="stationAuxKw" value="1" unit="kW" status="derived" source="s" note="x"/>
+					</cablecar>
+				</costParameters>
+				"""));
+
+		assertThat(messages).anyMatch(m -> m.contains("MDG/US") && m.contains("unknown attribute 'colour'"));
+		assertThat(messages).anyMatch(m -> m.contains("param stationAuxKw") && m.contains("unknown attribute 'note'"));
+	}
+
+	@Test
+	void aUserFileThatSetsOneDefaultKeepsTheOther() throws IOException {
+		CostParameters onlyBus = CostParametersReader.read(file("only-bus.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<scenario cablecarPriceLevel="US" defaultBusType="battery40ft_US"/>
+				</costParameters>
+				"""));
+		CostParameters onlyTechnology = CostParametersReader.read(file("only-technology.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<scenario cablecarPriceLevel="US" defaultTechnology="TDG"/>
+				</costParameters>
+				"""));
+
+		assertThat(onlyBus.defaultTechnology()).isEqualTo("MDG");
+		assertThat(onlyBus.defaultBusType()).isEqualTo("battery40ft_US");
+		assertThat(onlyTechnology.defaultTechnology()).isEqualTo("TDG");
+		assertThat(onlyTechnology.defaultBusType()).isEqualTo("diesel40ft_US");
+	}
 }

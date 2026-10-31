@@ -98,7 +98,7 @@ public final class CostModel {
 
 	private static final Logger LOG = LogManager.getLogger(CostModel.class);
 
-	/** The technology that costs a cable car line without one (design section 7.1), when the cost file names none. */
+	/** The technology that costs a cable car line without one (design section 7.1), only when the cost file names no {@code defaultTechnology}; the live default is {@link CostParameters#defaultTechnology()}. */
 	public static final String DEFAULT_TECHNOLOGY = "MDG";
 	public static final String CABLECAR_MODE = "cablecar";
 	/** The conversion that the US rates per revenue mile need. */

@@ -102,7 +102,8 @@ public final class CostParameters {
 
 	/**
 	 * The default bus type of a transit line whose vehicle type no {@code lineType} maps (design section 12.4), when the
-	 * {@code scenario} element names none.
+	 * {@code scenario} element names no {@code defaultBusType}. Only a fallback: the live default is {@link #defaultBusType()}, the
+	 * cost file's.
 	 */
 	public static final String DEFAULT_BUS_TYPE = "diesel40ft_US";
 
