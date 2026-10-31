@@ -279,15 +279,17 @@ class CablecarReanalysisTest {
 	}
 
 	/**
-	 * A relative {@code modeShiftBaselineTrips} is resolved against the directory of the config file; the output config holds the
-	 * resolved file, so the reanalysis uses the same baseline and its files equal the live ones (K2).
+	 * A relative {@code modeShiftBaselineTrips} is resolved against the directory of the config file, and the config keeps it as
+	 * it was given, so the output config holds the same relative path. The reanalysis resolves it against the directory of the
+	 * run's {@code output_config.xml}; given there, relative to the run directory, it finds the same baseline and its files
+	 * equal the live ones (K2).
 	 */
 	@Test
 	void aRelativeBaselineIsResolvedAndTheReanalysisFindsIt() throws IOException {
 		baselineRoundTrip("relative", "reference");
 	}
 
-	/** The same with a space in the baseline's path, which the resolved file: URL holds as %20 (K2 review). */
+	/** The same with a space in the baseline's path and in the run directory (K2 review). */
 	@Test
 	void aBaselineWithASpaceInItsPathIsFoundByTheReanalysis() throws IOException {
 		baselineRoundTrip("spacey run", "reference trips");
@@ -317,10 +319,22 @@ class CablecarReanalysisTest {
 		Path run = Path.of(utils.getOutputDirectory(), name);
 		List<String> modes = Files.readAllLines(run.resolve("cablecar_mode_shift.csv"));
 		assertThat(String.join("\n", modes)).contains(";car;").contains(";unknown;");
-		assertThat(Files.readString(run.resolve("output_config.xml"))).contains(trips.toUri().toURL().toString());
+		// the config is not rewritten: the output config names the baseline as the config did
+		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getEvaluationParameters().getModeShiftBaselineTrips())
+			.isEqualTo(referenceDirectory + "/output_trips.csv.gz");
+		assertThat(Files.readString(run.resolve("output_config.xml")))
+			.contains("value=\"" + referenceDirectory + "/output_trips.csv.gz\"");
 
+		// from the run directory, where output_config.xml lies, the relative path names another file: the reanalysis stops
 		Path out = Path.of(utils.getOutputDirectory(), name + "-re");
-		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+		assertThatThrownBy(() -> CablecarReanalysis.reanalyse(run, List.of(0, 1), out))
+			.hasMessageContaining("modeShiftBaselineTrips").hasMessageContaining("--config:cablecar.evaluation[*=*].modeShiftBaselineTrips");
+		assertThat(out.resolve("output_config.xml")).doesNotExist();
+
+		// given relative to the run directory, it is resolved against the context of the output config
+		String fromRun = "../" + name + "-input/" + referenceDirectory + "/output_trips.csv.gz";
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out,
+			List.of("--config:cablecar.evaluation[*=*].modeShiftBaselineTrips=" + fromRun));
 
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
 	}

@@ -32,7 +32,6 @@ import java.util.stream.Stream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Scenario;
-import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.costs.CostAnalysis;
@@ -165,8 +164,9 @@ public final class CablecarReanalysis {
 			LOG.info("the output config of the run with the overrides {}", overrides);
 		}
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
-		CablecarModule.resolveModeShiftBaseline(config);
+		// a relative modeShiftBaselineTrips is resolved against the run's output_config.xml, the context of this config
 		AnalysisSettings settings = AnalysisSettings.of(config);
+		settings.modeShiftBaselineTrips().ifPresent(CablecarReanalysis::requireBaseline);
 		String prefix = config.controller().getRunId() == null ? "" : config.controller().getRunId() + ".";
 		Scenario scenario = ScenarioUtils.createScenario(config);
 		new MatsimNetworkReader(scenario.getNetwork()).readFile(find(runDirectory, prefix + "output_network.xml", ".zst", ".gz", "").toString());
@@ -287,6 +287,25 @@ public final class CablecarReanalysis {
 	}
 
 	/** {@code output_config.xml}, or with a run id {@code <runId>.output_config.xml}, which must then be the only one. */
+	/**
+	 * Fails before anything is written if the baseline trips are a file that does not exist. The output config holds
+	 * {@code modeShiftBaselineTrips} as the run's config gave it; a path relative to the run's config file then usually
+	 * points elsewhere from the run directory, so the message names the override.
+	 */
+	private static void requireBaseline(URL trips) {
+		if (!"file".equals(trips.getProtocol())) {
+			return;
+		}
+		// the path of a resolved URL may mix %20 (from the config's location) and plain spaces (from the relative path)
+		java.io.File file = new java.io.File(java.net.URLDecoder.decode(trips.getPath().replace("+", "%2B"),
+				java.nio.charset.StandardCharsets.UTF_8));
+		if (!file.isFile()) {
+			throw new IllegalArgumentException("the baseline trips " + file + " of cablecar.evaluation.modeShiftBaselineTrips do not "
+					+ "exist; a relative path is resolved against the directory of " + OUTPUT_CONFIG + " of the run. Give the file "
+					+ "with --config:cablecar.evaluation[*=*].modeShiftBaselineTrips=<path>");
+		}
+	}
+
 	private static Path findConfig(Path runDirectory) {
 		Path plain = runDirectory.resolve("output_config.xml");
 		if (Files.isRegularFile(plain)) {
