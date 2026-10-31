@@ -34,6 +34,8 @@ import org.matsim.core.controler.AbstractModule;
  * The fare settings are checked by the config group ({@code CablecarConfigGroup.FareParameterSet.checkConsistency}).
  * {@link org.matsim.contrib.cablecar.CablecarModule} installs it in a run with a cable car,
  * {@link org.matsim.contrib.cablecar.Cablecar#install} in a run without one.
+ * Do not add it next to {@link org.matsim.contrib.cablecar.CablecarModule}: that module installs it already, and a second
+ * {@code FareModule} binds the fare handler twice.
  * <p>
  * If the scenario holds a cable car, the surcharge is above 0 and {@code surchargeInRouting} is on, it also binds
  * {@link CablecarFareInVehicleCostCalculator} over SwissRailRaptor's default in-vehicle cost, so that the router sees

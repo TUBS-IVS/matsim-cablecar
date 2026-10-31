@@ -19,8 +19,12 @@
 
 package org.matsim.contrib.cablecar;
 
+import java.util.Set;
+
+import com.google.inject.Inject;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
+import com.google.inject.multibindings.Multibinder;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.analysis.CablecarAnalysisListener;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis;
@@ -44,6 +48,8 @@ import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
+import org.matsim.core.controler.events.StartupEvent;
+import org.matsim.core.controler.listener.StartupListener;
 
 /**
  * The cable car module, used the MATSim way: {@code controler.addOverridingModule(new CablecarModule())}. What it binds
@@ -63,12 +69,21 @@ import org.matsim.core.controler.AbstractModule;
  * selects it writes the v1 analysis files, the trajectories and the per-iteration KPI files and charts. It also installs
  * {@link FareModule} (it binds nothing with the fare off) and {@link RaptorOccupancyFixModule} (active with capacity
  * constraints only), so that a cable car run needs no other cable car module. It installs neither SBB's transit module nor
- * SBB's engine in the QSim; {@link Cablecar#install} does both.
+ * SBB's engine in the QSim; {@link Cablecar#install} does both. {@code Cablecar.install} adds this module itself, so a runner
+ * uses either one or the other: both together (or the module twice) stop at the start of the run with "CablecarModule is installed
+ * twice".
  */
 public final class CablecarModule extends AbstractModule {
 
+	/** The message of the error when the module is installed twice. */
+	static final String INSTALLED_TWICE = "CablecarModule is installed twice; use either Cablecar.install or CablecarModule";
+
 	@Override
 	public void install() {
+		// One marker per installation. Guice does not refuse a module that is added twice here (MATSim layers the overriding
+		// modules, and the later binding wins), so the guard counts the markers when the run starts: before the first iteration.
+		Multibinder.newSetBinder(binder(), InstallMarker.class).addBinding().toInstance(new InstallMarker());
+		addControllerListenerBinding().to(InstallGuard.class);
 		CablecarScenarioValidator.requireValid(CablecarScenarioValidator.validateConfig(getConfig()));
 		bind(ServiceDurationSource.class).toInstance(new KeyedRandomDurationSource(getConfig().global().getRandomSeed()));
 		installOverridingQSimModule(new CablecarQSimModule());
@@ -124,5 +139,27 @@ public final class CablecarModule extends AbstractModule {
 	@Singleton
 	CablecarServiceIndex serviceIndex(CablecarSpecification spec, Scenario scenario) {
 		return CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
+	}
+
+	/** One per installation of the module; the guard counts them. */
+	private static final class InstallMarker {
+	}
+
+	/** Stops a run that has the module twice, as {@link Cablecar#install} plus {@code new CablecarModule()} gives. */
+	static final class InstallGuard implements StartupListener {
+
+		private final Set<InstallMarker> markers;
+
+		@Inject
+		InstallGuard(Set<InstallMarker> markers) {
+			this.markers = markers;
+		}
+
+		@Override
+		public void notifyStartup(StartupEvent event) {
+			if (markers.size() > 1) {
+				throw new IllegalStateException(INSTALLED_TWICE);
+			}
+		}
 	}
 }

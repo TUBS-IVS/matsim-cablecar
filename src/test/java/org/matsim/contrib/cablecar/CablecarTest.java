@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
 import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
@@ -98,6 +99,31 @@ class CablecarTest {
 		assertThat(events.ofType(PersonMoneyEvent.class)).hasSize(4).allSatisfy(e -> assertThat(e.getAmount()).isEqualTo(-1.5));
 	}
 
+	/** Cablecar.install already adds the module: adding it again by hand stops at the start with a message that says so. */
+	@Test
+	void installPlusTheModuleFailsWithAClearMessage() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(
+				CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-s3.xml"));
+		Controler controler = new Controler(scenario);
+		Cablecar.install(controler);
+		controler.addOverridingModule(new CablecarModule());
+
+		assertThatThrownBy(controler::run).hasMessageContaining(CablecarModule.INSTALLED_TWICE);
+	}
+
+	@Test
+	void theModuleAddedTwiceFailsWithAClearMessage() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(
+				CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-s3.xml"));
+		Controler controler = new Controler(scenario);
+		controler.addOverridingModule(new SBBTransitModule());
+		controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule().configure(components));
+		controler.addOverridingModule(new CablecarModule());
+		controler.addOverridingModule(new CablecarModule());
+
+		assertThatThrownBy(controler::run).hasMessageContaining(CablecarModule.INSTALLED_TWICE);
+	}
+
 	/** The module needs the cable car supply; without it the run stops at its start and the message says what to call. */
 	@Test
 	void theModuleWithoutTheSupplyFailsWithAClearMessage() {
@@ -129,8 +155,23 @@ class CablecarTest {
 		config.addModule(untyped);
 		Controler controler = new Controler(scenario);
 		Cablecar.install(controler);
+		// the injector is built before the second check: a module's install() has run when the run stops
+		boolean[] injectorBuilt = {false};
+		controler.addOverridingModule(new AbstractModule() {
+			@Override
+			public void install() {
+				injectorBuilt[0] = true;
+			}
+		});
 
-		assertThatThrownBy(controler::run).hasMessageContaining("cablecar.sampleSize must lie in [0.001, 1], but is 1.0E-4");
+		// the first check, before the injector, sees a plain group and passes; the typed group is checked by the config
+		// group itself (CablecarConfigGroup.checkConsistency, called by Config.checkConsistency), not by the validator
+		Throwable thrown = catchThrowable(controler::run);
+		assertThat(thrown).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("config parameter cablecar.sampleSize must lie in [0.001, 1], but is 1.0E-4");
+		assertThat(injectorBuilt[0]).as("raised after the injector was built, i.e. by the second check").isTrue();
+		assertThat(thrown.getStackTrace()).anyMatch(e -> e.getClassName().equals(CablecarConfigGroup.class.getName())
+				&& e.getMethodName().equals("checkConsistency"));
 	}
 
 	/** Without a specification in the scenario no cable car module is installed, and the fare still works on the buses. */
