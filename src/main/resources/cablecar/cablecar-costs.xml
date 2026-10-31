@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE costParameters SYSTEM "cablecar_costs_v1.dtd">
 <!-- Default cost parameters of matsim-cablecar (spec 12). Every value has a unit, a status (sourced, derived, unsourced) and a source;
      docs/costs.md carries the source register, the conversion factors and the doubts. A user file (cablecar.costsFile) replaces these by key.
      energyMode (physics, perCabinHour or kwPerKm) and regeneration (true or false) of a cablecar block select its energy model (spec 12.3). -->

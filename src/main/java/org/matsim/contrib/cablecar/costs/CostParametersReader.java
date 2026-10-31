@@ -19,8 +19,6 @@
 
 package org.matsim.contrib.cablecar.costs;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,11 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
+import java.util.Stack;
+import java.util.TreeMap;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -49,11 +44,9 @@ import org.matsim.contrib.cablecar.io.CablecarFormatException;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
 import org.matsim.contrib.cablecar.supply.ValidationProblem;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
-import org.xml.sax.SAXException;
+import org.matsim.core.utils.io.MatsimXmlParser;
+import org.xml.sax.Attributes;
+import org.xml.sax.SAXParseException;
 
 /**
  * Reads the cost parameter file of design section 12.1: the defaults shipped as the resource
@@ -65,8 +58,17 @@ import org.xml.sax.SAXException;
  * (a missing attribute, an unknown status, a value that is not a number, a missing required parameter, a line type that names
  * an unknown bus type) is a {@link ValidationProblem} with the code {@link Code#COSTS}; the reader collects all of them and
  * throws one {@link CablecarValidationException}.
+ * <p>
+ * A file that declares {@code <!DOCTYPE costParameters SYSTEM "cablecar_costs_v1.dtd">} is validated against {@value #DTD},
+ * which the parser finds on the classpath under {@code /dtd/} ({@link ValidationType#DTD_ONLY}, as the readers of MATSim); an
+ * element or attribute the DTD does not know is then a {@link CablecarFormatException} at its line. The DTD makes every
+ * attribute optional, so that all other problems are still collected. A file without the DOCTYPE is read unvalidated, and an
+ * unknown element or attribute in it is a COSTS problem.
  */
-public final class CostParametersReader {
+public final class CostParametersReader extends MatsimXmlParser {
+
+	/** The DTD of the format, as the DOCTYPE of a file names it. */
+	public static final String DTD = "cablecar_costs_v1.dtd";
 
 	private static final Logger LOG = LogManager.getLogger(CostParametersReader.class);
 
@@ -91,7 +93,12 @@ public final class CostParametersReader {
 	private static final List<String> SCENARIO_ATTRIBUTES = List.of("cablecarPriceLevel", DEFAULT_TECHNOLOGY_ATTRIBUTE,
 			DEFAULT_BUS_TYPE_ATTRIBUTE);
 
+	/** The open elements while parsing; the first is the root. */
+	private final Stack<XmlElement> open = new Stack<>();
+	private XmlElement root;
+
 	private CostParametersReader() {
+		super(ValidationType.DTD_ONLY);
 	}
 
 	/** The shipped defaults. */
@@ -308,18 +315,18 @@ public final class CostParametersReader {
 	}
 
 	private static Content parse(URL url, List<ValidationProblem> problems) {
-		Element root = load(url);
+		XmlElement root = load(url);
 		String file = label(url);
-		if (!"costParameters".equals(root.getTagName())) {
-			throw new CablecarFormatException("the root element of " + url + " must be costParameters, but is " + root.getTagName());
+		if (!"costParameters".equals(root.name())) {
+			throw new CablecarFormatException("the root element of " + url + " must be costParameters, but is " + root.name());
 		}
 		Content c = new Content();
 		checkAttributes(root, ROOT_ATTRIBUTES, true, "costs file " + file, problems);
 		c.currency = attribute(root, "currency");
 		c.priceYear = integer(root, "priceYear", "costs file " + file, problems);
 		Set<String> seenLineTypes = new HashSet<>();
-		for (Element e : children(root)) {
-			switch (e.getTagName()) {
+		for (XmlElement e : root.children()) {
+			switch (e.name()) {
 				case "finance" -> parseFinance(e, file, c, problems);
 				case "cablecar" -> parseCablecar(e, file, c, problems);
 				case "busType" -> parseBusType(e, file, c, problems);
@@ -331,13 +338,13 @@ public final class CostParametersReader {
 					String level = attribute(e, "cablecarPriceLevel");
 					c.level = priceLevel(level, "costs file " + file + ", scenario", problems);
 				}
-				default -> problems.add(problem("costs file " + file, "unknown element <" + e.getTagName() + ">"));
+				default -> problems.add(problem("costs file " + file, "unknown element <" + e.name() + ">"));
 			}
 		}
 		return c;
 	}
 
-	private static void parseFinance(Element e, String file, Content c, List<ValidationProblem> problems) {
+	private static void parseFinance(XmlElement e, String file, Content c, List<ValidationProblem> problems) {
 		String where = "costs file " + file + ", finance";
 		checkAttributes(e, FINANCE_ATTRIBUTES, where, problems);
 		String rate = attribute(e, "interestRate");
@@ -349,7 +356,7 @@ public final class CostParametersReader {
 		c.daysPerYear = integer(e, "daysPerYear", where, problems);
 	}
 
-	private static void parseCablecar(Element e, String file, Content c, List<ValidationProblem> problems) {
+	private static void parseCablecar(XmlElement e, String file, Content c, List<ValidationProblem> problems) {
 		String technology = attribute(e, "technology");
 		PriceLevel level = priceLevel(attribute(e, "priceLevel"), "costs file " + file + ", cablecar " + technology, problems);
 		if (technology == null || technology.isBlank() || level == null) {
@@ -362,8 +369,7 @@ public final class CostParametersReader {
 		Map<String, Param> params = c.cablecar.computeIfAbsent(key, k -> new LinkedHashMap<>());
 		c.cablecarKeys.put(key, new String[] { technology, level.name() });
 		String where = "costs file " + file + ", cablecar " + key;
-		for (int i = 0; i < e.getAttributes().getLength(); i++) {
-			String name = e.getAttributes().item(i).getNodeName();
+		for (String name : e.attributes().keySet()) {
 			if (!CABLECAR_ATTRIBUTES.contains(name)) {
 				problems.add(problem(where, "unknown attribute '" + name + "'; a cablecar element takes " + CABLECAR_ATTRIBUTES));
 			}
@@ -384,7 +390,7 @@ public final class CostParametersReader {
 		parseParams(e, "cablecar " + key, file, params, CostParameters.KNOWN_CABLECAR, problems);
 	}
 
-	private static void parseBusType(Element e, String file, Content c, List<ValidationProblem> problems) {
+	private static void parseBusType(XmlElement e, String file, Content c, List<ValidationProblem> problems) {
 		String id = attribute(e, "id");
 		if (id == null || id.isBlank()) {
 			problems.add(problem("costs file " + file, "a busType element has no id"));
@@ -395,7 +401,7 @@ public final class CostParametersReader {
 				CostParameters.KNOWN_BUS, problems);
 	}
 
-	private static void parseLineType(Element e, String file, Content c, Set<String> seen, List<ValidationProblem> problems) {
+	private static void parseLineType(XmlElement e, String file, Content c, Set<String> seen, List<ValidationProblem> problems) {
 		String vehicleType = attribute(e, "vehicleType");
 		String busType = attribute(e, "busType");
 		if (vehicleType == null || busType == null) {
@@ -409,12 +415,12 @@ public final class CostParametersReader {
 		c.lineTypes.put(vehicleType, busType);
 	}
 
-	private static void parseParams(Element block, String blockName, String file, Map<String, Param> params, Set<String> known,
+	private static void parseParams(XmlElement block, String blockName, String file, Map<String, Param> params, Set<String> known,
 			List<ValidationProblem> problems) {
 		Set<String> seen = new HashSet<>();
-		for (Element e : children(block)) {
-			if (!"param".equals(e.getTagName())) {
-				problems.add(problem("costs file " + file + ", " + blockName, "unknown element <" + e.getTagName() + ">"));
+		for (XmlElement e : block.children()) {
+			if (!"param".equals(e.name())) {
+				problems.add(problem("costs file " + file + ", " + blockName, "unknown element <" + e.name() + ">"));
 				continue;
 			}
 			String name = attribute(e, "name");
@@ -467,7 +473,7 @@ public final class CostParametersReader {
 		}
 	}
 
-	private static Integer integer(Element e, String name, String where, List<ValidationProblem> problems) {
+	private static Integer integer(XmlElement e, String name, String where, List<ValidationProblem> problems) {
 		String text = attribute(e, name);
 		if (text == null) {
 			return null;
@@ -515,50 +521,85 @@ public final class CostParametersReader {
 	}
 
 	/** A COSTS problem for every attribute of {@code e} that is not in {@code allowed}. */
-	private static void checkAttributes(Element e, List<String> allowed, String where, List<ValidationProblem> problems) {
+	private static void checkAttributes(XmlElement e, List<String> allowed, String where, List<ValidationProblem> problems) {
 		checkAttributes(e, allowed, false, where, problems);
 	}
 
 	/** As above; {@code schemaHeader} lets the {@code xmlns}, {@code xmlns:*} and {@code xsi:*} attributes of a schema header pass. */
-	private static void checkAttributes(Element e, List<String> allowed, boolean schemaHeader, String where,
+	private static void checkAttributes(XmlElement e, List<String> allowed, boolean schemaHeader, String where,
 			List<ValidationProblem> problems) {
-		for (int i = 0; i < e.getAttributes().getLength(); i++) {
-			String name = e.getAttributes().item(i).getNodeName();
+		for (String name : e.attributes().keySet()) {
 			if (schemaHeader && (name.equals("xmlns") || name.startsWith("xmlns:") || name.startsWith("xsi:"))) {
 				continue;
 			}
 			if (!allowed.contains(name)) {
-				problems.add(problem(where, "unknown attribute '" + name + "'; a " + e.getTagName() + " element takes " + allowed));
+				problems.add(problem(where, "unknown attribute '" + name + "'; a " + e.name() + " element takes " + allowed));
 			}
 		}
 	}
 
 	/** The attribute, or null if it is absent. */
-	private static String attribute(Element e, String name) {
-		return e.hasAttribute(name) ? e.getAttribute(name) : null;
+	private static String attribute(XmlElement e, String name) {
+		return e.attributes().get(name);
 	}
 
-	private static List<Element> children(Element e) {
-		List<Element> result = new ArrayList<>();
-		NodeList nodes = e.getChildNodes();
-		for (int i = 0; i < nodes.getLength(); i++) {
-			if (nodes.item(i).getNodeType() == Node.ELEMENT_NODE) {
-				result.add((Element) nodes.item(i));
+	// ---------------------------------------------------------------------------------------------------------
+	// parsing
+
+	/** An element of the file: its name, its attributes by name, its child elements in file order. */
+	private record XmlElement(String name, Map<String, String> attributes, List<XmlElement> children) {
+	}
+
+	/** The root element of {@code url}; a file that is not well-formed, or not valid against its DTD, cannot be read. */
+	private static XmlElement load(URL url) {
+		CostParametersReader reader = new CostParametersReader();
+		try {
+			reader.parse(url);
+		} catch (RuntimeException e) {
+			for (Throwable t = e; t != null; t = t.getCause()) {
+				if (t instanceof CablecarFormatException format) {
+					throw format;
+				}
 			}
+			String message = e.getMessage();
+			for (Throwable t = e; t != null; t = t.getCause()) {
+				if (t instanceof SAXParseException sax) {
+					message = "line " + sax.getLineNumber() + ", column " + sax.getColumnNumber() + ": " + sax.getMessage();
+					break;
+				}
+			}
+			throw new CablecarFormatException("cannot read the cost parameters " + url + ": " + message, e);
 		}
-		return result;
+		return reader.root;
 	}
 
-	private static Element load(URL url) {
-		try (InputStream in = url.openStream()) {
-			DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-			factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-			factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-			DocumentBuilder builder = factory.newDocumentBuilder();
-			Document document = builder.parse(in, url.toString());
-			return document.getDocumentElement();
-		} catch (IOException | SAXException | ParserConfigurationException e) {
-			throw new CablecarFormatException("cannot read the cost parameters " + url + ": " + e.getMessage(), e);
+	/** Called with the DTD a DOCTYPE names; a file of another version of the format is rejected. */
+	@Override
+	protected void setDoctype(String doctype) {
+		super.setDoctype(doctype);
+		if (!DTD.equals(doctype)) {
+			throw new CablecarFormatException("the cost parameter file declares the DTD '" + doctype + "', but this reader reads " + DTD);
 		}
+	}
+
+	@Override
+	public void startTag(String name, Attributes atts, Stack<String> context) {
+		// sorted by name, in the order the DOM parser of the earlier reader gave them
+		Map<String, String> attributes = new TreeMap<>();
+		for (int i = 0; i < atts.getLength(); i++) {
+			attributes.put(atts.getQName(i), atts.getValue(i));
+		}
+		XmlElement element = new XmlElement(name, attributes, new ArrayList<>());
+		if (open.isEmpty()) {
+			root = element;
+		} else {
+			open.peek().children().add(element);
+		}
+		open.push(element);
+	}
+
+	@Override
+	public void endTag(String name, String content, Stack<String> context) {
+		open.pop();
 	}
 }
