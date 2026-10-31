@@ -180,7 +180,7 @@ public final class CostParametersReader {
 				String where = "cablecar " + k;
 				Mode mode = energyModes.getOrDefault(k, Mode.PHYSICS);
 				boolean regenerates = regeneration.getOrDefault(k, false);
-				checkCablecar(where, params, problems);
+				checkCablecar(where, params, mode, regenerates, problems);
 				if (regenerates && mode != Mode.PHYSICS) {
 					problems.add(problem(where, "regeneration is on, but it applies to the energyMode " + Mode.PHYSICS.id()
 							+ " only, not to " + mode.id()));
@@ -206,10 +206,21 @@ public final class CostParametersReader {
 		}
 	}
 
-	private static void checkCablecar(String where, Map<String, Param> params, List<ValidationProblem> problems) {
+	/**
+	 * The parameters a technology needs: the cost parameters of every block, and the inputs of its energy mode (I3), so that a
+	 * block a user adds fails here, when the run starts, and not in the cost model at the end of the first iteration.
+	 */
+	private static void checkCablecar(String where, Map<String, Param> params, Mode mode, boolean regenerates,
+			List<ValidationProblem> problems) {
 		for (String name : sorted(CostParameters.REQUIRED_CABLECAR)) {
 			if (!params.containsKey(name)) {
 				problems.add(problem(where, "missing parameter '" + name + "'"));
+			}
+		}
+		for (String name : CostParameters.cablecarEnergyParameters(mode, regenerates)) {
+			if (!params.containsKey(name)) {
+				problems.add(problem(where, "missing parameter '" + name + "', which energyMode " + mode.id()
+						+ (name.equals(CostParameters.REGEN_EFFICIENCY) ? " with regeneration" : "") + " needs"));
 			}
 		}
 		if (params.keySet().containsAll(List.of(CostParameters.STRUCTURES_SHARE, CostParameters.ELECTROMECHANICAL_SHARE,

@@ -358,9 +358,9 @@ public final class CostModel {
 		boolean staffUnsourced = unsourced(c.stationStaffOnDuty(), c.staffCostPerHour());
 		boolean maintenanceUnsourced = unsourced(c.capexPerKmAllIn(), c.maintenanceShareOfCapexPerYear());
 		boolean insuranceUnsourced = unsourced(c.capexPerKmAllIn(), c.insuranceShareOfCapexPerYear());
-		boolean energyUnsourced = unsourced(c.electricityPricePerKWh(), c.rollingResistanceBase(), c.rollingResistancePerMps(),
-				c.driveEfficiency(), c.airDragShareOfRolling(), c.paxMassKg(), c.cabinMassKg(), c.ropeMassKgPerM(),
-				c.stationAuxKw(), c.calibrationFactor());
+		List<Param> energyParams = new ArrayList<>(List.of(c.electricityPricePerKWh()));
+		c.energyParameters().forEach(name -> energyParams.add(c.param(name)));
+		boolean energyUnsourced = unsourced(energyParams);
 		boolean overheadUnsourced = unsourced(c.overheadShareOfDirectCosts()) || staffUnsourced || maintenanceUnsourced
 				|| insuranceUnsourced || energyUnsourced;
 		double total = capital + staff + maintenance + insurance + energy + overhead;

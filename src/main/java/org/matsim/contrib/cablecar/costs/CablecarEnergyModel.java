@@ -188,13 +188,24 @@ public final class CablecarEnergyModel {
 			double airDragShareOfRolling, double paxMassKg, double cabinMassKg, double ropeMassKgPerM, double stationAuxKw,
 			double calibrationFactor, boolean regenEnabled, double regenEfficiency, double kwhPerCabinHour, double kwPerKmOfLine) {
 
-		/** The parameters of the technology at the price level, with the energy mode and the regeneration of its block. */
+		/**
+		 * The parameters of the technology at the price level, with the energy mode and the regeneration of its block. The reader
+		 * has checked that the block gives the inputs of its mode; an input that another mode needs and the block lacks is
+		 * {@code NaN}, and the mode never reads it.
+		 */
 		public static EnergyParameters of(CostParameters costs, String technology, PriceLevel level) {
 			CablecarCosts c = costs.cablecar(technology, level);
-			return new EnergyParameters(c.energyMode(), c.rollingResistanceBase().value(), c.rollingResistancePerMps().value(),
-					c.driveEfficiency().value(), c.airDragShareOfRolling().value(), c.paxMassKg().value(), c.cabinMassKg().value(),
-					c.ropeMassKgPerM().value(), c.stationAuxKw().value(), c.calibrationFactor().value(), c.regeneration(),
-					c.regenEfficiency().value(), c.kwhPerCabinHour().value(), c.kwPerKmOfLine().value());
+			return new EnergyParameters(c.energyMode(), value(c, CostParameters.ROLLING_RESISTANCE_BASE),
+					value(c, CostParameters.ROLLING_RESISTANCE_PER_MPS), value(c, CostParameters.DRIVE_EFFICIENCY),
+					value(c, CostParameters.AIR_DRAG_SHARE_OF_ROLLING), value(c, CostParameters.PAX_MASS_KG),
+					value(c, CostParameters.CABIN_MASS_KG), value(c, CostParameters.ROPE_MASS_KG_PER_M),
+					value(c, CostParameters.STATION_AUX_KW), value(c, CostParameters.CALIBRATION_FACTOR), c.regeneration(),
+					value(c, CostParameters.REGEN_EFFICIENCY), value(c, CostParameters.KWH_PER_CABIN_HOUR),
+					value(c, CostParameters.KW_PER_KM_OF_LINE));
+		}
+
+		private static double value(CablecarCosts c, String name) {
+			return c.has(name) ? c.param(name).value() : Double.NaN;
 		}
 
 		/** The parameters of the technology at the scenario's price level. */
