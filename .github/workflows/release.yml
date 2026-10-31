@@ -23,15 +23,30 @@ jobs:
           server-id: github
           server-username: GITHUB_ACTOR
           server-password: GITHUB_TOKEN
-      - name: Set the version from the tag
+      # The contrib and the dashboard module (simwrapper/) are two Maven projects with the version of the tag.
+      # The module's dependency on the contrib is ${project.version}, so it follows its own version.
+      - name: Set the version from the tag (contrib and dashboard module)
         if: ${{ github.event_name == 'push' }}
-        run: ./mvnw -B versions:set -DnewVersion=${GITHUB_REF_NAME#v} -DgenerateBackupPoms=false
+        run: |
+          ./mvnw -B versions:set -DnewVersion=${GITHUB_REF_NAME#v} -DgenerateBackupPoms=false
+          ./mvnw -B -f simwrapper/pom.xml versions:set -DnewVersion=${GITHUB_REF_NAME#v} -DgenerateBackupPoms=false
       - name: Package the runner jar (manual run, no deploy)
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: ./mvnw -B -Prunner -DskipTests package
-      - name: Deploy to GitHub Packages
+      - name: Deploy the contrib to GitHub Packages
         if: ${{ github.event_name == 'push' }}
         run: ./mvnw -B -Prelease deploy -DskipTests
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The profile release leaves the contrib's test jar out, and the module's tests compile against it:
+      # install the contrib as a plain build does, with its test jar, before the module is built.
+      - name: Install the contrib with its test jar
+        if: ${{ github.event_name == 'push' }}
+        run: ./mvnw -B install -DskipTests
+      - name: Deploy the dashboard module to GitHub Packages, after the contrib
+        if: ${{ github.event_name == 'push' }}
+        run: ./mvnw -B -f simwrapper/pom.xml deploy -DskipTests
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

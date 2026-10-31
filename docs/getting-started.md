@@ -39,7 +39,19 @@ Releases are published to GitHub Packages. From v2.0.0 on, add the repository an
 
 GitHub Packages needs a login even for reading. Put a `<server>` with the id `github`, your GitHub user name and a personal access token with the `read:packages` scope into `~/.m2/settings.xml`.
 
-A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag and deploys. A release contains the jar, its sources and its javadoc. Started by hand, the workflow only builds the runner jar and deploys nothing. The dashboard module `simwrapper/` is not part of the release. It repeats the version of `pom.xml` as a literal, so change `simwrapper/pom.xml` when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
+The SimWrapper dashboard is a second artifact of the same release. Add it beside the contrib if your runs use SimWrapper. It brings SimWrapper and its dependencies, which the contrib does not need:
+
+```xml
+<dependency>
+	<groupId>org.matsim.contrib</groupId>
+	<artifactId>cablecar-simwrapper</artifactId>
+	<version>2.0.0</version>
+</dependency>
+```
+
+A run with `SimWrapperModule` and a cable car then gets the dashboard; see [Dashboard](dashboard.md).
+
+A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag in `pom.xml` and in `simwrapper/pom.xml`, deploys the contrib, and then deploys the dashboard module `simwrapper/` to the same repository. The contrib's release contains the jar, its sources and its javadoc; the module's contains the jar. Started by hand, the workflow only builds the runner jar and deploys nothing. Between releases both poms hold the same `X.Y.Z-SNAPSHOT` literal, so change both when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
 
 ## Runner jar
 

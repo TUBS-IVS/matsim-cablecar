@@ -15,7 +15,7 @@ Build the contrib first, then the module:
 ./mvnw -f simwrapper/pom.xml verify
 ```
 
-Release step: `simwrapper/pom.xml` repeats the version of the contrib's `pom.xml` as a literal, and the module is not built by `release.yml`. When the version in `pom.xml` changes, change it in `simwrapper/pom.xml` in the same commit; `CablecarDashboardTest.theModuleHasTheVersionOfTheContrib` fails otherwise. The contrib's test jar is built for the module's tests and left out of a release (profile `release`).
+Release step: a tag `v<version>` makes `release.yml` set that version in `pom.xml` and in `simwrapper/pom.xml`, deploy the contrib, install it with its test jar, and deploy the module to the same GitHub Packages repository (see [Getting started](getting-started.md#use-as-a-dependency)). The module's dependency on the contrib is `${project.version}`, so it follows the version set for the module; `CablecarDashboardTest.theModuleDependsOnTheContribOfItsOwnVersion` pins that. Between releases `simwrapper/pom.xml` repeats the version of the contrib's `pom.xml` as a literal: when the version in `pom.xml` changes, change it in `simwrapper/pom.xml` in the same commit; `CablecarDashboardTest.theModuleHasTheVersionOfTheContrib` fails otherwise. The contrib's test jar is built for the module's tests and left out of a release (profile `release`), which is why the workflow installs the contrib once more without that profile before it builds the module.
 
 The module needs the contrib's test classes in its own tests (the grid example); `./mvnw install` therefore also installs the contrib's `test-jar`.
 

@@ -484,10 +484,44 @@ class CablecarDashboardTest {
 		return row;
 	}
 
-	/** The version of the module is that of the contrib, which this module's pom repeats as a literal. */
+	/**
+	 * The version of the module is that of the contrib, which this module's pom repeats as a literal. CI installs the
+	 * contrib and builds the module against it, so between two releases both poms must hold the same snapshot version; a
+	 * release tag sets both from the tag ({@code release.yml}).
+	 */
 	@Test
 	void theModuleHasTheVersionOfTheContrib() throws Exception {
 		assertThat(projectVersion(Path.of("pom.xml"))).isEqualTo(projectVersion(Path.of("..", "pom.xml")));
+	}
+
+	/**
+	 * The release workflow sets the module's own version from the tag. That moves the module's dependency on the contrib
+	 * along only if the dependency is written as {@code ${project.version}} and not as a literal (I6).
+	 */
+	@Test
+	void theModuleDependsOnTheContribOfItsOwnVersion() throws Exception {
+		org.w3c.dom.Document document = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+			.parse(Path.of("pom.xml").toFile());
+		org.w3c.dom.NodeList dependencies = document.getElementsByTagName("dependency");
+		int onTheContrib = 0;
+		for (int i = 0; i < dependencies.getLength(); i++) {
+			org.w3c.dom.Element dependency = (org.w3c.dom.Element) dependencies.item(i);
+			if ("org.matsim.contrib".equals(childText(dependency, "groupId")) && "cablecar".equals(childText(dependency, "artifactId"))) {
+				onTheContrib++;
+				assertThat(childText(dependency, "version")).as("version of a dependency on the contrib")
+					.isEqualTo("${project.version}");
+			}
+		}
+		assertThat(onTheContrib).as("dependencies on the contrib: the jar and its test jar").isEqualTo(2);
+	}
+
+	private static String childText(org.w3c.dom.Element parent, String tag) {
+		for (org.w3c.dom.Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+			if (tag.equals(node.getNodeName())) {
+				return node.getTextContent().trim();
+			}
+		}
+		return null;
 	}
 
 	private static String projectVersion(Path pom) throws Exception {
