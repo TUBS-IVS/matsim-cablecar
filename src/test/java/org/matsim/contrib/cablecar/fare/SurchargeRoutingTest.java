@@ -102,7 +102,10 @@ class SurchargeRoutingTest {
 		assertThat(CablecarScenarioValidator.fareWarnings(surchargeConfig("nowarn", 20, true, false))).isEmpty();
 	}
 
-	/** The warning is logged once per run, by FareModule, although building the supply checks the fare settings too. */
+	/**
+	 * The warning is logged once per run, by {@code CablecarSupplyBuilder.addCablecars}, although MATSim runs the install of
+	 * FareModule, which applies the rule, several times while it builds the injector.
+	 */
 	@Test
 	void theCapacityLearningWarningIsLoggedOnce() {
 		List<String> warnings = new ArrayList<>();
