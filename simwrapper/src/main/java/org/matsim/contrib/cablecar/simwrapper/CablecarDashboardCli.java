@@ -27,6 +27,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -38,7 +39,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarVehicleAnimationWriter;
 import org.matsim.simwrapper.SimWrapper;
 
 /**
- * Writes the cable car dashboard for a finished run: {@code --run <dir> [--out <dir>]}. The dashboard file
+ * Writes the cable car dashboard for a finished run: {@code --run <dir> [--out <dir>] [--iteration N] [--no-reanalysis]}. The dashboard file
  * {@code dashboard-cablecar.yaml} goes into {@code --out}, by default the run directory, and shows in SimWrapper next
  * to the run's own files. The dashboard names only files in {@code <out>/analysis/cablecar}, which the command writes
  * there ({@link DashboardData#write}), so an {@code --out} outside the run directory works as well.
@@ -48,8 +49,11 @@ import org.matsim.simwrapper.SimWrapper;
  * animation although its config wrote it (a run from before the animation file existed), the command first runs
  * {@link CablecarReanalysis} over the iterations that have an events file, with the animation on; a run whose config switched
  * the animation off ({@code cablecar.writeVehicleAnimation}) keeps its own files, and the Live view shows a text block instead; the files go to
- * {@code <run>/cablecar-reanalysis}, which the dashboard then reads. The wait bounds and the bin of the dashboard are those of
- * the run's {@code output_config.xml}.
+ * {@code <run>/cablecar-reanalysis}, which the dashboard then reads; {@code --no-reanalysis} fails instead. The dashboard shows the
+ * last iteration with analysis files, or the one {@code --iteration} names. The wait bounds and the bin of the dashboard and
+ * the settings of {@code cablecar.dashboard} (zoom, radius, breakpoints, colors) are those of the run's {@code output_config.xml}
+ * (or of the reanalysis's effective config); {@code cablecar.dashboard.enabled} only decides whether a run adds the dashboard
+ * itself, not whether this command writes it.
  */
 public final class CablecarDashboardCli {
 
@@ -65,34 +69,62 @@ public final class CablecarDashboardCli {
 	private CablecarDashboardCli() {
 	}
 
+	private static final String USAGE = "usage: --run <dir> [--out <dir>] [--iteration N] [--no-reanalysis]";
+
 	public static void main(String[] args) {
 		Path run = null;
 		Path out = null;
+		OptionalInt iteration = OptionalInt.empty();
+		boolean reanalysis = true;
 		for (int i = 0; i < args.length; i++) {
-			if (!List.of("--run", "--out").contains(args[i]) || i + 1 >= args.length) {
-				throw new IllegalArgumentException("usage: --run <dir> [--out <dir>]; got " + args[i]);
+			if (args[i].equals("--no-reanalysis")) {
+				reanalysis = false;
+				continue;
 			}
-			if (args[i].equals("--run")) {
-				run = Path.of(args[++i]);
-			} else {
-				out = Path.of(args[++i]);
+			if (!List.of("--run", "--out", "--iteration").contains(args[i]) || i + 1 >= args.length) {
+				throw new IllegalArgumentException(USAGE + "; got " + args[i]);
+			}
+			String name = args[i];
+			String value = args[++i];
+			switch (name) {
+				case "--run" -> run = Path.of(value);
+				case "--out" -> out = Path.of(value);
+				default -> {
+					try {
+						iteration = OptionalInt.of(Integer.parseInt(value));
+					} catch (NumberFormatException e) {
+						throw new IllegalArgumentException(USAGE + "; --iteration takes a whole number, got " + value, e);
+					}
+				}
 			}
 		}
 		if (run == null) {
-			throw new IllegalArgumentException("usage: --run <dir> [--out <dir>]");
+			throw new IllegalArgumentException(USAGE);
 		}
-		Path yaml = write(run, out != null ? out : run);
+		Path yaml = write(run, out != null ? out : run, iteration, reanalysis);
 		LOG.info("wrote {}", yaml);
 	}
 
 	/** Writes the dashboard for {@code run} into {@code out} and returns the dashboard file. */
 	public static Path write(Path run, Path out) {
+		return write(run, out, OptionalInt.empty(), true);
+	}
+
+	/**
+	 * As {@link #write(Path, Path)}, showing {@code iteration} if given (it must have its analysis files) instead of the last
+	 * one; without {@code reanalysis} a run that has no analysis files is an error and nothing is analysed or written.
+	 */
+	public static Path write(Path run, Path out, OptionalInt iteration, boolean reanalysis) {
 		if (!Files.isDirectory(run)) {
 			throw new IllegalArgumentException("not a run directory: " + run);
 		}
-		Path data = dataDirectory(run);
+		Path data = dataDirectory(run, reanalysis);
 		LOG.info("the dashboard reads the cable car files of {}", data);
-		RunFiles runFiles = new RunFiles(run, data);
+		RunFiles runFiles = new RunFiles(run, data, iteration);
+		if (iteration.isPresent() && runFiles.lastIteration().isEmpty()) {
+			throw new IllegalArgumentException("the run " + run + " has no cable car analysis files for iteration "
+				+ iteration.getAsInt() + " (--iteration) in " + data);
+		}
 		try {
 			// the dashboard names its extra files as SimWrapper does, analysis/cablecar/<file> next to the dashboard file;
 			// a finished run has everything, so they are written now and not by SimWrapper's run command
@@ -131,15 +163,21 @@ public final class CablecarDashboardCli {
 
 	/**
 	 * The directory with the cable car analysis files of the run: the run itself if it has them, else the output of
-	 * {@link CablecarReanalysis}, which is run now unless it is already there.
+	 * {@link CablecarReanalysis}, which is run now unless it is already there; with {@code reanalysis} false the run without
+	 * analysis files is an error instead.
 	 */
-	static Path dataDirectory(Path run) {
+	static Path dataDirectory(Path run, boolean reanalysis) {
 		if (hasAnalysisFiles(run)) {
 			return run;
 		}
 		Path reanalysed = run.resolve(CablecarReanalysis.DEFAULT_OUTPUT);
 		if (hasAnalysisFiles(reanalysed)) {
 			return reanalysed;
+		}
+		if (!reanalysis) {
+			throw new IllegalArgumentException("the run " + run + " has no cable car analysis files with the cabin animation ("
+					+ CablecarVehicleAnimationWriter.FILE + ", which the dashboard needs), and --no-reanalysis forbids analysing"
+					+ " its events; leave the flag out to analyse them");
 		}
 		List<Integer> iterations = iterationsWithEvents(run);
 		if (iterations.isEmpty()) {

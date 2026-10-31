@@ -1,0 +1,850 @@
+header:
+  tab: Cable car
+  title: Cable car
+  description: "Demand, service quality, operation and costs of the cable car lines"
+subtabs:
+- title: Overview
+  rows:
+  - overview-tiles
+  - overview-map
+  - overview-rides
+- title: Live
+  rows:
+  - live-cabins
+  - live-waiting
+  - live-pt
+- title: Stations
+  rows:
+  - stations-queue
+  - stations-waits
+  - stations-los
+  - stations-area-mu
+- title: Riders
+  rows:
+  - riders-sankey
+  - riders-flows
+  - riders-mode
+  - riders-transfers
+- title: Operation & costs
+  rows:
+  - operation-heatmap
+  - operation-load
+  - operation-costs
+  - operation-energy
+- title: Convergence
+  rows:
+  - convergence-rides-waits
+  - convergence-los
+  - convergence-mode
+- title: Setup
+  rows:
+  - setup-table
+  - setup-text
+layout:
+  overview-tiles:
+  - type: tile
+    title: Key figures of the last iteration
+    dataset: analysis/cablecar/cablecar_kpi_tiles.csv
+  overview-map:
+  - type: map
+    title: "Stations by boardings, sections by peak load (% of capacity)"
+    description: "Station size: boardings of the day. Section color: highest load\
+      \ of any hour."
+    height: 9.0
+    datasets:
+      stations: analysis/cablecar/cablecar_map_stations.csv
+      sections: analysis/cablecar/cablecar_map_sections.csv
+    display:
+      lineWidth:
+        dataset: sections
+        columnName: peakLoad
+        join: key
+        scaleFactor: 0.1
+      lineColor:
+        dataset: sections
+        columnName: peakLoad
+        join: key
+        colorRamp:
+          reverse: false
+          steps: 5
+          ramp: Viridis
+      fill:
+        fixedColors:
+        - "#FF2BD6"
+      fillHeight: {}
+      radius:
+        dataset: stations
+        columnName: boardings
+        join: key
+        scaleFactor: 0.02
+    shapes:
+      join: key
+      file: analysis/cablecar/cablecar_map.geojson
+  overview-rides:
+  - type: line
+    title: Rides a day over the iterations
+    dataset: analysis/cablecar/cablecar_history.csv
+    x: iteration
+    columns:
+    - rides
+    useLastRow: false
+    xAxisName: Iteration
+    yAxisName: Rides
+  live-cabins:
+  - type: vehicles
+    title: "Cabins over the day, colored by occupancy"
+    description: "Grey: empty or standing in a station. Green to red: up to 25, 50,\
+      \ 75 and 100 % of the cabin capacity."
+    height: 10.0
+    drtTrips: analysis/cablecar/cablecar_vehicles.json.gz
+  live-waiting:
+  - type: xytime
+    title: "People waiting at the stations, colored by their number"
+    description: "A dot per station and minute with people waiting, inside and outside\
+      \ the waiting area. The view shows one hour at a time (move the time slider);\
+      \ the newest dot of a station lies on top, and a queue that has emptied shows\
+      \ a grey dot. Grey: fewer than 1 person, cyan: 1 to 5, violet: 5 to 20, magenta:\
+      \ 20 and more (assumed limits, not a standard). The dots are 50 m in radius:\
+      \ zoom in to the stations."
+    height: 8.0
+    file: analysis/cablecar/cablecar_waiting_points.xyt.csv
+    radius: 50.0
+    breakpoints:
+      values:
+      - 1.0
+      - 5.0
+      - 20.0
+      colors:
+      - "#5C6B7A"
+      - "#00E5FF"
+      - "#9B7BFF"
+      - "#FF2BD6"
+  live-pt:
+  - type: transit
+    title: The pt network with the cable car highlighted
+    height: 10.0
+    network: analysis/cablecar/output_network.xml.gz
+    transitSchedule: analysis/cablecar/output_transitSchedule.xml.gz
+    customRouteTypes:
+    - label: Cable car
+      color: "#00E5FF"
+      match:
+        transportMode:
+        - cablecar
+    - label: Other pt
+      color: "#888888"
+      match:
+        id:
+        - '**'
+  stations-queue:
+  - type: area
+    title: "People waiting per minute, inside and outside the waiting areas (all stations)"
+    dataset: analysis/cablecar/cablecar_queue_total.csv
+    x: time
+    columns:
+    - waiting inside
+    - waiting outside
+    useLastRow: false
+    xAxisName: Time of day
+    yAxisName: People
+  stations-waits:
+  - type: plotly
+    title: Waits per 15 minutes against the LOS bands
+    description: "Mean wait of the people who boarded, and the highest 95th percentile\
+      \ of any station. The dotted lines are where grades B to F begin."
+    datasets:
+      dataset: analysis/cablecar/cablecar_waits_total.csv
+      cablecarwaitstotal: analysis/cablecar/cablecar_waits_total.csv
+    traces:
+    - fill: none
+      "y": $dataset.mean wait (min)
+      x: $dataset.hour of day
+      mode: lines
+      line:
+        color: "#00E5FF"
+        width: 2.0
+        smoothing: 1.0
+        shape: linear
+        dash: solid
+        simplify: true
+        context:
+          color: "#00E5FF"
+          shape: linear
+          width: 2.0
+          smoothing: 1.0
+          simplify: true
+          dash: solid
+      whiskerwidth: 0.0
+      type: scatter
+      name: Mean wait
+      original_name: Mean wait
+    - fill: none
+      "y": $cablecarwaitstotal.highest 95th percentile (min)
+      x: $cablecarwaitstotal.hour of day
+      mode: lines
+      line:
+        color: "#FF2BD6"
+        width: 2.0
+        smoothing: 1.0
+        shape: linear
+        dash: solid
+        simplify: true
+        context:
+          color: "#FF2BD6"
+          shape: linear
+          width: 2.0
+          smoothing: 1.0
+          simplify: true
+          dash: solid
+      whiskerwidth: 0.0
+      type: scatter
+      name: Highest 95th percentile
+      original_name: Highest 95th percentile
+    - fill: none
+      "y": $cablecarwaitstotal.LOS B from 5 min
+      x: $cablecarwaitstotal.hour of day
+      mode: lines
+      line:
+        color: "#8CC83C"
+        width: 2.0
+        smoothing: 1.0
+        shape: linear
+        dash: dot
+        simplify: true
+        context:
+          color: "#8CC83C"
+          shape: linear
+          width: 2.0
+          smoothing: 1.0
+          simplify: true
+          dash: dot
+      whiskerwidth: 0.0
+      type: scatter
+      name: LOS B from 5 min
+      original_name: LOS B from 5 min
+    - fill: none
+      "y": $cablecarwaitstotal.LOS C from 10 min
+      x: $cablecarwaitstotal.hour of day
+      mode: lines
+      line:
+        color: "#F0D200"
+        width: 2.0
+        smoothing: 1.0
+        shape: linear
+        dash: dot
+        simplify: true
+        context:
+          color: "#F0D200"
+          shape: linear
+          width: 2.0
+          smoothing: 1.0
+          simplify: true
+          dash: dot
+      whiskerwidth: 0.0
+      type: scatter
+      name: LOS C from 10 min
+      original_name: LOS C from 10 min
+    - fill: none
+      "y": $cablecarwaitstotal.LOS D from 15 min
+      x: $cablecarwaitstotal.hour of day
+      mode: lines
+      line:
+        color: "#FA961E"
+        width: 2.0
+        smoothing: 1.0
+        shape: linear
+        dash: dot
+        simplify: true
+        context:
+          color: "#FA961E"
+          shape: linear
+          width: 2.0
+          smoothing: 1.0
+          simplify: true
+          dash: dot
+      whiskerwidth: 0.0
+      type: scatter
+      name: LOS D from 15 min
+      original_name: LOS D from 15 min
+    - fill: none
+      "y": $cablecarwaitstotal.LOS E from 20 min
+      x: $cablecarwaitstotal.hour of day
+      mode: lines
+      line:
+        color: "#DC281E"
+        width: 2.0
+        smoothing: 1.0
+        shape: linear
+        dash: dot
+        simplify: true
+        context:
+          color: "#DC281E"
+          shape: linear
+          width: 2.0
+          smoothing: 1.0
+          simplify: true
+          dash: dot
+      whiskerwidth: 0.0
+      type: scatter
+      name: LOS E from 20 min
+      original_name: LOS E from 20 min
+    - fill: none
+      "y": $cablecarwaitstotal.LOS F from 30 min
+      x: $cablecarwaitstotal.hour of day
+      mode: lines
+      line:
+        color: "#820014"
+        width: 2.0
+        smoothing: 1.0
+        shape: linear
+        dash: dot
+        simplify: true
+        context:
+          color: "#820014"
+          shape: linear
+          width: 2.0
+          smoothing: 1.0
+          simplify: true
+          dash: dot
+      whiskerwidth: 0.0
+      type: scatter
+      name: LOS F from 30 min
+      original_name: LOS F from 30 min
+    layout:
+      xaxis:
+        title: Hour of day
+        color: "#444"
+        type: '-'
+      yaxis:
+        title: Wait (min)
+        color: "#444"
+        type: '-'
+  stations-los:
+  - type: plotly
+    title: "LOS A to F per station, whole day (% of boardings)"
+    datasets:
+      dataset: analysis/cablecar/cablecar_station_summary.csv
+      cablecarstationsummary: analysis/cablecar/cablecar_station_summary.csv
+    traces:
+    - x: $dataset.station
+      "y": $dataset.losA
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#008000"
+        - "#008000"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS A
+      original_name: LOS A
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.losB
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#8CC83C"
+        - "#8CC83C"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS B
+      original_name: LOS B
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.losC
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#F0D200"
+        - "#F0D200"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS C
+      original_name: LOS C
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.losD
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#FA961E"
+        - "#FA961E"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS D
+      original_name: LOS D
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.losE
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#DC281E"
+        - "#DC281E"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS E
+      original_name: LOS E
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.losF
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#820014"
+        - "#820014"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS F
+      original_name: LOS F
+    layout:
+      barmode: stack
+  - type: plotly
+    title: "LOS A to F per station, peak window (60 min) (% of boardings)"
+    datasets:
+      dataset: analysis/cablecar/cablecar_station_summary.csv
+      cablecarstationsummary: analysis/cablecar/cablecar_station_summary.csv
+    traces:
+    - x: $dataset.station
+      "y": $dataset.peakLosA
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#008000"
+        - "#008000"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS A
+      original_name: LOS A
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.peakLosB
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#8CC83C"
+        - "#8CC83C"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS B
+      original_name: LOS B
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.peakLosC
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#F0D200"
+        - "#F0D200"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS C
+      original_name: LOS C
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.peakLosD
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#FA961E"
+        - "#FA961E"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS D
+      original_name: LOS D
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.peakLosE
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#DC281E"
+        - "#DC281E"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS E
+      original_name: LOS E
+    - x: $cablecarstationsummary.station
+      "y": $cablecarstationsummary.peakLosF
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#820014"
+        - "#820014"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS F
+      original_name: LOS F
+    layout:
+      barmode: stack
+  stations-area-mu:
+  - type: csv
+    title: "Waiting area: grade and area per person at the peak"
+    dataset: analysis/cablecar/cablecar_station_summary.csv
+    enableFilter: false
+    show:
+    - station
+    - areaLos
+    - requiredArea (m2)
+    - areaPerPersonAtPeak (m2)
+  - type: bar
+    title: "Arrivals (lambda) against the service rate (mu), persons per minute at\
+      \ the peak"
+    dataset: analysis/cablecar/cablecar_station_summary.csv
+    x: station
+    columns:
+    - arrivals per minute at peak (lambda)
+    - boardings per minute at peak (achieved mu)
+    - nominal mu per minute
+    useLastRow: false
+    stacked: false
+  riders-sankey:
+  - type: sankey
+    title: "Access mode, boarding station, alighting station, egress mode"
+    height: 9.0
+    csv: analysis/cablecar/cablecar_sankey.csv
+  riders-flows:
+  - title: Station-to-station flows (rides a day)
+    type: flowmap
+    height: 9.0
+    boundariesJoinCol: id
+    center:
+    - 10.552885122853588
+    - 52.28913473613318
+    boundaries: analysis/cablecar/cablecar_flow_stations.geojson
+    zoom: 11
+    metrics:
+    - label: Rides
+      dataset: analysis/cablecar/cablecar_od_stations.csv
+      origin: from
+      destination: to
+      flow: rides
+      colorScheme: Viridis
+  riders-mode:
+  - type: bar
+    title: "Mode before the cable car, over the iterations (trips)"
+    dataset: analysis/cablecar/cablecar_mode_before.csv
+    x: iteration
+    columns:
+    - cablecar
+    - pt
+    - car
+    - walk
+    - bike
+    - ride
+    - other
+    useLastRow: false
+    xAxisName: Iteration
+    yAxisName: Cable car trips
+    stacked: true
+  riders-transfers:
+  - type: csv
+    title: "Transfers: how riders reach and leave the stations"
+    dataset: analysis/cablecar/cablecar_transfers.csv
+    enableFilter: false
+  operation-heatmap:
+  - type: heatmap
+    title: Section load per hour (% of the capacity)
+    description: "Clock hours. Where the run goes on past 24:00, those hours are shown\
+      \ in the clock hour of the next day (25:00 in 01:00), the larger load where\
+      \ both exist."
+    dataset: analysis/cablecar/cablecar_section_heatmap.csv
+    "y": section
+    columns:
+    - 00:00
+    - 01:00
+    - 02:00
+    - 03:00
+    - 04:00
+    - 05:00
+    - 06:00
+    - 07:00
+    - 08:00
+    - 09:00
+    - 10:00
+    - 11:00
+    - 12:00
+    - 13:00
+    - 14:00
+    - 15:00
+    - 16:00
+    - 17:00
+    - 18:00
+    - 19:00
+    - 20:00
+    - 21:00
+    - 22:00
+    - 23:00
+    xAxisTitle: Hour
+    yAxisTitle: Section and direction
+    showLabels: true
+  operation-load:
+  - type: csv
+    title: Load factor and operation of the lines
+    dataset: analysis/cablecar/cablecar_line_kpis.csv
+    enableFilter: false
+  operation-costs:
+  - type: bar
+    title: "Costs per day by component, cable car beside bus"
+    dataset: analysis/cablecar/cablecar_costs.csv
+    x: line
+    columns:
+    - capital
+    - staff
+    - maintenance
+    - insurance
+    - energy
+    - overhead
+    useLastRow: false
+    yAxisName: Costs per day
+    stacked: true
+  - type: csv
+    title: Cost per passenger and per passenger-km
+    dataset: analysis/cablecar/cablecar_costs.csv
+    enableFilter: false
+    show:
+    - mode
+    - line
+    - total
+    - passengers
+    - passengerKm
+    - costPerPassenger
+    - costPerPassengerKm
+    - kWhPerPassengerKm
+    - fareRevenue
+  operation-energy:
+  - type: area
+    title: "Power per hour: drawn and recuperated (kW)"
+    dataset: analysis/cablecar/cablecar_energy_hourly.csv
+    x: hour
+    columns:
+    - power drawn (kW)
+    - power recuperated (kW)
+    useLastRow: false
+    xAxisName: Hour
+    yAxisName: kW
+  - type: line
+    title: "Net power per hour (kW): drawn minus recuperated, negative is net feed-in"
+    dataset: analysis/cablecar/cablecar_energy_hourly.csv
+    x: hour
+    columns:
+    - net power (kW)
+    useLastRow: false
+    xAxisName: Hour
+    yAxisName: kW
+  convergence-rides-waits:
+  - type: line
+    title: Rides a day
+    dataset: analysis/cablecar/cablecar_history.csv
+    x: iteration
+    columns:
+    - rides
+    useLastRow: false
+    xAxisName: Iteration
+  - type: line
+    title: "Waits (s): mean, and highest 95th percentile of the lines"
+    dataset: analysis/cablecar/cablecar_history.csv
+    x: iteration
+    columns:
+    - waitMean
+    - waitP95
+    useLastRow: false
+    xAxisName: Iteration
+  convergence-los:
+  - type: plotly
+    title: "Share of boardings by level of service, over the iterations (%)"
+    datasets:
+      dataset: analysis/cablecar/cablecar_history.csv
+      cablecarhistory: analysis/cablecar/cablecar_history.csv
+    traces:
+    - x: $dataset.iteration
+      "y": $dataset.losA
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#008000"
+        - "#008000"
+        - "#008000"
+        - "#008000"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS A
+      original_name: LOS A
+    - x: $cablecarhistory.iteration
+      "y": $cablecarhistory.losB
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#8CC83C"
+        - "#8CC83C"
+        - "#8CC83C"
+        - "#8CC83C"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS B
+      original_name: LOS B
+    - x: $cablecarhistory.iteration
+      "y": $cablecarhistory.losC
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#F0D200"
+        - "#F0D200"
+        - "#F0D200"
+        - "#F0D200"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS C
+      original_name: LOS C
+    - x: $cablecarhistory.iteration
+      "y": $cablecarhistory.losD
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#FA961E"
+        - "#FA961E"
+        - "#FA961E"
+        - "#FA961E"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS D
+      original_name: LOS D
+    - x: $cablecarhistory.iteration
+      "y": $cablecarhistory.losE
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#DC281E"
+        - "#DC281E"
+        - "#DC281E"
+        - "#DC281E"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS E
+      original_name: LOS E
+    - x: $cablecarhistory.iteration
+      "y": $cablecarhistory.losF
+      orientation: v
+      marker:
+        size:
+        - 6.0
+        color:
+        - "#820014"
+        - "#820014"
+        - "#820014"
+        - "#820014"
+        cauto: true
+        autocolorscale: true
+        opacity: 1.0
+        sizemode: diameter
+      type: bar
+      name: LOS F
+      original_name: LOS F
+    layout:
+      barmode: stack
+  convergence-mode:
+  - type: bar
+    title: "Mode before the cable car, over the iterations (trips)"
+    dataset: analysis/cablecar/cablecar_mode_before.csv
+    x: iteration
+    columns:
+    - cablecar
+    - pt
+    - car
+    - walk
+    - bike
+    - ride
+    - other
+    useLastRow: false
+    xAxisName: Iteration
+    yAxisName: Cable car trips
+    stacked: true
+  setup-table:
+  - type: csv
+    title: "Technology, windows, profiles, access times, sample size, fare and cost\
+      \ assumptions"
+    dataset: analysis/cablecar/cablecar_setup.csv
+    showAllRows: true
+  setup-text:
+  - type: text
+    title: Where the set-up comes from
+    content: "The rows with Specification are the expanded specification of the run\
+      \ (output_cablecar.xml), Config rows are the cable car group and the sample\
+      \ size of the output config, and Costs rows are the effective cost parameters\
+      \ (output_cablecar-costs.xml). Prices are in the currency of the cost file."

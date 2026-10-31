@@ -284,7 +284,17 @@ class CablecarReanalysisTest {
 	 */
 	@Test
 	void aRelativeBaselineIsResolvedAndTheReanalysisFindsIt() throws IOException {
-		Path input = Files.createDirectories(Path.of(utils.getOutputDirectory(), "relative-input", "reference"));
+		baselineRoundTrip("relative", "reference");
+	}
+
+	/** The same with a space in the baseline's path, which the resolved file: URL holds as %20 (K2 review). */
+	@Test
+	void aBaselineWithASpaceInItsPathIsFoundByTheReanalysis() throws IOException {
+		baselineRoundTrip("spacey run", "reference trips");
+	}
+
+	private void baselineRoundTrip(String name, String referenceDirectory) throws IOException {
+		Path input = Files.createDirectories(Path.of(utils.getOutputDirectory(), name + "-input", referenceDirectory));
 		Path trips = input.resolve("output_trips.csv.gz");
 		try (java.io.Writer out = new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(Files.newOutputStream(trips)),
 				java.nio.charset.StandardCharsets.UTF_8)) {
@@ -294,7 +304,7 @@ class CablecarReanalysisTest {
 			}
 			out.write(rows.toString());
 		}
-		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "relative", "fixture-6seat.xml");
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
 		config.controller().setLastIteration(1);
 		config.controller().setWriteEventsInterval(1);
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
@@ -302,14 +312,14 @@ class CablecarReanalysisTest {
 		// the scenario is loaded: from here the config file lies in relative-input
 		config.setContext(input.getParent().resolve("config.xml").toUri().toURL());
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getEvaluationParameters()
-			.setModeShiftBaselineTrips("reference/output_trips.csv.gz");
+			.setModeShiftBaselineTrips(referenceDirectory + "/output_trips.csv.gz");
 		SimulationRun.run(scenario, new CablecarModule());
-		Path run = Path.of(utils.getOutputDirectory(), "relative");
+		Path run = Path.of(utils.getOutputDirectory(), name);
 		List<String> modes = Files.readAllLines(run.resolve("cablecar_mode_shift.csv"));
 		assertThat(String.join("\n", modes)).contains(";car;").contains(";unknown;");
 		assertThat(Files.readString(run.resolve("output_config.xml"))).contains(trips.toUri().toURL().toString());
 
-		Path out = Path.of(utils.getOutputDirectory(), "relative-re");
+		Path out = Path.of(utils.getOutputDirectory(), name + "-re");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);

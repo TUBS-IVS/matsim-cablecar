@@ -30,9 +30,10 @@ import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
 /**
- * The {@code cablecar} config group, with the parameter sets {@code fare} (the pt fare) and {@code evaluation} (the settings of
- * the analysis; it is always there, with today's values as defaults, so that {@code --config:cablecar.evaluation[*=*].<param>}
- * finds it).
+ * The {@code cablecar} config group, with the parameter sets {@code fare} (the pt fare), {@code evaluation} (the settings of
+ * the analysis) and {@code dashboard} (the settings of the dashboard). The last two are always there, with today's values as
+ * defaults, so that {@code --config:cablecar.evaluation[*=*].<param>} and {@code --config:cablecar.dashboard[*=*].<param>}
+ * find them.
  */
 public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
@@ -76,6 +77,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	public CablecarConfigGroup() {
 		super(GROUP_NAME);
 		super.addParameterSet(new EvaluationParameterSet());
+		super.addParameterSet(new DashboardParameterSet());
 	}
 
 	@Override
@@ -253,11 +255,14 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		if (EvaluationParameterSet.TYPE.equals(type)) {
 			return new EvaluationParameterSet();
 		}
+		if (DashboardParameterSet.TYPE.equals(type)) {
+			return new DashboardParameterSet();
+		}
 		throw new IllegalArgumentException("the config group " + GROUP_NAME + " has no parameter set of type " + type);
 	}
 
 	/**
-	 * Adds the {@code fare} set, of which there may be one, or the {@code analysis} set, which replaces the one the group has
+	 * Adds the {@code fare} set, of which there may be one, or the {@code evaluation} or {@code dashboard} set, which replaces the one the group has
 	 * (the defaults, or one added before).
 	 */
 	@Override
@@ -267,9 +272,15 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			super.addParameterSet(set);
 			return;
 		}
+		if (set instanceof DashboardParameterSet) {
+			clearParameterSetsForType(DashboardParameterSet.TYPE);
+			super.addParameterSet(set);
+			return;
+		}
 		if (!(set instanceof FareParameterSet)) {
 			throw new IllegalArgumentException("the config group " + GROUP_NAME + " takes parameter sets of type "
-					+ FareParameterSet.TYPE + " and " + EvaluationParameterSet.TYPE + " only, but got " + set.getName());
+					+ FareParameterSet.TYPE + ", " + EvaluationParameterSet.TYPE + " and " + DashboardParameterSet.TYPE
+					+ " only, but got " + set.getName());
 		}
 		if (!getParameterSets(FareParameterSet.TYPE).isEmpty()) {
 			throw new IllegalStateException("the config group " + GROUP_NAME + " takes one parameter set of type " + FareParameterSet.TYPE);
@@ -280,6 +291,11 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	/** The {@code analysis} parameter set; the group always has one. */
 	public EvaluationParameterSet getEvaluationParameters() {
 		return (EvaluationParameterSet) getParameterSets(EvaluationParameterSet.TYPE).iterator().next();
+	}
+
+	/** The {@code dashboard} parameter set; the group always has one. */
+	public DashboardParameterSet getDashboardParameters() {
+		return (DashboardParameterSet) getParameterSets(DashboardParameterSet.TYPE).iterator().next();
 	}
 
 	/** The {@code fare} parameter set, or a default one (fare off) if the config has none. */
@@ -548,7 +564,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 		@StringSetter(WAIT_BOUNDS)
 		public void setWaitBoundsMinutes(String waitBoundsMinutes) {
-			List<Double> values = parse(WAIT_BOUNDS, waitBoundsMinutes);
+			List<Double> values = parse(name(WAIT_BOUNDS), waitBoundsMinutes);
 			AnalysisSettings.checkBounds(name(WAIT_BOUNDS), values, true);
 			this.waitBoundsMinutes = values;
 		}
@@ -560,7 +576,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 		@StringSetter(AREA_BOUNDS)
 		public void setAreaBoundsSquareMeters(String areaBoundsSquareMeters) {
-			List<Double> values = parse(AREA_BOUNDS, areaBoundsSquareMeters);
+			List<Double> values = parse(name(AREA_BOUNDS), areaBoundsSquareMeters);
 			AnalysisSettings.checkBounds(name(AREA_BOUNDS), values, false);
 			this.areaBoundsSquareMeters = values;
 		}
@@ -616,13 +632,13 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			return GROUP_NAME + "." + TYPE + "." + parameter;
 		}
 
-		private static List<Double> parse(String parameter, String text) {
+		static List<Double> parse(String fullName, String text) {
 			List<Double> values = new ArrayList<>();
 			for (String part : (text == null ? "" : text).split(",")) {
 				try {
 					values.add(Double.parseDouble(part.trim()));
 				} catch (NumberFormatException e) {
-					throw new IllegalArgumentException("config parameter " + name(parameter) + " must be comma-separated numbers, but is '"
+					throw new IllegalArgumentException("config parameter " + fullName + " must be comma-separated numbers, but is '"
 							+ text + "'", e);
 				}
 			}
@@ -636,6 +652,128 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 				parts.add(v == Math.rint(v) && Math.abs(v) < 1e15 ? String.format(Locale.ROOT, "%d", (long) v) : Double.toString(v));
 			}
 			return String.join(",", parts);
+		}
+	}
+
+	/**
+	 * The settings of the dashboard, the parameter set {@code dashboard}; the defaults are the values of the dashboard before it
+	 * had settings. {@link DashboardSettings#of} turns it into the settings the dashboard module takes. Every setter checks its
+	 * value and names the parameter if it is wrong.
+	 */
+	public static final class DashboardParameterSet extends ReflectiveConfigGroup {
+
+		public static final String TYPE = "dashboard";
+
+		private static final String ENABLED = "enabled";
+		private static final String FLOW_MAP_ZOOM = "flowMapZoom";
+		private static final String WAITING_RADIUS = "waitingRadiusMeters";
+		private static final String WAITING_BREAKPOINTS = "waitingBreakpoints";
+		private static final String CABLECAR_COLOR = "cablecarColor";
+		private static final String OTHER_PT_COLOR = "otherPtColor";
+
+		private boolean enabled = DashboardSettings.DEFAULTS.enabled();
+		private int flowMapZoom = DashboardSettings.DEFAULTS.flowMapZoom();
+		private double waitingRadiusMeters = DashboardSettings.DEFAULTS.waitingRadiusMeters();
+		private List<Double> waitingBreakpoints = DashboardSettings.DEFAULTS.waitingBreakpoints();
+		private String cablecarColor = DashboardSettings.DEFAULTS.cablecarColor();
+		private String otherPtColor = DashboardSettings.DEFAULTS.otherPtColor();
+
+		public DashboardParameterSet() {
+			super(TYPE);
+		}
+
+		@Override
+		public Map<String, String> getComments() {
+			Map<String, String> comments = super.getComments();
+			comments.put(ENABLED, "Whether a run with SimWrapper gets the cable car dashboard. Default: true.");
+			comments.put(FLOW_MAP_ZOOM, "Zoom of the flow map of the Riders tab, " + DashboardSettings.MIN_ZOOM + " to "
+					+ DashboardSettings.MAX_ZOOM + ". Default: " + DashboardSettings.DEFAULTS.flowMapZoom() + ".");
+			comments.put(WAITING_RADIUS, "Radius in metres of the dots of the waiting points of the Live tab, "
+					+ EvaluationParameterSet.format(List.of(DashboardSettings.MIN_RADIUS)) + " to "
+					+ EvaluationParameterSet.format(List.of(DashboardSettings.MAX_RADIUS)) + " (the largest the view accepts). Default: "
+					+ EvaluationParameterSet.format(List.of(DashboardSettings.DEFAULTS.waitingRadiusMeters())) + ".");
+			comments.put(WAITING_BREAKPOINTS, "The numbers of waiting people that separate the four colors of the waiting points: "
+					+ DashboardSettings.BREAKPOINTS + " values, comma-separated, strictly ascending, above 0. Default: "
+					+ EvaluationParameterSet.format(DashboardSettings.DEFAULTS.waitingBreakpoints()) + ".");
+			comments.put(CABLECAR_COLOR, "Color of the cable car in the pt network view, #RRGGBB. Default: "
+					+ DashboardSettings.DEFAULTS.cablecarColor() + ".");
+			comments.put(OTHER_PT_COLOR, "Color of the other pt lines in the pt network view, #RRGGBB. Default: "
+					+ DashboardSettings.DEFAULTS.otherPtColor() + ".");
+			return comments;
+		}
+
+		@StringGetter(ENABLED)
+		public boolean isEnabled() {
+			return enabled;
+		}
+
+		@StringSetter(ENABLED)
+		public void setEnabled(boolean enabled) {
+			this.enabled = enabled;
+		}
+
+		@StringGetter(FLOW_MAP_ZOOM)
+		public int getFlowMapZoom() {
+			return flowMapZoom;
+		}
+
+		@StringSetter(FLOW_MAP_ZOOM)
+		public void setFlowMapZoom(int flowMapZoom) {
+			DashboardSettings.checkZoom(name(FLOW_MAP_ZOOM), flowMapZoom);
+			this.flowMapZoom = flowMapZoom;
+		}
+
+		@StringGetter(WAITING_RADIUS)
+		public double getWaitingRadiusMeters() {
+			return waitingRadiusMeters;
+		}
+
+		@StringSetter(WAITING_RADIUS)
+		public void setWaitingRadiusMeters(double waitingRadiusMeters) {
+			DashboardSettings.checkRadius(name(WAITING_RADIUS), waitingRadiusMeters);
+			this.waitingRadiusMeters = waitingRadiusMeters;
+		}
+
+		@StringGetter(WAITING_BREAKPOINTS)
+		public String getWaitingBreakpoints() {
+			return EvaluationParameterSet.format(waitingBreakpoints);
+		}
+
+		@StringSetter(WAITING_BREAKPOINTS)
+		public void setWaitingBreakpoints(String waitingBreakpoints) {
+			List<Double> values = EvaluationParameterSet.parse(name(WAITING_BREAKPOINTS), waitingBreakpoints);
+			DashboardSettings.checkBreakpoints(name(WAITING_BREAKPOINTS), values);
+			this.waitingBreakpoints = values;
+		}
+
+		@StringGetter(CABLECAR_COLOR)
+		public String getCablecarColor() {
+			return cablecarColor;
+		}
+
+		@StringSetter(CABLECAR_COLOR)
+		public void setCablecarColor(String cablecarColor) {
+			DashboardSettings.checkColor(name(CABLECAR_COLOR), cablecarColor);
+			this.cablecarColor = cablecarColor;
+		}
+
+		@StringGetter(OTHER_PT_COLOR)
+		public String getOtherPtColor() {
+			return otherPtColor;
+		}
+
+		@StringSetter(OTHER_PT_COLOR)
+		public void setOtherPtColor(String otherPtColor) {
+			DashboardSettings.checkColor(name(OTHER_PT_COLOR), otherPtColor);
+			this.otherPtColor = otherPtColor;
+		}
+
+		List<Double> breakpoints() {
+			return waitingBreakpoints;
+		}
+
+		private static String name(String parameter) {
+			return GROUP_NAME + "." + TYPE + "." + parameter;
 		}
 	}
 }

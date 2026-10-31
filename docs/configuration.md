@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-The `cablecar` config group has twelve parameters and the parameter sets `fare` and `evaluation`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
+The `cablecar` config group has twelve parameters and the parameter sets `fare`, `evaluation` and `dashboard`. The other config groups stay in charge of the simulation, and a validator checks that they allow a cable car. The cable cars themselves are described in a separate file, `cablecar.xml`, whose format, validation codes, service time profiles and sharing rule element are on this page.
 
 ## Config group `cablecar`
 
@@ -73,6 +73,34 @@ The parameter set `evaluation` of the `cablecar` group holds the settings of the
 On the command line of `RunCablecarSiouxFalls` and `CablecarReanalysis` a parameter of the set is addressed as `--config:cablecar.evaluation[*=*].<param>=<value>`, for example `--config:cablecar.evaluation[*=*].binMinutes=30`; `[*=*]` selects the one set.
 
 The reference trips file is MATSim's `output_trips.csv.gz` (or `.csv`). Its header must have the columns `person`, `trip_number` and `main_mode`; the delimiter (`;`, `,` or a tab) is found from the header. MATSim numbers the trips of a plan from 1 between activities that are not stage activities, as the analysis does. A trip the file lacks, or whose `main_mode` is empty, has the mode before `unknown`. A relative path is resolved against the directory of the config file, and the run writes the resolved file into its `output_config.xml`, so a reanalysis uses the same file. In the output config of a run from before that, a relative path is resolved against the run directory, where `output_config.xml` lies; override it there if that is not the file.
+
+## Parameter set `dashboard`
+
+The parameter set `dashboard` of the `cablecar` group holds the settings of the SimWrapper dashboard ([Dashboard](dashboard.md)). It is part of the core group, so the config needs no SimWrapper class; the dashboard module reads it. Like `evaluation` the group always has it, `output_config.xml` lists it with the values used, and the dashboard command of a finished run reads it from there. The defaults are the values the dashboard had before they could be set. Every value is checked when it is set, and a wrong one stops with a message that names the parameter.
+
+| Parameter | Type and default | Meaning |
+|---|---|---|
+| `enabled` | boolean, true | A run with SimWrapper gets the cable car dashboard if its config has a `cablecarFile` and this is true. The dashboard command of a finished run ignores it. |
+| `flowMapZoom` | int 1 to 22, 11 | Zoom of the flow map of the Riders tab; 11 shows a city. |
+| `waitingRadiusMeters` | number 5 to 50, 50 | Radius in metres of the dots of the waiting points of the Live tab; 50 is the largest the view accepts. |
+| `waitingBreakpoints` | 3 numbers > 0, strictly ascending, comma-separated; `1,5,20` | The numbers of waiting people that separate the four colors of the waiting points: below the first (grey), then up to the second (cyan), the third (violet) and above (magenta). An assumption of the dashboard, not a standard. |
+| `cablecarColor` | `#RRGGBB`, `#00E5FF` | Color of the cable car in the pt network view of the Live tab. |
+| `otherPtColor` | `#RRGGBB`, `#888888` | Color of the other pt lines in the same view. |
+
+```xml
+<module name="cablecar">
+	<parameterset type="dashboard">
+		<param name="enabled" value="true" />
+		<param name="flowMapZoom" value="11" />
+		<param name="waitingRadiusMeters" value="50.0" />
+		<param name="waitingBreakpoints" value="1,5,20" />
+		<param name="cablecarColor" value="#00E5FF" />
+		<param name="otherPtColor" value="#888888" />
+	</parameterset>
+</module>
+```
+
+On the command line a parameter is addressed as `--config:cablecar.dashboard[*=*].<param>=<value>`, for example `--config:cablecar.dashboard[*=*].enabled=false`.
 
 ## Fixed in the model
 

@@ -20,6 +20,7 @@
 package org.matsim.contrib.cablecar.simwrapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
@@ -239,6 +240,126 @@ class CablecarDashboardTest {
 		assertThat(out.resolve("analysis")).doesNotExist();
 		// the keys the plugins read are there at startup as well: the center from the specification, the radius, the files
 		assertPluginKeys(new YAMLMapper().readTree(singleYaml(out).toFile()));
+	}
+
+	/**
+	 * The defaults of the parameter set cablecar.dashboard are the values the dashboard had before it had settings: the file of a
+	 * run that starts, with the grid example's config, is the one of before (src/test/resources/golden). The order of the keys
+	 * of a view changes from one JVM run to the next (SimWrapper writes them from hash maps), so the file is compared as the
+	 * tree it holds, with every value and every list in order.
+	 */
+	@Test
+	void theDashboardFileOfADefaultRunIsTheOneOfBeforeTheSettings() throws IOException {
+		Path out = Path.of(utils.getOutputDirectory(), "pinned");
+		Files.createDirectories(out);
+		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
+		config.controller().setLastIteration(3);
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		new CablecarDashboardProvider().getDashboards(config, null).forEach(simWrapper::addDashboard);
+		simWrapper.generate(out);
+
+		try (var golden = getClass().getResourceAsStream("/golden/dashboard-cablecar-startup.yaml")) {
+			assertThat(golden).as("the golden file").isNotNull();
+			YAMLMapper yaml = new YAMLMapper();
+			assertThat(yaml.readTree(singleYaml(out).toFile())).isEqualTo(yaml.readTree(golden));
+		}
+	}
+
+	/** The provider reads cablecar.dashboard from the config of the run: no dashboard when it is off, the settings in the file. */
+	@Test
+	void theProviderReadsTheDashboardSettingsOfTheConfig() throws IOException {
+		Path out = Path.of(utils.getOutputDirectory(), "settings");
+		Files.createDirectories(out);
+		Config config = CreateCablecarGridExample.createConfig(out.toString(), "fixture-6seat.xml");
+		CablecarConfigGroup.DashboardParameterSet set = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
+			.getDashboardParameters();
+		set.setEnabled(false);
+		assertThat(new CablecarDashboardProvider().getDashboards(config, null)).isEmpty();
+
+		set.setEnabled(true);
+		set.setFlowMapZoom(9);
+		set.setWaitingRadiusMeters(20);
+		set.setWaitingBreakpoints("2,6.5,30");
+		set.setCablecarColor("#112233");
+		set.setOtherPtColor("#445566");
+		config.controller().setLastIteration(3);
+		org.matsim.simwrapper.SimWrapper simWrapper = org.matsim.simwrapper.SimWrapper.create();
+		new CablecarDashboardProvider().getDashboards(config, null).forEach(simWrapper::addDashboard);
+		simWrapper.generate(out);
+
+		assertSettingsInYaml(Files.readString(singleYaml(out)));
+	}
+
+	/** The command reads the same settings from the output_config.xml of the run (the file a run writes with its group). */
+	@Test
+	void theCliReadsTheDashboardSettingsOfTheOutputConfig() throws IOException {
+		Path run = gridRun("cli-settings");
+		Path outputConfig = run.resolve("output_config.xml");
+		String xml = Files.readString(outputConfig);
+		assertThat(xml).contains("<parameterset type=\"dashboard\"");
+		Config config = ConfigUtils.loadConfig(outputConfig.toString(), new CablecarConfigGroup());
+		ConfigUtils.applyCommandline(config, new String[] { "--config:cablecar.dashboard[*=*].flowMapZoom=9",
+			"--config:cablecar.dashboard[*=*].waitingRadiusMeters=20", "--config:cablecar.dashboard[*=*].waitingBreakpoints=2,6.5,30",
+			"--config:cablecar.dashboard[*=*].cablecarColor=#112233", "--config:cablecar.dashboard[*=*].otherPtColor=#445566" });
+		new org.matsim.core.config.ConfigWriter(config).write(outputConfig.toString());
+
+		assertSettingsInYaml(Files.readString(CablecarDashboardCli.write(run, run)));
+	}
+
+	private static void assertSettingsInYaml(String yaml) throws IOException {
+		assertThat(yaml).contains("zoom: 9", "radius: 20.0", "- 2.0", "- 6.5", "- 30.0", "color: \"#112233\"", "color: \"#445566\"")
+			.doesNotContain("zoom: 11", "radius: 50.0", "color: \"#888888\"");
+		List<String> texts = new ArrayList<>();
+		new YAMLMapper().readTree(yaml).findValues("description").forEach(n -> texts.add(n.asText()));
+		assertThat(texts).anyMatch(t -> t.contains("Grey: fewer than 2 persons, cyan: 2 to 6.5, violet: 6.5 to 30, magenta: 30 and more")
+			&& t.contains("The dots are 20 m in radius"));
+	}
+
+	/** The peak window of the LOS chart is named as such, with the length the run's peakWindowMinutes gives. */
+	@Test
+	void theLosChartNamesThePeakWindowWithItsLength() throws IOException {
+		Path run = gridRun("peak-window");
+		assertThat(Files.readString(CablecarDashboardCli.write(run, run))).contains("peak window (60 min)")
+			.doesNotContain("peak hour");
+	}
+
+	/** {@code --iteration N} shows iteration N and not the last one; the iteration must have its analysis files. */
+	@Test
+	void theCliShowsTheIterationItIsGiven() throws IOException {
+		Path run = gridRun("cli-iteration", false, 3, endsAfterIteration(1), withFewerRidersInIteration(1, 3));
+		Path out = Path.of(utils.getOutputDirectory(), "cli-iteration-dashboard");
+
+		CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--out", out.toString(), "--iteration", "0" });
+
+		assertCopiesAreOfIteration(run, out.resolve("analysis/cablecar"), 0, 1);
+		assertThatThrownBy(() -> CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--out", out.toString(),
+			"--iteration", "2" })).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("iteration 2");
+	}
+
+	/** {@code --no-reanalysis} fails on a run without analysis files, and writes nothing; a run with them is not affected. */
+	@Test
+	void theCliFailsWithoutReanalysisOnARunWithoutAnalysisFiles() throws IOException {
+		Path run = gridRun("cli-no-reanalysis");
+		try (Stream<Path> files = Files.walk(run)) {
+			for (Path file : files.filter(p -> p.getFileName().toString().contains("cablecar_")).toList()) {
+				if (!file.getFileName().toString().equals("output_cablecar.xml")
+					&& !file.getFileName().toString().equals("cablecar_geometry.geojson")) {
+					Files.delete(file);
+				}
+			}
+		}
+
+		assertThatThrownBy(() -> CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--no-reanalysis" }))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("--no-reanalysis");
+		assertThat(run.resolve(CablecarReanalysis.DEFAULT_OUTPUT)).doesNotExist();
+		assertThat(run.resolve("dashboard-cablecar.yaml")).doesNotExist();
+	}
+
+	@Test
+	void theCliWithNoReanalysisUsesTheFilesOfARunThatHasThem() throws IOException {
+		Path run = gridRun("cli-no-reanalysis-ok");
+		CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--no-reanalysis" });
+		assertThat(run.resolve("dashboard-cablecar.yaml")).exists();
 	}
 
 	/**

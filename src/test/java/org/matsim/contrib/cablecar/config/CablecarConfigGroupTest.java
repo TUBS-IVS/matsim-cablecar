@@ -242,6 +242,71 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
+	void theDashboardSettingsDefaultToTodaysValues() {
+		CablecarConfigGroup group = new CablecarConfigGroup();
+		CablecarConfigGroup.DashboardParameterSet dashboard = group.getDashboardParameters();
+		assertThat(dashboard.isEnabled()).isTrue();
+		assertThat(dashboard.getFlowMapZoom()).isEqualTo(11);
+		assertThat(dashboard.getWaitingRadiusMeters()).isEqualTo(50.0);
+		assertThat(dashboard.getWaitingBreakpoints()).isEqualTo("1,5,20");
+		assertThat(dashboard.getCablecarColor()).isEqualTo("#00E5FF");
+		assertThat(dashboard.getOtherPtColor()).isEqualTo("#888888");
+
+		Config config = ConfigUtils.createConfig();
+		config.addModule(group);
+		assertThat(DashboardSettings.of(config)).isEqualTo(DashboardSettings.DEFAULTS);
+		assertThat(DashboardSettings.DEFAULTS.waitingBreakpoints()).containsExactly(1.0, 5.0, 20.0);
+	}
+
+	@Test
+	void theDashboardSettingsSurviveAWriteAndReadAndTheCommandLine() throws IOException {
+		Config config = ConfigUtils.createConfig();
+		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		CablecarConfigGroup.DashboardParameterSet dashboard = group.getDashboardParameters();
+		dashboard.setFlowMapZoom(9);
+		dashboard.setWaitingRadiusMeters(20);
+		dashboard.setWaitingBreakpoints("2, 6.5, 30");
+		dashboard.setCablecarColor("#112233");
+
+		Path dir = Path.of(utils.getOutputDirectory());
+		Files.createDirectories(dir);
+		Path file = dir.resolve("config.xml");
+		new ConfigWriter(config).write(file.toString());
+		Config read = ConfigUtils.loadConfig(file.toUri().toURL(), new CablecarConfigGroup());
+		ConfigUtils.applyCommandline(read, new String[] { "--config:cablecar.dashboard[*=*].enabled=false",
+				"--config:cablecar.dashboard[*=*].otherPtColor=#abcdef" });
+
+		CablecarConfigGroup back = ConfigUtils.addOrGetModule(read, CablecarConfigGroup.class);
+		assertThat(back.getParameterSets(CablecarConfigGroup.DashboardParameterSet.TYPE)).hasSize(1);
+		DashboardSettings settings = DashboardSettings.of(read);
+		assertThat(settings.enabled()).isFalse();
+		assertThat(settings.flowMapZoom()).isEqualTo(9);
+		assertThat(settings.waitingRadiusMeters()).isEqualTo(20.0);
+		assertThat(settings.waitingBreakpoints()).containsExactly(2.0, 6.5, 30.0);
+		assertThat(settings.cablecarColor()).isEqualTo("#112233");
+		assertThat(settings.otherPtColor()).isEqualTo("#abcdef");
+	}
+
+	@Test
+	void invalidDashboardSettingsAreRejectedWithTheParameterName() {
+		CablecarConfigGroup.DashboardParameterSet dashboard = new CablecarConfigGroup.DashboardParameterSet();
+		assertThatThrownBy(() -> dashboard.setWaitingRadiusMeters(4.9)).hasMessageContaining("cablecar.dashboard.waitingRadiusMeters")
+				.hasMessageContaining("5.0 to 50.0");
+		assertThatThrownBy(() -> dashboard.setWaitingRadiusMeters(50.1)).hasMessageContaining("waitingRadiusMeters");
+		assertThatThrownBy(() -> dashboard.setWaitingRadiusMeters(Double.NaN)).hasMessageContaining("waitingRadiusMeters");
+		assertThatThrownBy(() -> dashboard.setWaitingBreakpoints("1,5")).hasMessageContaining("cablecar.dashboard.waitingBreakpoints")
+				.hasMessageContaining("3 values");
+		assertThatThrownBy(() -> dashboard.setWaitingBreakpoints("1,5,5")).hasMessageContaining("strictly ascending");
+		assertThatThrownBy(() -> dashboard.setWaitingBreakpoints("0,5,20")).hasMessageContaining("above 0");
+		assertThatThrownBy(() -> dashboard.setWaitingBreakpoints("1,x,20")).hasMessageContaining("waitingBreakpoints");
+		assertThatThrownBy(() -> dashboard.setFlowMapZoom(0)).hasMessageContaining("cablecar.dashboard.flowMapZoom");
+		assertThatThrownBy(() -> dashboard.setFlowMapZoom(23)).hasMessageContaining("flowMapZoom");
+		assertThatThrownBy(() -> dashboard.setCablecarColor("cyan")).hasMessageContaining("cablecar.dashboard.cablecarColor")
+				.hasMessageContaining("#RRGGBB");
+		assertThatThrownBy(() -> dashboard.setOtherPtColor("#12345")).hasMessageContaining("cablecar.dashboard.otherPtColor");
+	}
+
+	@Test
 	void theSampleSizeCommentNamesTheConstant() {
 		String comment = new CablecarConfigGroup().getComments().get("sampleSize");
 		assertThat(comment).contains("At least " + CablecarConfigGroup.MIN_SAMPLE_SIZE + " (999 companions per agent)");

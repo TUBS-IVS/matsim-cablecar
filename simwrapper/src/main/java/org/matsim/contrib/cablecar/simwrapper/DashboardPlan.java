@@ -27,6 +27,7 @@ import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.config.DashboardSettings;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.io.CablecarReader;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -67,6 +68,7 @@ public abstract class DashboardPlan {
 		boolean analysis = group.isAnalysis() && group.getWriteAnalysisInterval() > 0;
 		int iteration = config.controller().getLastIteration();
 		AnalysisSettings settings = AnalysisSettings.of(config);
+		DashboardSettings dashboard = DashboardSettings.of(config);
 		return new DashboardPlan("") {
 			private Stations stations; // read when first asked, once
 
@@ -88,6 +90,11 @@ public abstract class DashboardPlan {
 			@Override
 			public AnalysisSettings settings() {
 				return settings;
+			}
+
+			@Override
+			public DashboardSettings dashboard() {
+				return dashboard;
 			}
 
 			@Override
@@ -177,6 +184,11 @@ public abstract class DashboardPlan {
 			}
 
 			@Override
+			public DashboardSettings dashboard() {
+				return files.dashboardSettings();
+			}
+
+			@Override
 			public Optional<double[]> stationCenter() {
 				return DashboardData.stationCenter(files);
 			}
@@ -205,6 +217,12 @@ public abstract class DashboardPlan {
 	 * views take the wait bounds and the bin from them.
 	 */
 	public abstract AnalysisSettings settings();
+
+	/**
+	 * The settings of the dashboard itself ({@code cablecar.dashboard}): of the config for a run that is starting, of its output
+	 * config for a finished run.
+	 */
+	public abstract DashboardSettings dashboard();
 
 	/**
 	 * The mean position of the stations as {@code [lon, lat]} in WGS 84, if the plan knows it: a run that is starting reads

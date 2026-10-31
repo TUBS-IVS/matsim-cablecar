@@ -92,24 +92,8 @@ public final class CablecarDashboard implements Dashboard {
 	 */
 	private static final int UNKNOWN_STOPS = 32;
 
-	/**
-	 * The zoom of the flow map. Without a center and a zoom the plugin goes to the first station at the zoom of the camera
-	 * it shares with the other maps of the tab (7 in a new session), where the stations are one blob; 11 shows a city.
-	 */
-	private static final int FLOW_MAP_ZOOM = 11;
-
-	/** The radius of the dots of the waiting points, in metres: the largest the view accepts (XyTime.vue, maxRadius). */
-	private static final double WAITING_RADIUS = 50.0;
-
 	/** The color of a waiting point with fewer than one person: nobody is waiting. */
 	private static final String EMPTY = "#5C6B7A";
-
-	/**
-	 * The numbers of people waiting that separate the colors of the waiting points: below 1 (nobody), 1 to 5, 5 to 20, 20 and
-	 * more. An assumption of the dashboard, not a standard and not a setting of the lines: about half a cabin of 6 to 10
-	 * seats and a few cabins. The card says so.
-	 */
-	private static final double[] WAITING_BREAKPOINTS = { 1, 5, 20 };
 
 	private final DashboardPlan plan;
 
@@ -137,6 +121,11 @@ public final class CablecarDashboard implements Dashboard {
 	/** Reference to an extra file, which {@link DashboardDataCommand} writes when the run ends. */
 	private String extra(Data d, String file) {
 		return d.compute(DashboardDataCommand.class, file, plan.commandArgs());
+	}
+
+	/** A whole number without decimals, else as it is: 20.0 is {@code 20}, 6.5 stays {@code 6.5}. */
+	private static String number(double value) {
+		return value == Math.rint(value) ? Long.toString((long) value) : Double.toString(value);
 	}
 
 	/** The bars a chart over the iterations can have: one per iteration, up to the last one of the run. */
@@ -219,14 +208,23 @@ public final class CablecarDashboard implements Dashboard {
 		if (plan.analysis()) {
 			layout.row("live-waiting", tab).el(XYTime.class, (v, d) -> {
 				v.title = "People waiting at the stations, colored by their number";
+				List<Double> limits = plan.dashboard().waitingBreakpoints();
+				String first = number(limits.get(0));
+				String second = number(limits.get(1));
+				String third = number(limits.get(2));
+				// The limits are an assumption of the dashboard, not a standard and not a setting of the lines: by default about
+				// half a cabin of 6 to 10 seats and a few cabins. The card says so.
 				v.description = "A dot per station and minute with people waiting, inside and outside the waiting area. The view "
-					+ "shows one hour at a time (move the time slider); the newest dot of a station lies on top, and a queue that "
-					+ "has emptied shows a grey dot. Grey: fewer than 1 person, cyan: 1 to 5, violet: 5 to 20, magenta: 20 and "
-					+ "more (assumed limits, not a standard). The dots are " + (int) WAITING_RADIUS + " m in radius: zoom in to the stations.";
+						+ "shows one hour at a time (move the time slider); the newest dot of a station lies on top, and a queue that "
+						+ "has emptied shows a grey dot. Grey: fewer than " + first + (limits.get(0) == 1 ? " person" : " persons")
+						+ ", cyan: " + first + " to " + second + ", violet: " + second + " to " + third + ", magenta: " + third
+						+ " and more (assumed limits, not a standard). The dots are " + number(plan.dashboard().waitingRadiusMeters())
+						+ " m in radius: zoom in to the stations.";
 				v.height = 8.0;
 				v.file = extra(d, DashboardData.WAITING_POINTS);
-				v.radius = WAITING_RADIUS;
-				v.setBreakpoints(new String[] { EMPTY, CYAN, VIOLET, MAGENTA }, WAITING_BREAKPOINTS);
+				v.radius = plan.dashboard().waitingRadiusMeters();
+				v.setBreakpoints(new String[] { EMPTY, CYAN, VIOLET, MAGENTA },
+						limits.stream().mapToDouble(Double::doubleValue).toArray());
 			});
 		} else {
 			missing(layout, tab, "live-waiting", "People waiting", "the cable car analysis files");
@@ -242,8 +240,8 @@ public final class CablecarDashboard implements Dashboard {
 			// the viewer takes the first rule that matches a route, and a list of rules replaces its own: without the second
 			// rule every other line would be grey and missing from the legend
 			v.customRouteTypes = List.of(
-				TransitViewer.customRouteType("Cable car", CYAN).addMatchTransportMode(CablecarSupplyBuilder.MODE),
-				TransitViewer.customRouteType("Other pt", "#888888").addMatchId("**"));
+				TransitViewer.customRouteType("Cable car", plan.dashboard().cablecarColor()).addMatchTransportMode(CablecarSupplyBuilder.MODE),
+				TransitViewer.customRouteType("Other pt", plan.dashboard().otherPtColor()).addMatchId("**"));
 		});
 	}
 
@@ -283,7 +281,8 @@ public final class CablecarDashboard implements Dashboard {
 		layout.row("stations-los", tab)
 			.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, whole day (% of boardings)",
 				extra(d, DashboardData.STATION_SUMMARY), "station", "los", stopPoints))
-			.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, peak hour (% of boardings)",
+			.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, peak window (" + plan.settings().peakWindowMinutes()
+					+ " min) (% of boardings)",
 				extra(d, DashboardData.STATION_SUMMARY), "station", "peakLos", stopPoints));
 		layout.row("stations-area-mu", tab).el(Table.class, (v, d) -> {
 			v.title = "Waiting area: grade and area per person at the peak";
@@ -326,7 +325,8 @@ public final class CablecarDashboard implements Dashboard {
 			// Without a center and a zoom it goes to the first station at the zoom of the camera it shares with the other
 			// maps of the tab, where the stations are one blob.
 			plan.stationCenter().ifPresent(center -> v.set("center", List.of(center[0], center[1])));
-			v.set("zoom", FLOW_MAP_ZOOM);
+			// the zoom is a setting (cablecar.dashboard.flowMapZoom, 11 by default: it shows a city)
+			v.set("zoom", plan.dashboard().flowMapZoom());
 			// a LinkedHashMap: the order of Map.of differs from one JVM to the next, and so would the file
 			Map<String, Object> rides = new LinkedHashMap<>();
 			rides.put("label", "Rides");

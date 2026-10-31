@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -34,6 +35,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.config.DashboardSettings;
+import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 
 /**
@@ -51,16 +54,29 @@ public final class RunFiles {
 
 	private final Path run;
 	private final Path data;
+	/** The iteration the dashboard shows, or empty for the last one that has its station file. */
+	private final OptionalInt iteration;
 	/** Read when first asked, once. */
 	private AnalysisSettings settings;
+	private DashboardSettings dashboard;
 
 	/**
 	 * @param run the run directory (network, schedule, config)
 	 * @param data the directory with the cable car analysis files
 	 */
 	public RunFiles(Path run, Path data) {
+		this(run, data, OptionalInt.empty());
+	}
+
+	/**
+	 * @param run the run directory (network, schedule, config)
+	 * @param data the directory with the cable car analysis files
+	 * @param iteration the iteration whose files the dashboard shows, or empty for the last one that has its station file
+	 */
+	public RunFiles(Path run, Path data, OptionalInt iteration) {
 		this.run = run.toAbsolutePath().normalize();
 		this.data = data.toAbsolutePath().normalize();
+		this.iteration = iteration;
 	}
 
 	/** The file of the run's own outputs, such as {@code output_network.xml}, with or without {@code .zst} or {@code .gz}. */
@@ -75,23 +91,41 @@ public final class RunFiles {
 	 * with a warning.
 	 */
 	public AnalysisSettings analysisSettings() {
-		if (settings == null) {
-			// a reanalysis writes its effective config next to its files: it wins over the run's
-			Optional<Path> config = find(data, "output_config.xml", false).or(() -> runFile("output_config.xml"));
-			if (config.isEmpty()) {
-				LOG.info("{} has no output_config.xml: the dashboard uses the default settings of the analysis", run);
-				settings = AnalysisSettings.DEFAULTS;
-			} else {
-				try {
-					settings = AnalysisSettings.of(ConfigUtils.loadConfig(config.get().toString(), new CablecarConfigGroup()));
-				} catch (RuntimeException e) {
-					LOG.warn("the dashboard cannot read the settings of the analysis from {}, it uses the defaults (fallback): {}",
-						config.get(), e.toString());
-					settings = AnalysisSettings.DEFAULTS;
-				}
-			}
-		}
+		readSettings();
 		return settings;
+	}
+
+	/**
+	 * The settings of the dashboard (the parameter set {@code cablecar.dashboard}) from the same {@code output_config.xml} as
+	 * {@link #analysisSettings}, or the defaults if there is none or it cannot be read, with a log message.
+	 */
+	public DashboardSettings dashboardSettings() {
+		readSettings();
+		return dashboard;
+	}
+
+	/** Both settings from the effective config, a reanalysis's before the run's; the defaults, logged, if it cannot be read. */
+	private void readSettings() {
+		if (settings != null) {
+			return;
+		}
+		// a reanalysis writes its effective config next to its files: it wins over the run's
+		Optional<Path> config = find(data, "output_config.xml", false).or(() -> runFile("output_config.xml"));
+		if (config.isEmpty()) {
+			LOG.info("{} has no output_config.xml: the dashboard uses the default settings of the analysis and of the dashboard", run);
+			settings = AnalysisSettings.DEFAULTS;
+			dashboard = DashboardSettings.DEFAULTS;
+			return;
+		}
+		try {
+			Config loaded = ConfigUtils.loadConfig(config.get().toString(), new CablecarConfigGroup());
+			settings = AnalysisSettings.of(loaded);
+			dashboard = DashboardSettings.of(loaded);
+		} catch (RuntimeException e) {
+			LOG.warn("the dashboard cannot read its settings from {}, it uses the defaults (fallback): {}", config.get(), e.toString());
+			settings = AnalysisSettings.DEFAULTS;
+			dashboard = DashboardSettings.DEFAULTS;
+		}
 	}
 
 	/** An over-iteration file of the analysis files, such as {@code cablecar_stats.csv}. */
@@ -99,19 +133,29 @@ public final class RunFiles {
 		return find(data, name, false);
 	}
 
-	/** The highest iteration that has its station file, or empty if there is none. */
+	/**
+	 * The iteration the dashboard shows: the one this object was made with if it has its station file, else (if none was given)
+	 * the highest iteration that has it; empty if there is none.
+	 */
 	public Optional<Integer> lastIteration() {
 		int best = -1;
 		for (Path dir : iterationDirectories()) {
 			Matcher m = ITERATION.matcher(dir.getFileName().toString());
 			if (m.matches() && find(dir, "cablecar_stations.csv", false).isPresent()) {
-				best = Math.max(best, Integer.parseInt(m.group(1)));
+				int number = Integer.parseInt(m.group(1));
+				if (iteration.isPresent()) {
+					if (number == iteration.getAsInt()) {
+						return Optional.of(number);
+					}
+				} else {
+					best = Math.max(best, number);
+				}
 			}
 		}
 		return best < 0 ? Optional.empty() : Optional.of(best);
 	}
 
-	/** A file of the last iteration, such as {@code cablecar_stations.csv}. */
+	/** A file of the shown iteration ({@link #lastIteration()}), such as {@code cablecar_stations.csv}. */
 	public Optional<Path> iterationFile(String name) {
 		return lastIteration().flatMap(it -> iterationDirectories().stream()
 			.filter(d -> d.getFileName().toString().equals("it." + it)).findFirst()

@@ -19,7 +19,11 @@
 
 package org.matsim.contrib.cablecar;
 
+import java.io.File;
+import java.net.MalformedURLException;
 import java.net.URL;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
@@ -107,10 +111,25 @@ public final class CablecarModule extends AbstractModule {
 	public static void resolveModeShiftBaseline(Config config) {
 		CablecarConfigGroup.EvaluationParameterSet evaluation = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
 				.getEvaluationParameters();
-		URL trips = evaluation.getModeShiftBaselineTripsURL(config.getContext());
+		URL trips = encoded(evaluation.getModeShiftBaselineTripsURL(config.getContext()));
 		if (trips != null && !trips.toString().equals(evaluation.getModeShiftBaselineTrips())) {
 			LOG.info("cablecar.evaluation.modeShiftBaselineTrips {} resolved to {}", evaluation.getModeShiftBaselineTrips(), trips);
 			evaluation.setModeShiftBaselineTrips(trips.toString());
+		}
+	}
+
+	/**
+	 * The file URL with its path percent-encoded throughout: resolving a relative path against the config's URL appends it as
+	 * it is, so a space in it stays one while a space in the config's directory is {@code %20}.
+	 */
+	private static URL encoded(URL url) {
+		if (url == null || !"file".equals(url.getProtocol())) {
+			return url;
+		}
+		try {
+			return new File(URLDecoder.decode(url.getPath().replace("+", "%2B"), StandardCharsets.UTF_8)).toURI().toURL();
+		} catch (MalformedURLException e) {
+			throw new IllegalArgumentException("cannot encode the URL " + url, e);
 		}
 	}
 
