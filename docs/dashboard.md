@@ -26,8 +26,8 @@ The module needs the contrib's test classes in its own tests (the grid example);
 | `CablecarDashboardCli` | Writes the dashboard of a finished run. |
 | `DashboardPlan` | What the dashboard can count on: for a run that starts, that the per-iteration files will be written if the cable car analysis is on; for a finished run, which of them exist. It names no file of an iteration. |
 | `DashboardDataCommand` | The SimWrapper command (`MATSimAppCommand`) that writes the extra files, and copies three files of the last iteration, when the run ends. |
-| `RunFiles` | Finds the files of a run: the run directory, the directory with the cable car analysis files, and the directory of the dashboard file, relative to which every file is named. |
-| `DashboardData` | Writes the small extra files the views need, into `analysis/cablecar`. |
+| `RunFiles` | Finds the files of a run: the run directory and the directory with the cable car analysis files, including the files of the last iteration. |
+| `DashboardData` | Writes the small extra files the views need, and copies three files of the last iteration, into `analysis/cablecar`. |
 
 ### Writing the dashboard of a finished run
 
