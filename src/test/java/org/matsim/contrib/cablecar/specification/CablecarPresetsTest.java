@@ -262,6 +262,25 @@ class CablecarPresetsTest {
 	}
 
 	@Test
+	void aSingleRouteLineCountsItsRouteTwice() throws IOException {
+		String oneRoute = """
+				<line id="L1" technology="MDG" cabins="5">
+					<section id="SM" from="S" to="M" distanceMeters="1606"/>
+					<section id="MN" from="M" to="N" distanceMeters="2241"/>
+					<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00">
+						<stop station="S"/>
+						<stop station="M"/>
+						<stop station="N"/>
+					</route>
+				</line>
+				""";
+		CablecarSpecification spec = CablecarPresets.expand(raw("single.xml", "", oneRoute));
+		// the route arrives at its last stop 692 s after the first (see cabinsGiveTheHeadway); its cabins come back on the
+		// same rope, so the round trip is 2 x 692 = 1384 and the headway is ceil(1384 / 5) = 277
+		assertThat(spec.lines().get(0).routes().get(0).headwaySeconds()).isEqualTo(277.0);
+	}
+
+	@Test
 	void cabinsAndHeadwayTogetherAreAProblem() throws IOException {
 		RawCablecarFile raw = raw("both.xml", "", line("technology=\"MDG\" cabins=\"5\"", " headwaySeconds=\"12\""));
 		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class,
