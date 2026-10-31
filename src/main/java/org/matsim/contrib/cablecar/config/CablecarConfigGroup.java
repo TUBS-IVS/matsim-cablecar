@@ -291,7 +291,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		super.addParameterSet(set);
 	}
 
-	/** The {@code analysis} parameter set; the group always has one. */
+	/** The {@code evaluation} parameter set; the group always has one. */
 	public EvaluationParameterSet getEvaluationParameters() {
 		return (EvaluationParameterSet) getParameterSets(EvaluationParameterSet.TYPE).iterator().next();
 	}
@@ -308,7 +308,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	}
 
 	/**
-	 * The checks of the values of the group (the sample size, the walk-in rate and the area per person) and, through the
+	 * The checks of the values of the group (the sample size, that {@code outsideWaitingUtilsPerHour} is finite, and the area per person) and, through the
 	 * parameter sets, of the fare, the analysis and the dashboard. {@code writeAnalysisInterval} is checked by bean validation.
 	 */
 	@Override

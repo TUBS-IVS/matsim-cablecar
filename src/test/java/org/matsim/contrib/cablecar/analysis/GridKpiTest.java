@@ -247,7 +247,7 @@ class GridKpiTest {
 	}
 
 	@Test
-	void analysisOffStillWritesTheHistory() {
+	void writeAnalysisIntervalZeroWritesTheHistoryButNoAnalysisFiles() {
 		Config config = config("noanalysis", "fixture-6seat.xml");
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setWriteAnalysisInterval(0);
 		run("noanalysis", config, 13);
