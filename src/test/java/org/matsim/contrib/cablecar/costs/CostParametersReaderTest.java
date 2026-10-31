@@ -458,4 +458,17 @@ class CostParametersReaderTest {
 		costs.busTypeOfVehicleType("unmapped");
 		assertThat(costs.busTypeFallbackSummary()).contains("1 by lineType mapping").contains("2 by default");
 	}
+
+	/** The primary path: a mapped vehicle type gets its own bus type, not the default, and counts as a lookup by mapping. */
+	@Test
+	void aMappedVehicleTypeGivesItsBusTypeAndCountsAsMapped() throws IOException {
+		CostParameters costs = CostParametersReader.read(file("mapped.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<lineType vehicleType="Bus E" busType="battery40ft_US"/>
+				</costParameters>
+				"""));
+
+		assertThat(costs.busTypeOfVehicleType("Bus E").id()).isEqualTo("battery40ft_US");
+		assertThat(costs.busTypeFallbackSummary()).isEqualTo("bus type lookups: 1 by lineType mapping, 0 by default");
+	}
 }
