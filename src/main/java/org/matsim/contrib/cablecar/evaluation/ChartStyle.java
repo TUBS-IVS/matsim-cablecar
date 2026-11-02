@@ -35,6 +35,7 @@ import org.jfree.chart.renderer.category.CategoryItemRenderer;
 import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.jfree.chart.ui.RectangleAnchor;
 import org.jfree.chart.ui.TextAnchor;
+import org.jfree.data.RangeType;
 import org.matsim.core.utils.charts.ChartUtil;
 
 /** The look shared by all cable car charts: English axis numbers, dashed markers, the LOS colors and the PNG output. */
@@ -75,6 +76,10 @@ public final class ChartStyle {
 	private static void englishAxis(org.jfree.chart.axis.ValueAxis axis) {
 		if (axis instanceof NumberAxis number) {
 			number.setStandardTickUnits(NumberAxis.createStandardTickUnits(Locale.ENGLISH));
+			// every value drawn is a count, share, time or iteration; without this the minimum size below spreads
+			// around small data, so mean waits of 0.03 min got an axis from -0.45 to 0.55. Set first: only
+			// setAutoRangeMinimumSize recomputes the range.
+			number.setRangeType(RangeType.POSITIVE);
 			// single-valued data would otherwise get a hair-width range and ticks such as "-0 -0 0 0"
 			number.setAutoRangeMinimumSize(1.0);
 		}

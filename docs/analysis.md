@@ -203,7 +203,7 @@ The charts are in the output directory, 800 × 600 px, one per line. `<line>` is
 | `cablecar_stats_rides_<line>.png` | `rides` per iteration. |
 | `cablecar_stats_waits_<line>.png` | `waitMean`, `waitP95` and `waitMax` in minutes, with dashed markers at the wait bounds of the LOS grades (`waitBoundsMinutes`, 5, 10, 15, 20 and 30 min by default). The axis scales to the data, so a marker above the data stays outside the plot. |
 | `cablecar_stats_los_<line>.png` | Stacked bars of `losA` … `losF` per iteration, in %. |
-| `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at the LOS D bound per person (0.30 m² by default), the LOS D/E limit; the axis includes it. There is no marker if no stop of the line has a waiting area. |
+| `cablecar_stats_queue_<line>.png` | `maxQueue` per iteration. A dashed marker shows how many people fit on the smallest waiting area of the line at the LOS D bound per person (0.30 m² by default), the LOS D/E limit. The axis scales to the data, so the marker stays outside the plot while the queues are shorter. There is no marker if no stop of the line has a waiting area. |
 | `cablecar_stats_transfers_<line>.png` | `transferShare` and `ptTripShare` in %. |
 | `cablecar_stats_load_<line>.png` | `loadFactor` and `peakSectionLoad` in %, on one axis. |
 
@@ -306,7 +306,7 @@ The charts are in the same directory, 1024 × 768 px, one per line, with the tit
 | File | Content |
 |---|---|
 | `cablecar_boardings_<line>.png` | Boardings per bin (15 min by default; the title gives it), one series per boarding facility. |
-| `cablecar_queue_<line>.png` | People waiting per minute (`maxWaiting` of `cablecar_queue_per_minute.csv`), one series per boarding facility. The marker of the waiting area is the one of `cablecar_stats_queue_<line>.png`, and the axis includes it. |
+| `cablecar_queue_<line>.png` | People waiting per minute (`maxWaiting` of `cablecar_queue_per_minute.csv`), one series per boarding facility. The marker of the waiting area is the one of `cablecar_stats_queue_<line>.png`, and the axis scales to the data in the same way. |
 | `cablecar_waits_<line>.png` | Mean wait per bin of the queue entry (15 min by default), one series per boarding facility, with the LOS markers. |
 | `cablecar_section_loads_<line>.png` | Passengers per hour, one series per section and direction, with a dashed marker per distinct nominal capacity of the line's routes. |
 | `cablecar_transfers_<line>.png` | Horizontal stacked bars in %: for each station one bar for access (boarding) and one for egress (alighting), by category. At most eight categories; the rest are folded into `other`. |

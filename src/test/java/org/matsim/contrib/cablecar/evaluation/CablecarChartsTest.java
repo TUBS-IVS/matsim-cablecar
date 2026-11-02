@@ -102,6 +102,29 @@ class CablecarChartsTest {
 	}
 
 	@Test
+	void smallValuesKeepTheAxisAtZero() {
+		// Sioux Falls: mean waits of about 0.03 min had an axis from -0.45 to 0.55
+		XYLineChart chart = new XYLineChart("t", "iteration", "waiting time [min]");
+		chart.addSeries("mean", new double[] { 0, 1, 2 }, new double[] { 0.0, 0.03, 0.13 });
+		ChartStyle.english(chart.getChart());
+		XYPlot plot = chart.getChart().getXYPlot();
+		assertThat(plot.getRangeAxis().getRange().getLowerBound()).isEqualTo(0.0);
+		assertThat(plot.getRangeAxis().getRange().getLength()).isGreaterThanOrEqualTo(1.0);
+	}
+
+	@Test
+	void queueAxisScalesToTheDataNotToTheAreaMarker() {
+		// Sioux Falls: queues of 3 to 8 people were a flat line under the marker at 200
+		XYLineChart chart = new XYLineChart("t", "iteration", "persons");
+		chart.addSeries("longest queue", new double[] { 0, 1, 2 }, new double[] { 3, 8, 5 });
+		ChartStyle.english(chart.getChart());
+		XYPlot plot = chart.getChart().getXYPlot();
+		CablecarCharts.areaMarker(plot, spec(), "L1");
+		assertThat(plot.getRangeMarkers(org.jfree.chart.ui.Layer.FOREGROUND)).hasSize(1);
+		assertThat(plot.getRangeAxis().getRange().getUpperBound()).isLessThan(20);
+	}
+
+	@Test
 	void dayChartsPerLine() throws IOException {
 		CablecarSpecification spec = spec();
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(List.of(
