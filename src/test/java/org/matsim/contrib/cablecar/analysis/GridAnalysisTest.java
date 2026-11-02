@@ -177,7 +177,6 @@ class GridAnalysisTest {
 		JsonNode trips = root.get("trips");
 		assertThat(trips).hasSize(3); // fixture-6seat has three cabin runs
 		int maxOccupancy = 0;
-		int maxClass = 0;
 		for (JsonNode trip : trips) {
 			assertThat(trip.get("id").asText()).isNotBlank();
 			int n = trip.get("path").size();
@@ -209,25 +208,26 @@ class GridAnalysisTest {
 					assertThat(trip.get("timestamps").get(i).asDouble())
 						.isGreaterThanOrEqualTo(trip.get("timestamps").get(i - 1).asDouble());
 				}
-				int load = trip.get("passengers").get(i).asInt();
-				assertThat(load).isBetween(0, 4);
-				maxClass = Math.max(maxClass, load);
-				maxOccupancy = Math.max(maxOccupancy, trip.get("occupancy").get(i).asInt());
+				int code = trip.get("passengers").get(i).asInt();
+				int occupancy = trip.get("occupancy").get(i).asInt();
+				assertThat(code).isEqualTo(CablecarVehicleAnimationWriter.colourCode(occupancy, 6));
+				maxOccupancy = Math.max(maxOccupancy, occupancy);
 			}
 		}
-		// 13 travelers, 6 seats: a full cabin runs, and it is in the highest load class
+		// 13 travelers, 6 seats: a full cabin runs
 		assertThat(maxOccupancy).isEqualTo(6);
-		assertThat(maxClass).isEqualTo(4);
 	}
 
 	@Test
-	void theLoadClassIsTheShareOfTheCapacityInQuarters() {
-		assertThat(CablecarVehicleAnimationWriter.loadClass(0, 6)).isZero();
-		assertThat(CablecarVehicleAnimationWriter.loadClass(1, 6)).isEqualTo(1);
-		assertThat(CablecarVehicleAnimationWriter.loadClass(3, 6)).isEqualTo(2);
-		assertThat(CablecarVehicleAnimationWriter.loadClass(4, 6)).isEqualTo(3);
-		assertThat(CablecarVehicleAnimationWriter.loadClass(6, 6)).isEqualTo(4);
-		assertThat(CablecarVehicleAnimationWriter.loadClass(9, 6)).isEqualTo(4);
+	void theColourCodeMarksEmptyCabinsAndSplitsTheLoadAtHalfTheCapacity() {
+		// yellow (2) for an empty cabin, green (1) up to half the capacity, red (3) above
+		assertThat(CablecarVehicleAnimationWriter.colourCode(0, 6)).isEqualTo(2);
+		assertThat(CablecarVehicleAnimationWriter.colourCode(1, 6)).isEqualTo(1);
+		assertThat(CablecarVehicleAnimationWriter.colourCode(3, 6)).isEqualTo(1);
+		assertThat(CablecarVehicleAnimationWriter.colourCode(4, 6)).isEqualTo(3);
+		assertThat(CablecarVehicleAnimationWriter.colourCode(6, 6)).isEqualTo(3);
+		assertThat(CablecarVehicleAnimationWriter.colourCode(9, 6)).isEqualTo(3);
+		assertThat(CablecarVehicleAnimationWriter.colourCode(1, 0)).isEqualTo(3);
 	}
 
 	@Test

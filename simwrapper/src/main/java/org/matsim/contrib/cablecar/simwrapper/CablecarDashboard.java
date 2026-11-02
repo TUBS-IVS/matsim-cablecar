@@ -198,7 +198,9 @@ public final class CablecarDashboard implements Dashboard {
 		if (plan.hasIterationFile(DashboardData.VEHICLES)) {
 			layout.row("live-cabins", tab).el(Vehicles.class, (v, d) -> {
 				v.title = "Cabins over the day, colored by occupancy";
-				v.description = "Grey: empty or standing in a station. Green to red: up to 25, 50, 75 and 100 % of the cabin capacity.";
+				// the viewer colours a moving cabin by three codes only (CablecarVehicleAnimationWriter), not by its legend
+				v.description = "Yellow: empty. Green: up to half the cabin capacity. Red: more than half. "
+					+ "Grey: standing in a station. The legend of the view does not apply to the cabins.";
 				v.height = 10.0;
 				v.drtTrips = extra(d, DashboardData.VEHICLES);
 			});
