@@ -182,7 +182,7 @@ The parameter set `dashboard` holds the settings of the SimWrapper dashboard ([D
 | `flowMapZoom` | int, 1 to 22 | `11` | Zoom of the flow map of the Riders tab. |
 | `waitingRadiusMeters` | number, 5 to 50 | `50` | Radius in meters of the dots of the waiting points of the Live tab. |
 | `waitingBreakpoints` | 3 numbers, ascending | `1,5,20` | The numbers of waiting people at which the color of a waiting point changes. |
-| `cablecarColor` | `#RRGGBB` | `#00E5FF` | Color of the cable car in the pt network view of the Live tab. |
+| `cablecarColor` | `#RRGGBB` | `#00E5FF` | Color of the cable car in the pt network view of the Live tab, and of the route and the name plates' border in its cabin view. |
 | `otherPtColor` | `#RRGGBB` | `#888888` | Color of the other pt lines in the same view. |
 
 Details:
