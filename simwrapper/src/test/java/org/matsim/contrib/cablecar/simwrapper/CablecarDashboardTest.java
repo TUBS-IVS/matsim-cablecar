@@ -642,6 +642,91 @@ class CablecarDashboardTest {
 	}
 
 	/**
+	 * The cabin animation draws the route, the stations as discs and a name plate right of each station as background
+	 * layers: the viewer has no point size or text offset, so all three are shapes in meters.
+	 */
+	@Test
+	void theLiveViewDrawsTheRouteTheStationsAndANamePlateRightOfEach() throws IOException {
+		Path run = gridRun("livemap");
+		CablecarDashboardCli.write(run, run);
+		Path dir = run.resolve("analysis/cablecar");
+		YAMLMapper mapper = new YAMLMapper();
+
+		JsonNode geometry = mapper.readTree(dir.resolve(DashboardData.MAP_GEOJSON).toFile());
+		List<JsonNode> stations = new ArrayList<>();
+		int sections = 0;
+		for (JsonNode f : geometry.get("features")) {
+			if ("Point".equals(f.get("geometry").get("type").asText())) {
+				stations.add(f);
+			} else {
+				sections++;
+			}
+		}
+		assertThat(stations).isNotEmpty();
+
+		JsonNode route = mapper.readTree(dir.resolve(DashboardData.LIVE_ROUTE).toFile()).get("features");
+		assertThat(route).hasSize(sections)
+			.allSatisfy(f -> assertThat(f.get("geometry").get("type").asText()).isEqualTo("LineString"));
+
+		JsonNode discs = mapper.readTree(dir.resolve(DashboardData.LIVE_STATIONS).toFile()).get("features");
+		JsonNode plates = mapper.readTree(dir.resolve(DashboardData.LIVE_LABELS).toFile()).get("features");
+		assertThat(discs).hasSize(stations.size());
+		assertThat(plates).hasSize(stations.size());
+		for (int i = 0; i < stations.size(); i++) {
+			JsonNode station = stations.get(i);
+			double lon = station.get("geometry").get("coordinates").get(0).asDouble();
+			double lat = station.get("geometry").get("coordinates").get(1).asDouble();
+			JsonNode props = station.get("properties");
+			String name = props.has("name") ? props.get("name").asText() : props.get("id").asText();
+
+			JsonNode ring = discs.get(i).get("geometry").get("coordinates").get(0);
+			assertThat(ring.get(0)).isEqualTo(ring.get(ring.size() - 1));
+			for (JsonNode p : ring) {
+				assertThat(meters(lon, lat, p.get(0).asDouble(), p.get(1).asDouble()))
+					.isCloseTo(DashboardData.STATION_RADIUS_METERS, within(0.5));
+			}
+
+			JsonNode plate = plates.get(i);
+			assertThat(plate.get("properties").get("name").asText()).isEqualTo(name);
+			double minLon = Double.MAX_VALUE;
+			double minLat = Double.MAX_VALUE;
+			double maxLat = -Double.MAX_VALUE;
+			for (JsonNode p : plate.get("geometry").get("coordinates").get(0)) {
+				minLon = Math.min(minLon, p.get(0).asDouble());
+				minLat = Math.min(minLat, p.get(1).asDouble());
+				maxLat = Math.max(maxLat, p.get(1).asDouble());
+			}
+			// right of the disc, and centered on the station's latitude
+			assertThat(meters(lon, lat, minLon, lat)).isGreaterThan(DashboardData.STATION_RADIUS_METERS);
+			assertThat(minLon).isGreaterThan(lon);
+			assertThat((minLat + maxLat) / 2).isCloseTo(lat, within(1e-9));
+		}
+
+		JsonNode view = null;
+		for (JsonNode row : mapper.readTree(run.resolve("dashboard-cablecar.yaml").toFile()).get("layout")) {
+			for (JsonNode el : row) {
+				if ("vehicles".equals(el.path("type").asText())) {
+					view = el;
+				}
+			}
+		}
+		assertThat(view).isNotNull();
+		JsonNode layers = view.get("backgroundLayers");
+		assertThat(layers.get("route").get("shapes").asText()).isEqualTo("analysis/cablecar/" + DashboardData.LIVE_ROUTE);
+		assertThat(layers.get("stations").get("shapes").asText()).isEqualTo("analysis/cablecar/" + DashboardData.LIVE_STATIONS);
+		assertThat(layers.get("labels").get("shapes").asText()).isEqualTo("analysis/cablecar/" + DashboardData.LIVE_LABELS);
+		assertThat(layers.get("labels").get("label").asText()).isEqualTo("name");
+		assertThat(layers.get("labels").get("onTop").asBoolean()).isTrue();
+	}
+
+	/** The distance in meters between two WGS 84 points close to each other. */
+	private static double meters(double lon0, double lat0, double lon1, double lat1) {
+		double dx = (lon1 - lon0) * 111_320.0 * Math.cos(Math.toRadians(lat0));
+		double dy = (lat1 - lat0) * 111_320.0;
+		return Math.hypot(dx, dy);
+	}
+
+	/**
 	 * The viewer draws every point of a window of one hour, the newest on top. A queue that has emptied needs a point of its
 	 * own with the value 0, or it keeps showing its last dot; a station nobody waited at gets none.
 	 */

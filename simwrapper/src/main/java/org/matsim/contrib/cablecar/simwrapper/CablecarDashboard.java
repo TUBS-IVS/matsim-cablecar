@@ -35,6 +35,7 @@ import org.matsim.simwrapper.Header;
 import org.matsim.simwrapper.Layout;
 import org.matsim.simwrapper.SimWrapperConfigGroup;
 import org.matsim.simwrapper.viz.Area;
+import org.matsim.simwrapper.viz.BackgroundLayer;
 import org.matsim.simwrapper.viz.Bar;
 import org.matsim.simwrapper.viz.ColorScheme;
 import org.matsim.simwrapper.viz.GenericViz;
@@ -83,6 +84,8 @@ public final class CablecarDashboard implements Dashboard {
 	public static final String CYAN = "#00E5FF";
 	public static final String MAGENTA = "#FF2BD6";
 	public static final String VIOLET = "#9B7BFF";
+	/** The dark name plates of the stations in the Live view, under the viewer's white labels. */
+	static final String PLATE = "#14141F";
 
 	/**
 	 * Plotly applies a color array point by point, so a bar chart needs one color per bar, and a bar without one gets the
@@ -203,6 +206,14 @@ public final class CablecarDashboard implements Dashboard {
 					+ "Grey: standing in a station. The legend of the view does not apply to the cabins.";
 				v.height = 10.0;
 				v.drtTrips = extra(d, DashboardData.VEHICLES);
+				// the route under the cabins; the stations and their name plates over them
+				v.addBackgroundLayer("route", new BackgroundLayer(extra(d, DashboardData.LIVE_ROUTE))
+					.setBorderColor(plan.dashboard().cablecarColor()).setBorderWidth(5).setOpacity(0.6));
+				v.addBackgroundLayer("stations", new BackgroundLayer(extra(d, DashboardData.LIVE_STATIONS))
+					.setFill(MAGENTA).setBorderColor("#FFFFFF").setBorderWidth(2).setOnTop(true));
+				v.addBackgroundLayer("labels", new BackgroundLayer(extra(d, DashboardData.LIVE_LABELS))
+					.setFill(PLATE).setBorderColor(plan.dashboard().cablecarColor()).setBorderWidth(1).setLabel("name")
+					.setOnTop(true));
 			});
 		} else {
 			missing(layout, tab, "live-cabins", "Cabins over the day", "N.cablecar_vehicles.json.gz");

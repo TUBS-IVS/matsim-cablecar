@@ -96,6 +96,25 @@ layout:
     description: "Yellow: empty. Green: up to half the cabin capacity. Red: more than half. Grey: standing in a station. The legend of the view does not apply to the cabins."
     height: 10.0
     drtTrips: analysis/cablecar/cablecar_vehicles.json.gz
+    backgroundLayers:
+      route:
+        shapes: analysis/cablecar/cablecar_live_route.geojson
+        opacity: 0.6
+        borderWidth: 5
+        borderColor: "#00E5FF"
+      stations:
+        shapes: analysis/cablecar/cablecar_live_stations.geojson
+        fill: "#FF2BD6"
+        borderWidth: 2
+        borderColor: "#FFFFFF"
+        onTop: true
+      labels:
+        shapes: analysis/cablecar/cablecar_live_labels.geojson
+        fill: "#14141F"
+        borderWidth: 1
+        borderColor: "#00E5FF"
+        onTop: true
+        label: name
   live-waiting:
   - type: xytime
     title: "People waiting at the stations, colored by their number"
