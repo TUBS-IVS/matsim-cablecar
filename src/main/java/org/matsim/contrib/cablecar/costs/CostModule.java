@@ -40,7 +40,7 @@ import org.matsim.core.controler.AbstractModule;
 /**
  * Binds the cost analysis (design section 12): the cost parameters of {@code cablecar.costsFile} or the defaults, the
  * {@link TransitOperationAnalysis} as an event handler, the {@link CostModel} and the {@link CostAnalysis}, and the fare
- * revenue (the {@link PtFareHandler} if the fare module charges anything, else none).
+ * revenue (the {@link PtFareHandler} if the fare charges anything, a fare class included, else none).
  * {@link org.matsim.contrib.cablecar.CablecarModule} installs it with the analysis; a run without a cable car gets it from
  * {@link org.matsim.contrib.cablecar.Cablecar#install}, with {@code standalone} on, which also adds the
  * {@link CostListener} that writes the files, because there is no cable car analysis listener to do it.
@@ -66,7 +66,7 @@ public final class CostModule extends AbstractModule {
 		CablecarConfigGroup.FareParameterSet fare = ConfigUtils.addOrGetModule(getConfig(), CablecarConfigGroup.class)
 				.getFareParameters();
 		// the condition of FareModule: with it the handler is bound; without it there is nothing to ask
-		if (fare.getFare() > 0 || fare.getCablecarSurcharge() > 0) {
+		if (fare.chargesAnything()) {
 			bind(FareRevenue.class).to(PtFareRevenue.class).in(Singleton.class);
 		} else {
 			bind(FareRevenue.class).toInstance(FareRevenue.NONE);
@@ -92,8 +92,8 @@ public final class CostModule extends AbstractModule {
 				this.handler = injector.getInstance(PtFareHandler.class);
 			} else {
 				this.handler = null;
-				LOG.warn("the fare is on, but no FareModule binds the PtFareHandler as an event handler (install Cablecar.install or"
-						+ " FareModule): no fare is charged and the fare revenue of the cost files is 0");
+				LOG.warn("the fare is on, but no FareModule binds the PtFareHandler as an event handler (install CablecarModule or"
+						+ " Cablecar.install): no fare is charged and the fare revenue of the cost files is 0");
 			}
 		}
 

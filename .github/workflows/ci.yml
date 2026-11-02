@@ -22,8 +22,8 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - run: ./mvnw -B install
-      - run: ./mvnw -B -f simwrapper/pom.xml verify
+      # the contrib and the dashboard module (simwrapper/) in one reactor, see aggregator/pom.xml
+      - run: ./mvnw -B -f aggregator/pom.xml verify
 
   matsim-weekly:
     if: ${{ vars.MATSIM_WEEKLY_VERSION != '' }}
@@ -54,3 +54,18 @@ jobs:
           java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out-sample --iterations 1 --sample 0.1 2>&1 | tee out-sample.log
           grep -q "Sample 0.1: kept" out-sample.log || { echo "the sample was not applied: no 'Sample 0.1: kept' line in the log" >&2; exit 1; }
       - run: scripts/ci/check-siouxfalls-smoke.sh out-sample
+
+  python-tests:
+    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            scripts/figures/requirements.txt
+            scripts/calibration/requirements.txt
+      - run: pip install -r scripts/figures/requirements.txt -r scripts/calibration/requirements.txt
+      - run: python -m pytest scripts/figures scripts/calibration -q

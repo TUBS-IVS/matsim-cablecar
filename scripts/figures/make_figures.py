@@ -31,7 +31,8 @@ import neon
 import pttimes
 import runio
 from lineinfo import number_word
-from neon import AMBER, AXIS, BG, CYAN, GRID, LOS_COLOURS, LOS_GRADES, MAGENTA, MUTED, TEXT, TEXT2, VIOLET, WHITE
+from neon import (AMBER, AXIS, BG, CYAN, GRID, LOS_COLOURS, LOS_GRADES, MAGENTA, MUTED, TEXT, TEXT2, VIOLET, WHITE,
+                  los_bar)
 
 REPO = Path(__file__).resolve().parents[2]
 FIGURES = {}
@@ -81,6 +82,11 @@ class Run:
     @cached_property
     def events(self) -> pd.DataFrame:
         return runio.cablecar_events(self.dir, self.it)
+
+    @cached_property
+    def los(self) -> runio.AnalysisSettings:
+        """The wait and area bounds of the run's analysis (its output config, else the defaults)."""
+        return runio.analysis_settings(self.dir)
 
     @cached_property
     def stations(self) -> pd.DataFrame:
@@ -757,6 +763,16 @@ def plt_line(fig, x0, y, colour, alpha, lw):
 # Queues and level of service
 # ---------------------------------------------------------------------------------------------------------------
 
+def peak_span(run: Run, start: int) -> tuple[int, int]:
+    """The minutes of the peak window that starts at minute `start`: cablecar.evaluation.peakWindowMinutes of the run."""
+    return start, start + run.los.peak_window_minutes
+
+
+def peak_words(run: Run) -> str:
+    """The peak window as the texts name it, with its length."""
+    return f"peak window ({run.los.peak_window_minutes} min)"
+
+
 @figure("queue-day")
 def queue_day(run: Run, out: Path):
     lo, hi = run.line.hours
@@ -773,7 +789,7 @@ def queue_day(run: Run, out: Path):
         lead = f"Two queues matter: {part[0]} and {part[1]}."
     fig = neon.card(10, 4.8, "Queues over the day",
                     f"Time-weighted number of people waiting per minute at every station that boards. {lead}\nShaded: "
-                    f"the peak hour of the two busiest stops, by queue entries. Labels read station · direction.",
+                    f"the {peak_words(run)} of the two busiest stops, by queue entries. Labels read station · direction.",
                     run.footer)
     ax = fig.add_axes([0.07, 0.13, 0.80, 0.62])
     neon.style_axes(ax)
@@ -784,7 +800,7 @@ def queue_day(run: Run, out: Path):
         strong = (station, route) in run.strong
         if strong:
             peak = st.loc[(station, route), "peakHourStart"]
-            ax.axvspan(peak, peak + 60, color=run.colours[route], alpha=0.06, lw=0, zorder=0)
+            ax.axvspan(*peak_span(run, peak), color=run.colours[route], alpha=0.06, lw=0, zorder=0)
             ax.fill_between(x, m.meanWaiting.values, color=colour, alpha=0.10, lw=0, zorder=1)
             neon.glow_line(ax, x, m.meanWaiting.values, colour, lw=1.5, glow=6, layers=6)
             top = m.meanWaiting.idxmax()
@@ -806,19 +822,6 @@ def queue_day(run: Run, out: Path):
     neon.save(fig, out / "queue-day.png")
 
 
-def los_bar(ax, y, shares, height, label_min=0.06):
-    left = 0.0
-    for grade in LOS_GRADES:
-        w = shares.get(grade, 0.0)
-        if w <= 0:
-            continue
-        ax.barh(y, w, left=left, height=height, color=LOS_COLOURS[grade], edgecolor=BG, linewidth=1.5, zorder=3)
-        if w >= label_min:
-            ax.text(left + 0.012, y, f"{grade}  {w * 100:.0f} %", color=BG, fontsize=7.5, va="center", ha="left",
-                    zorder=4)
-        left += w
-
-
 @figure("los-overview")
 def los_overview(run: Run, out: Path):
     st = run.stations.set_index(["station", "route"])
@@ -838,7 +841,7 @@ def los_overview(run: Run, out: Path):
         at = [facility_label(run, s, r) for (s, r), g in grades.items() if g == worst]
         area_text = f"the area drops to {worst} at {join_words(at)}"
     fig = neon.card(10, 5.0, "Level of service per station",
-                    f"Share of waits per Flesser grade (trips under 60 min), whole day and peak hour. Right: waiting "
+                    f"Share of waits per Flesser grade (trips under 60 min), whole day and {peak_words(run)}. Right: waiting "
                     f"area per person at the largest\nqueue{against}. {benchmark}; {area_text}.", run.footer)
     ax = fig.add_axes([0.20, 0.10, 0.43, 0.60])
     neon.style_axes(ax, grid_axis=None)
@@ -854,7 +857,7 @@ def los_overview(run: Run, out: Path):
         los_bar(ax, y0 + 0.15, {g: row[f"los{g}"] for g in LOS_GRADES}, 0.22)
         los_bar(ax, y0 - 0.15, {g: row[f"peakLos{g}"] for g in LOS_GRADES}, 0.22)
         ax.text(-0.015, y0 + 0.15, "whole day", color=MUTED, fontsize=7, ha="right", va="center")
-        ax.text(-0.015, y0 - 0.15, "peak hour", color=MUTED, fontsize=7, ha="right", va="center")
+        ax.text(-0.015, y0 - 0.15, "peak window", color=MUTED, fontsize=7, ha="right", va="center")
         ax.text(0.045, y0, facility_label(run, station, route), color=TEXT, fontsize=9.5, va="center",
                 transform=mixed)
         ax.text(0.66, y0 + 0.13, f"{int(row.boardings):,} boardings", color=TEXT, fontsize=8, va="center",
@@ -876,8 +879,7 @@ def los_overview(run: Run, out: Path):
     ax.text(0.885, len(run.boarding) - 0.42, "area LOS at the peak", color=MUTED, fontsize=7, va="bottom",
             transform=mixed)
     lx = 0.20
-    bounds = ["< 5 min", "< 10", "< 15", "< 20", "< 30", "≥ 30"]
-    for grade, b in zip(LOS_GRADES, bounds):
+    for grade, b in zip(LOS_GRADES, neon.wait_bound_labels(run.los)):
         fig.patches.append(Rectangle((lx, 0.745), 0.018, 0.032, transform=fig.transFigure,
                                      facecolor=LOS_COLOURS[grade], lw=0))
         fig.text(lx + 0.009, 0.761, grade, color=BG, fontsize=7.5, ha="center", va="center")
@@ -895,7 +897,8 @@ def waits_by_minute(run: Run, out: Path):
     p = p[(p.queueEntry >= lo * 60) & (p.queueEntry < hi * 60)]
     m = minutes(run, station, route, lo, hi)
     longest = float(p["wait"].max()) if len(p) else 0.0
-    grade = LOS_GRADES[int(np.searchsorted(neon.WAIT_BOUNDS_MIN, longest / 60, side="right")) - 1]
+    bounds = neon.wait_bounds_min(run.los)
+    grade = LOS_GRADES[int(np.searchsorted(bounds, longest / 60, side="right")) - 1]
     tail = (f"Even the longest wait, {longest / 60:.1f} min, stays in grade {grade}." if longest >= 60 else
             f"Nobody waits longer than {longest:.0f} s: grade A throughout.")
     fig = neon.card(10, 4.9, "Waits against the LOS bands",
@@ -906,13 +909,13 @@ def waits_by_minute(run: Run, out: Path):
     neon.style_axes(ax, grid_axis=None)
     ymax = 12.5
     for k, grade in enumerate(LOS_GRADES[:3]):
-        y0, y1 = neon.WAIT_BOUNDS_MIN[k], min(neon.WAIT_BOUNDS_MIN[k + 1], ymax)
+        y0, y1 = bounds[k], min(bounds[k + 1], ymax)
         ax.axhspan(y0, y1, color=LOS_COLOURS[grade], alpha=0.07, lw=0, zorder=0)
         ax.axhline(y0, color=LOS_COLOURS[grade], alpha=0.35, lw=0.7, zorder=1)
         ax.add_patch(Rectangle((hi + 1.2, (y0 + y1) / 2 - 0.55), 2.2, 1.1, facecolor=LOS_COLOURS[grade], lw=0,
                                clip_on=False))
         ax.text(hi + 2.3, (y0 + y1) / 2, grade, color=BG, fontsize=9, ha="center", va="center")
-        ax.text(hi + 4.2, (y0 + y1) / 2, f"{y0}–{neon.WAIT_BOUNDS_MIN[k + 1]} min", color=MUTED, fontsize=7,
+        ax.text(hi + 4.2, (y0 + y1) / 2, f"{y0}–{bounds[k + 1]} min", color=MUTED, fontsize=7,
                 ha="left", va="center")
     x = p.queueEntry.values / 60
     colour = run.colours[route]

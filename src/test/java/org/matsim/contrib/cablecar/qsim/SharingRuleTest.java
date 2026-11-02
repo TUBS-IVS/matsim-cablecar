@@ -114,6 +114,23 @@ class SharingRuleTest {
 		assertThat(e.stillWaiting()).isEqualTo(2);
 	}
 
+	/**
+	 * K13 at a stop with a sharing rule: every call observes the stop's full waiting list, so the people behind the engine's
+	 * candidate list (cut at the 2 free seats) are first seen at their first call and count in the queue pressure at once. A
+	 * queue of 5 is at least fullFromQueue 4, so the cabin fills; the two candidates alone (q = 2, at most aloneUpToQueue 2)
+	 * would have limited it to one party of 1.
+	 */
+	@Test
+	void thePeopleBehindTheEnginesCutAreSeenAndCountInTheQueuePressure() {
+		FakeStopEngine e = FakeStopEngine.at("A", 2, constant(1.0)).withRule(rule(1, 2, 4))
+				.cabin("c1", firstStation(10, 30), 0, 0)
+				.waiting(5, 10.0);
+		e.run(10, 31, BY_VEHICLE_ID);
+		assertThat(e.firstSeen("p5")).isEqualTo(10.0);
+		assertThat(e.boardedBy("c1")).containsExactly("p1", "p2");
+		assertThat(e.summary("c1").reason()).isEqualTo(CloseReason.FULL);
+	}
+
 	@ParameterizedTest
 	@EnumSource(CallOrder.class)
 	void t25CabinAtItsLimitLeavesTheHeadToAnother(CallOrder order) {

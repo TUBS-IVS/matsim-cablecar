@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<!-- Builds the contrib (the pom.xml of the repository root) and the dashboard module (simwrapper/) in one reactor:
+	         ./mvnw -f aggregator/pom.xml verify
+	     The two modules keep their own coordinates, versions and poms; this pom is neither their parent nor published. The
+	     release (.github/workflows/release.yml) does not use it: it deploys the two modules one after the other, in two jobs. -->
+	<groupId>org.matsim.contrib</groupId>
+	<artifactId>cablecar-build</artifactId>
+	<version>0</version>
+	<packaging>pom</packaging>
+	<name>matsim-cablecar-build</name>
+
+	<properties>
+		<maven.deploy.skip>true</maven.deploy.skip>
+		<maven.install.skip>true</maven.install.skip>
+	</properties>
+
+	<modules>
+		<module>..</module>
+		<module>../simwrapper</module>
+	</modules>
+</project>

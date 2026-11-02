@@ -16,11 +16,11 @@ Build the project, add the cable car to a MATSim runner and run the two examples
 .\mvnw verify
 ```
 
-`verify` builds the project and runs the tests of the default build. The default build includes `CapacityLearningTest`, which needs the workaround for matsim-org/matsim-libs#5236, see [Known limitations](limitations.md#capacity-learning).
+`verify` builds the project and runs the tests of the default build. The CI workflow sets `-Dmatsim.preferLocalDtds=true` (through `JAVA_TOOL_OPTIONS`) so that a slow DTD server of MATSim cannot fail the build; set the same property if a local build stalls on a DTD fetch. The default build includes `CapacityLearningTest`, which needs the workaround for matsim-org/matsim-libs#5236, see [Known limitations](limitations.md#capacity-learning).
 
 ## Use as a dependency
 
-Releases are published to GitHub Packages. From v1.1.0 on, add the repository and the dependency to your `pom.xml`:
+Releases are published to GitHub Packages. From v2.0.0 on, add the repository and the dependency to your `pom.xml`:
 
 ```xml
 <repositories>
@@ -33,13 +33,27 @@ Releases are published to GitHub Packages. From v1.1.0 on, add the repository an
 <dependency>
 	<groupId>org.matsim.contrib</groupId>
 	<artifactId>cablecar</artifactId>
-	<version>1.1.0</version>
+	<version>2.0.0</version>
 </dependency>
 ```
 
 GitHub Packages needs a login even for reading. Put a `<server>` with the id `github`, your GitHub user name and a personal access token with the `read:packages` scope into `~/.m2/settings.xml`.
 
-A release is made by pushing a tag `v<version>`. The workflow `release.yml` sets the version from the tag and deploys. A release contains the jar, its sources and its javadoc. Started by hand, the workflow only builds the runner jar and deploys nothing. The dashboard module `simwrapper/` is not part of the release. It repeats the version of `pom.xml` as a literal, so change `simwrapper/pom.xml` when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
+The SimWrapper dashboard is a second artifact of the same release. Add it beside the contrib if your runs use SimWrapper. It brings SimWrapper and its dependencies, which the contrib does not need:
+
+```xml
+<dependency>
+	<groupId>org.matsim.contrib</groupId>
+	<artifactId>cablecar-simwrapper</artifactId>
+	<version>2.0.0</version>
+</dependency>
+```
+
+A run with `SimWrapperModule` and a cable car then gets the dashboard; see [Dashboard](dashboard.md).
+
+A release is made by pushing a tag `v<version>`. The workflow `release.yml` has two jobs. The first sets the version from the tag in `pom.xml` and deploys the contrib. The second starts when the first has succeeded: it sets the version in `pom.xml` and in `simwrapper/pom.xml`, builds the contrib from the tag with its test jar, and deploys the dashboard module `simwrapper/` to the same repository. The contrib's release contains the jar, its sources and its javadoc; the module's contains the jar. Started by hand, the workflow only builds the runner jar and deploys nothing. Between releases both poms hold the same `X.Y.Z-SNAPSHOT` literal, so change both when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
+
+If a release stops half way, with the contrib published and the second job failed, open the run in the Actions tab of the repository and choose "Re-run failed jobs". That repeats the second job only. "Re-run all jobs" would deploy the contrib a second time, and GitHub Packages does not overwrite a published release version. If the first job itself failed during its deploy, delete that version on the Packages page of the repository before you re-run it.
 
 ## Runner jar
 
@@ -47,14 +61,14 @@ The profile `runner` builds a single jar with all dependencies, which runs the S
 
 ```powershell
 .\mvnw -Prunner -DskipTests package
-java -jar target/cablecar-1.1.0-SNAPSHOT-runner.jar --help
+java -jar target/cablecar-2.0.0-SNAPSHOT-runner.jar --help
 ```
 
 The jar does not contain the scenario files. Run it from the repository root, or pass `--config <file>`.
 
 ## Activation
 
-Register the SBB config group before the scenario is created, add the cable car supply, then install the cable car with one call:
+Register the SBB config group before the scenario is created and add the cable car supply. Then there are two ways to put the cable car on the controller. The short one is the convenience helper `Cablecar.install`, which plays the part that `DrtControlerCreator` plays for DRT:
 
 ```java
 Config config = ConfigUtils.loadConfig(path, new CablecarConfigGroup(), new SBBTransitConfigGroup());
@@ -65,7 +79,7 @@ Cablecar.install(controler);
 controler.run();
 ```
 
-`Cablecar.install(controler)` does three things, which a runner can also do by hand:
+The other is the MATSim way, as with the contribs of matsim-libs: install the modules yourself. These three lines are what `Cablecar.install(controler)` does for a scenario with a cable car:
 
 ```java
 controler.addOverridingModule(new SBBTransitModule());
@@ -73,7 +87,9 @@ controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule()
 controler.addOverridingModule(new CablecarModule());
 ```
 
-SwissRailRaptor, the router, is MATSim's default and needs no step of its own. SBB's deterministic transit engine is not the default: it comes with the `sbb-extensions` contrib, `SBBTransitModule` only installs it, and the QSim components select it. Without that second line MATSim's own transit engine would drive the cabins on the network, and the cable car stop handler factory refuses to start.
+SwissRailRaptor, the router, is MATSim's default and needs no step of its own. SBB's deterministic transit engine is not the default: it comes with the `sbb-extensions` contrib, `SBBTransitModule` only installs it, and the QSim components select it. Without that second line MATSim's own transit engine would drive the cabins on the network, and the cable car stop handler factory refuses to start with a message that names both ways. `Cablecar.install` also selects the QSim component `CablecarQSimModule.STOP_HANDLER_LOG`, which only logs the handler counts at the end of each iteration; add it to the QSim components by hand if you want that log.
+
+`CablecarModule` is driven by the `cablecar` config group: what it binds follows the parameters there, as described in [Configuration](configuration.md). It brings the fare (`FareModule`, which binds nothing with the fare off) and the workaround for matsim-org/matsim-libs#5236 (`RaptorOccupancyFixModule`, active with capacity constraints only) with it, so a cable car run needs no other cable car module (do not add `FareModule` next to it). `Cablecar.install` adds `CablecarModule` itself: use either of the two, not both; with both the run stops at its start with "CablecarModule is installed twice; use either Cablecar.install or CablecarModule". It needs the cable car supply in the scenario: without `CablecarSupplyBuilder.addCablecars(scenario)` the run stops at its start with a message that says so and names `cablecar.cablecarFile`. For a scenario without a cable car (a base run, for example) leave the module out; `Cablecar.install` then installs only the fare, the bus costs and the workaround.
 
 `CablecarModule` checks the configuration again, binds the specification and the keyed service time draws, and replaces the transit stop handler factory: cable car vehicles get the cable car stop handler, every other vehicle the default handler (`ComplexTransitStopHandlerFactory`); a custom stop handler factory you set for other vehicles is replaced. Loading the config group alone changes nothing. The module also installs the events analysis and the trajectory exporter, see [Analysis](analysis.md) and [Visualization](visualization.md).
 
@@ -149,26 +165,11 @@ $env:MAVEN_OPTS = '-Xmx8g'
 .\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls" "-Dexec.args=--output output/siouxfalls-example --iterations 100"
 ```
 
-Command line, the protocol of the calibration scripts:
+`RunCablecarSiouxFalls` is a `MATSimApplication` (MATSim's command line for scenarios, built on picocli, as in matsim-berlin's `OpenBerlinScenario`). Its command line is the protocol of the calibration scripts. The options (`--config`, `--output`, `--iterations`, `--cablecar`, `--no-cablecar`, `--yaml`, `--plans`, `--runId`, `--sample`, `--config:<module>.<param>=<value>` and the MATSimApplication ones) are described in [Configuration](configuration.md#command-line).
 
-```
-[run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
-      [--runId <id>] [--sample <f>] --iterations <n> [--config:<module>.<param>=<value> ...]
-```
+The config file wins over the runner. Before it reads the file, the runner sets `controller.overwriteFiles` to `deleteDirectoryIfExists`, `controller.compressionType` to `gzip`, `controller.writeEventsInterval` and `controller.writePlansInterval` to 50 and `cablecar.writeAnalysisInterval` to 10; a value the config file gives replaces each of them (`scenarios/siouxfalls/config.xml` sets the two intervals to 50 and leaves the rest to the runner). After the file the runner sets the values of its own options (`--cablecar`, `--plans`, `--sample`; `--sample` sets the values listed in [Samples](samples.md)) and what the cable car needs: `transit.routingAlgorithmType` as the file has it (`SwissRailRaptor`, the default of MATSim 2026, unless the file names another, which the log warns about), and `cablecar` added to the modes the file lists in `SBBPt.deterministicServiceModes` (the other modes stay; the log says when it extends the file's list). Then MATSimApplication applies, in this order, the `--yaml` file, the `--config:` overrides, and `--iterations`, `--output` and `--runId`; each step wins over the ones before it. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
 
-| Option | Meaning |
-|---|---|
-| `run` | A leading `run` is accepted and ignored. |
-| `--config <file>` | The MATSim config, default `scenarios/siouxfalls/config.xml`. |
-| `--cablecar <file>` | The cable car file, replaces `cablecarFile` of the `cablecar` module. |
-| `--no-cablecar` | Runs without a cable car. The fare of the config stays, so this is the base run of a calibration with prices but without the cable car. Not combinable with `--cablecar`. |
-| `--yaml <file>` | Sets the mode constants from `scoring.scoringParameters[0].modeParams[]` (`mode`, `constant`). |
-| `--plans <file>` | The input plans file, replaces `plans.inputPlansFile`. |
-| `--runId <id>` | Run id; it prefixes the output files. |
-| `--sample <f>` | Runs a population sample *f*, 0.001 to 1, for example `--sample 0.1`. See [Samples](samples.md). |
-| `--config:<module>.<param>=<value>` | Sets any config parameter, applied last. |
-
-The output is written as gzip. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+Besides `run`, MATSimApplication offers the commands `gui` (the MATSim GUI), `help <command>` and `generate-completion` (a bash/zsh completion script). A wrong option or value, or a refused `--yaml` or `--config:` value, stops the runner before the simulation with a non-zero exit code.
 
 The prices of the config are the v2 prices of design section 9: car `monetaryDistanceRate` -0.00015, a pt fare of 1.5 per trip (`cablecar` module, parameter set `fare`), and the mode constants car -0.246 and pt 0.052. The constants are start values for the calibration (section 9.4), not calibrated ones. See [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
 
@@ -185,6 +186,9 @@ Everything goes to the directory given by `--output`, the controller output dire
 | `cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv` and the charts `cablecar_stats_*_<line>.png` | Output directory | The files in every iteration. The charts in the last iteration and every `controller.createGraphsInterval`-th iteration, once the run has two iterations. See [Analysis](analysis.md#over-the-iterations). |
 | `N.cablecar_stations.csv`, `N.cablecar_queue_per_minute.csv`, `N.cablecar_passengers.csv.gz`, `N.cablecar_trajectories.json` | `ITERS/it.N/` | In the first iteration, in the last one as the controller reports it (also after an early end by a termination criterion) and every `cablecar.writeAnalysisInterval`-th iteration. Not at all if the interval is 0. |
 | `N.cablecar_boardings.csv`, `N.cablecar_waits.csv`, `N.cablecar_section_loads.csv`, `N.cablecar_transfers.csv`, `N.cablecar_od.csv`, `N.cablecar_operation.csv` and the charts `N.cablecar_*_<line>.png` | `ITERS/it.N/` | The files in the same iterations as the files above. The charts in those iterations that `controller.createGraphsInterval` also selects. See [Analysis](analysis.md#one-day-in-detail). |
+| `output_cablecarCosts.xml` | Output directory | Once at startup. The effective cost parameters of the run; the re-analysis reads them. See [Costs](costs.md). |
+| `N.cablecar_costs.csv`, `N.cablecar_energy.csv` | `ITERS/it.N/` | In the same iterations as the other day files; not with `cablecar.analysis` off. See [Costs](costs.md#output-files). |
+| `N.cablecar_vehicles.json.gz` | `ITERS/it.N/` | In the same iterations as the trajectories; the cabin animation of the [dashboard](dashboard.md). |
 | `N.events.xml.zst` and `output_events.xml.zst` | `ITERS/it.N/` and the output directory | As `controller.writeEventsInterval` says. The analysis files do not depend on it. |
 
 The grid runner also copies `grid-cablecar.xml` into the output directory and points the config to the copy.

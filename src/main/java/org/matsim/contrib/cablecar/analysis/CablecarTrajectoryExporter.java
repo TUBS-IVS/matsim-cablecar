@@ -19,8 +19,8 @@
 
 package org.matsim.contrib.cablecar.analysis;
 
-import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -50,6 +50,7 @@ import org.matsim.core.api.experimental.events.handler.VehicleArrivesAtFacilityE
 import org.matsim.core.api.experimental.events.handler.VehicleDepartsAtFacilityEventHandler;
 import org.matsim.core.config.Config;
 import org.matsim.core.utils.geometry.CoordinateTransformation;
+import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 import org.matsim.vehicles.Vehicle;
 
@@ -154,7 +155,9 @@ public final class CablecarTrajectoryExporter implements VehicleArrivesAtFacilit
 		collection.put("type", "FeatureCollection");
 		collection.put("features", features);
 		try {
-			new ObjectMapper().writeValue(new File(file), collection);
+			try (OutputStream out = IOUtils.getOutputStream(IOUtils.getFileUrl(file), false)) {
+				new ObjectMapper().writeValue(out, collection);
+			}
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot write " + file, e);
 		}

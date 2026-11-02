@@ -28,6 +28,7 @@ import org.apache.logging.log4j.Logger;
 
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRowSink;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.Result;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.costs.CostAnalysis;
 import org.matsim.contrib.cablecar.costs.CostModel;
 import org.matsim.contrib.cablecar.costs.CostWriter;
@@ -54,6 +55,9 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification;
  * <li>in an iteration that is {@code writing}, the v1 files, the cabin trajectories, the vehicle animation and the six day CSVs are written,
  * and with {@code charts} on the six day charts.</li>
  * </ul>
+ * The {@link AnalysisSettings} give the bounds, the peak window and the bin of the files, and switch the passenger file, the
+ * trajectories and the vehicle animation off one by one ({@code cablecar.writePassengerFile}, {@code writeTrajectories},
+ * {@code writeVehicleAnimation}; all on by default).
  * The caller sends the events of the iteration to the analyses and the trajectory exporter between
  * {@link #startIteration} and {@link #finishIteration}.
  *
@@ -86,6 +90,7 @@ public final class CablecarIterationWriter {
 	private final CablecarStatsWriter stats;
 	private final CostAnalysis costs;
 	private final CostWriter costWriter;
+	private final AnalysisSettings settings;
 
 	private boolean writing;
 	private PassengerFile passengers;
@@ -93,8 +98,9 @@ public final class CablecarIterationWriter {
 
 	public CablecarIterationWriter(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
 			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
-			CostAnalysis costs, String delimiter, Files files) {
+			CostAnalysis costs, String delimiter, Files files, AnalysisSettings settings) {
 		this.analysis = analysis;
+		this.settings = settings;
 		this.rides = rides;
 		this.operation = operation;
 		this.trajectories = trajectories;
@@ -106,7 +112,10 @@ public final class CablecarIterationWriter {
 		this.costWriter = new CostWriter(delimiter);
 	}
 
-	/** Clears the analyses and, if {@code writing}, opens the passenger file. The events of the iteration follow. */
+	/**
+	 * Clears the analyses and, if {@code writing}, opens the passenger file (if {@code writePassengerFile} is on). The events of
+	 * the iteration follow.
+	 */
 	public void startIteration(int iteration, boolean writing) {
 		this.writing = writing;
 		// in every iteration: the ride analysis takes its mode baseline from its first call
@@ -118,15 +127,19 @@ public final class CablecarIterationWriter {
 		PassengerRowSink sink = PassengerRowSink.NONE;
 		waits = null;
 		if (writing) {
-			PassengerFile file = CablecarReportWriter.openPassengers(
-					files.iteration(iteration, CablecarReportWriter.PASSENGERS_FILE), delimiter);
-			WaitBins bins = new WaitBins(spec);
-			passengers = file;
+			WaitBins bins = new WaitBins(spec, settings);
 			waits = bins;
-			sink = row -> {
-				file.accept(row);
-				bins.accept(row);
-			};
+			if (settings.writePassengerFile()) {
+				PassengerFile file = CablecarReportWriter.openPassengers(
+						files.iteration(iteration, CablecarReportWriter.PASSENGERS_FILE), delimiter);
+				passengers = file;
+				sink = row -> {
+					file.accept(row);
+					bins.accept(row);
+				};
+			} else {
+				sink = bins;
+			}
 		}
 		analysis.startIteration(iteration, sink);
 	}
@@ -143,18 +156,20 @@ public final class CablecarIterationWriter {
 					+ " {} s.", iteration, endTime);
 		}
 		Result result = analysis.finish(endTime);
-		if (analysis.lateEvents() > 0 || analysis.unmatchedEvents() > 0) {
-			LOG.warn("Cable car analysis, iteration {}: {} late events (minute already closed, skipped entirely)"
-					+ " and {} unmatched events (dropped).", iteration, analysis.lateEvents(), analysis.unmatchedEvents());
+		if (analysis.lateEvents() > 0 || analysis.shiftedChangePoints() > 0 || analysis.unmatchedEvents() > 0) {
+			LOG.warn("Cable car analysis, iteration {}: {} of {} events late (their minute already closed; still handled), {} queue"
+					+ " changes counted from the time the queue curve had reached instead of their own, and {} unmatched events"
+					+ " (dropped).", iteration, analysis.lateEvents(), analysis.checkedEvents(), analysis.shiftedChangePoints(),
+					analysis.unmatchedEvents());
 		}
 		CablecarRideAnalysis.Result rideResult = rides.finish();
 		CablecarOperationAnalysis.Result operationResult = operation.finish();
-		if (writing) {
+		if (passengers != null) {
 			// closed before anything that may throw, so that the file is never left truncated
 			passengers.close();
 			passengers = null;
 		}
-		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(result.measures(), spec);
+		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(result.measures(), spec, settings);
 
 		CostModel.Result costResult = costs == null ? null : costs.finish(rideResult, operationResult);
 		Map<String, CostModel.LineCosts> costsByLine = new HashMap<>();
@@ -167,7 +182,7 @@ public final class CablecarIterationWriter {
 				files.output(CablecarStatsWriter.MODE_SHIFT_FILE));
 		List<IterationKpis> history = stats.history();
 		if (charts && history.size() >= 2) {
-			CablecarCharts.writeStatsCharts(history, spec, files::output);
+			CablecarCharts.writeStatsCharts(history, spec, files::output, settings);
 		}
 
 		if (!writing) {
@@ -177,11 +192,16 @@ public final class CablecarIterationWriter {
 				delimiter);
 		CablecarReportWriter.writeQueuePerMinute(evaluations,
 				files.iteration(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE), delimiter);
-		trajectories.write(files.iteration(iteration, CablecarTrajectoryExporter.FILE));
-		trajectories.writeVehicles(files.iteration(iteration, CablecarVehicleAnimationWriter.FILE));
+		if (settings.writeTrajectories()) {
+			trajectories.write(files.iteration(iteration, CablecarTrajectoryExporter.FILE));
+		}
+		if (settings.writeVehicleAnimation()) {
+			trajectories.writeVehicles(files.iteration(iteration, CablecarVehicleAnimationWriter.FILE));
+		}
 		CablecarDayWriter.writeBoardings(rideResult, files.iteration(iteration, CablecarDayWriter.BOARDINGS_FILE),
-				delimiter);
-		CablecarDayWriter.writeWaits(waits.bins(), files.iteration(iteration, CablecarDayWriter.WAITS_FILE), delimiter);
+				delimiter, settings);
+		CablecarDayWriter.writeWaits(waits.bins(), files.iteration(iteration, CablecarDayWriter.WAITS_FILE), delimiter,
+				settings);
 		CablecarDayWriter.writeSectionLoads(operationResult,
 				files.iteration(iteration, CablecarDayWriter.SECTION_LOADS_FILE), delimiter);
 		CablecarDayWriter.writeTransfers(rideResult, files.iteration(iteration, CablecarDayWriter.TRANSFERS_FILE),
@@ -195,7 +215,7 @@ public final class CablecarIterationWriter {
 		}
 		if (charts) {
 			CablecarCharts.writeDayCharts(iteration, spec, evaluations, rideResult, waits.bins(), operationResult,
-					name -> files.iteration(iteration, name));
+					name -> files.iteration(iteration, name), settings);
 		}
 		waits = null;
 	}

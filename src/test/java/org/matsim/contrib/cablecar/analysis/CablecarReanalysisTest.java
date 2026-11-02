@@ -20,23 +20,34 @@ package org.matsim.contrib.cablecar.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.CablecarModule;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
-import org.matsim.contrib.cablecar.fare.FareModule;
+import org.matsim.contrib.cablecar.costs.CostModel;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
@@ -50,7 +61,10 @@ class CablecarReanalysisTest {
 	private static final List<String> OVER_ITERATION = List.of("cablecar_stats.csv", "cablecar_station_stats.csv",
 			"cablecar_mode_shift.csv");
 
-	/** Per iteration: three v1 files, passengers, trajectories, the vehicle animation, the six day CSVs and the two cost files. */
+	/**
+	 * Per iteration: three v1 files, passengers, trajectories, the vehicle animation, the six day CSVs and the two cost
+	 * files.
+	 */
 	private static final int FILES_PER_ITERATION = 13;
 
 	@RegisterExtension
@@ -80,19 +94,46 @@ class CablecarReanalysisTest {
 		assertThat(Files.readString(run.resolve("ITERS/it.1/1.cablecar_stations.csv"))).contains(";12;");
 	}
 
-	/** The reanalysis binds no fare handler: the money events of the run are not thrown again, and no file holds them. */
+	/**
+	 * The reanalysis charges the fares again only for the fare revenue of the cost files: its fare handler's money events go
+	 * nowhere, so every file equals the live one, the fare revenue of all lines adds up to the money the run's events
+	 * charged (not twice that), and no events or money file is written.
+	 */
 	@Test
-	void theReanalysisAddsNoMoneyEvents() throws IOException {
+	void theReanalysisChargesTheFaresOnlyForTheRevenue() throws IOException {
 		Path run = liveRun("fare", null, ";", 13, 1.5);
-		assertThat(eventsText(run.resolve("ITERS/it.1/1.events.xml.zst"))).contains("type=\"personMoney\"");
+		String events = eventsText(run.resolve("ITERS/it.1/1.events.xml.zst"));
+		double charged = moneyCharged(events);
+		assertThat(charged).as("the run charged fares").isPositive();
 		Path out = Path.of(utils.getOutputDirectory(), "re-fare");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+		assertThat(fareRevenueOfAllLines(out.resolve("it.1/1.cablecar_costs.csv"))).isCloseTo(charged, within(1e-9));
 		try (Stream<Path> files = Files.walk(out)) {
 			assertThat(files.filter(Files::isRegularFile).map(p -> p.getFileName().toString().toLowerCase()))
 				.noneMatch(n -> n.contains("event") || n.contains("money"));
 		}
+	}
+
+	/** The money that the {@code personMoney} events of an events file charged, as a positive amount. */
+	private static double moneyCharged(String events) {
+		Matcher money = Pattern.compile("<event [^>]*type=\"personMoney\"[^>]*>").matcher(events);
+		double charged = 0;
+		while (money.find()) {
+			Matcher amount = Pattern.compile("amount=\"([^\"]+)\"").matcher(money.group());
+			assertThat(amount.find()).isTrue();
+			charged -= Double.parseDouble(amount.group(1));
+		}
+		return charged;
+	}
+
+	/** The sum of {@code fareRevenue} over the rows of a {@code ;}-delimited cost file. */
+	private static double fareRevenueOfAllLines(Path costs) throws IOException {
+		List<String> lines = Files.readAllLines(costs);
+		int column = List.of(lines.getFirst().split(";", -1)).indexOf("fareRevenue");
+		assertThat(column).isNotNegative();
+		return lines.stream().skip(1).mapToDouble(l -> Double.parseDouble(l.split(";", -1)[column])).sum();
 	}
 
 	private static String eventsText(Path file) throws IOException {
@@ -131,7 +172,7 @@ class CablecarReanalysisTest {
 					</cablecar>
 				</costParameters>""");
 		Path run = liveRun("usercosts", null, ";", 13, 0, 1.0, user);
-		assertThat(Files.readString(run.resolve("output_cablecar-costs.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
+		assertThat(Files.readString(run.resolve("output_cablecarCosts.xml"))).contains("name=\"staffCostPerHour\" value=\"99.0\"");
 		Path out = Path.of(utils.getOutputDirectory(), "re-usercosts");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
@@ -140,7 +181,10 @@ class CablecarReanalysisTest {
 		assertThat(Files.mismatch(run.resolve("ITERS/it.1/1.cablecar_energy.csv"), out.resolve("it.1/1.cablecar_energy.csv"))).isEqualTo(-1L);
 	}
 
-	/** A run from before the file existed: the reanalysis falls back to the shipped defaults with a warning, and does not fail. */
+	/**
+	 * A run from before the file existed: the reanalysis falls back to the shipped defaults with a warning, and does not
+	 * fail.
+	 */
 	@Test
 	void withoutTheCostParametersFileTheReanalysisUsesTheDefaults() throws IOException {
 		Path user = Path.of(utils.getOutputDirectory(), "user-costs2.xml");
@@ -152,13 +196,73 @@ class CablecarReanalysisTest {
 					</cablecar>
 				</costParameters>""");
 		Path run = liveRun("oldrun", null, ";", 13, 0, 1.0, user);
-		Files.delete(run.resolve("output_cablecar-costs.xml"));
+		Files.delete(run.resolve("output_cablecarCosts.xml"));
 		Path out = Path.of(utils.getOutputDirectory(), "re-oldrun");
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
 		double liveStaff = staffOfL1(run.resolve("ITERS/it.1/1.cablecar_costs.csv"));
 		double reanalysedStaff = staffOfL1(out.resolve("it.1/1.cablecar_costs.csv"));
 		assertThat(liveStaff / reanalysedStaff).as("99 USD/h against the default 33.3").isCloseTo(99.0 / 33.3, org.assertj.core.api.Assertions.within(1e-9));
+	}
+
+	/**
+	 * A run from before v2 may have routes with different headways, which the validator now refuses. The reanalysis builds the
+	 * cost model without the validator: it leaves that line's cost and energy rows out, warns once, and writes the other files.
+	 */
+	@Test
+	void aLineWithRoutesOfDifferentHeadwaysIsLeftOutOfTheCostsWithAWarning() throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "mixed", "grid-cablecar.xml");
+		config.controller().setWriteEventsInterval(1);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), "mixed");
+		// the run's own copy of the specification, which the reanalysis prefers; its routes get 12 s and 20 s
+		Path specification = run.resolve("output_cablecar.xml");
+		String xml = Files.readString(specification);
+		Matcher second = Pattern.compile("(<route id=\"CA\"[^>]*headwaySeconds=\")12[.]0\"").matcher(xml);
+		assertThat(second.find()).as("the route CA of the written specification").isTrue();
+		Files.writeString(specification, xml.substring(0, second.end(1)) + "20.0\"" + xml.substring(second.end()));
+
+		Path out = Path.of(utils.getOutputDirectory(), "re-mixed");
+		List<String> warnings = new ArrayList<>();
+		try (Capture capture = new Capture(warnings)) {
+			CablecarReanalysis.reanalyse(run, List.of(0), out);
+		}
+
+		assertThat(warnings).filteredOn(m -> m.contains("HEADWAY")).hasSize(1).allSatisfy(m -> assertThat(m).contains("line L1"));
+		assertThat(out.resolve("it.0/0.cablecar_stations.csv")).exists();
+		assertThat(out.resolve("cablecar_stats.csv")).exists();
+		assertThat(Files.readAllLines(out.resolve("it.0/0.cablecar_costs.csv")).stream().filter(l -> l.startsWith("cablecar;")))
+				.as("cost rows of the cable car line").isEmpty();
+		assertThat(Files.readAllLines(out.resolve("it.0/0.cablecar_energy.csv"))).as("only the header").hasSize(1);
+	}
+
+	/** Collects the warnings that {@link CostModel} logs. */
+	private static final class Capture extends AbstractAppender implements AutoCloseable {
+
+		private final List<String> messages;
+		private final LoggerContext context = (LoggerContext) LogManager.getContext(false);
+
+		Capture(List<String> messages) {
+			super("reanalysisCostModelCapture", null, null, true, Property.EMPTY_ARRAY);
+			this.messages = messages;
+			start();
+			context.getConfiguration().addAppender(this);
+			context.getConfiguration().getLoggerConfig(CostModel.class.getName()).addAppender(this, Level.WARN, null);
+			context.updateLoggers();
+		}
+
+		@Override
+		public void append(LogEvent event) {
+			messages.add(event.getMessage().getFormattedMessage());
+		}
+
+		@Override
+		public void close() {
+			context.getConfiguration().getLoggerConfig(CostModel.class.getName()).removeAppender(getName());
+			context.updateLoggers();
+			stop();
+		}
 	}
 
 	private static double staffOfL1(Path costs) throws IOException {
@@ -214,6 +318,127 @@ class CablecarReanalysisTest {
 		assertThat(out).doesNotExist();
 	}
 
+	/**
+	 * The settings of the analysis come from the run's output config (here a bin of 30 min), so the files still equal the live
+	 * ones; a {@code --config:} argument overrides them.
+	 */
+	@Test
+	void theReanalysisTakesTheSettingsOfTheRunAndTheOverrides() throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "bin30", "fixture-6seat.xml");
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getEvaluationParameters().setBinMinutes(30);
+		config.controller().setLastIteration(1);
+		config.controller().setWriteEventsInterval(1);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), "bin30");
+
+		Path same = Path.of(utils.getOutputDirectory(), "re-same");
+		CablecarReanalysis.main(new String[] { "--run", run.toString(), "--iterations", "0,1", "--out", same.toString() });
+		assertThat(compare(run, same, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+
+		Path other = Path.of(utils.getOutputDirectory(), "re-other");
+		CablecarReanalysis.main(new String[] { "--run", run.toString(), "--iterations", "1", "--out", other.toString(),
+			"--config:cablecar.evaluation[*=*].binMinutes=60", "--config:cablecar.writePassengerFile=false" });
+		assertThat(other.resolve("it.1/1.cablecar_passengers.csv.gz")).doesNotExist();
+		List<String> times = Files.readAllLines(other.resolve("it.1/1.cablecar_boardings.csv")).stream().skip(1)
+			.map(line -> line.split(";")[4]).distinct().toList();
+		assertThat(times).isNotEmpty().allMatch(t -> t.endsWith(":00:00"));
+	}
+
+	/** An override that the config refuses (a sample size of 0) fails before anything is written, and the message names it. */
+	@Test
+	void anInvalidOverrideFailsAndNamesTheParameter() throws IOException {
+		Path run = liveRun("badoverride", null, ";");
+		Path out = Path.of(utils.getOutputDirectory(), "re-badoverride");
+		assertThatThrownBy(() -> CablecarReanalysis.reanalyse(run, List.of(0), out, List.of("--config:cablecar.sampleSize=0")))
+				.hasMessageContaining("sampleSize");
+		assertThat(out.resolve("it.0")).doesNotExist();
+	}
+
+	/**
+	 * A relative {@code modeShiftBaselineTrips} is resolved against the directory of the config file, and the config keeps it as
+	 * it was given, so the output config holds the same relative path. The reanalysis resolves it against the directory of the
+	 * run's {@code output_config.xml}; given there, relative to the run directory, it finds the same baseline and its files
+	 * equal the live ones (K2).
+	 */
+	@Test
+	void aRelativeBaselineIsResolvedAndTheReanalysisFindsIt() throws IOException {
+		baselineRoundTrip("relative", "reference");
+	}
+
+	/** The same with a space in the baseline's path and in the run directory (K2 review). */
+	@Test
+	void aBaselineWithASpaceInItsPathIsFoundByTheReanalysis() throws IOException {
+		baselineRoundTrip("spacey run", "reference trips");
+	}
+
+	/**
+	 * A baseline that is a URL already, with a plain or an encoded space, is left as written in the config and resolved at the
+	 * read site to the same file, which the analysis reads.
+	 */
+	@Test
+	void aBaselineThatIsAUrlAlreadyIsLeftAsWrittenAndRead() throws IOException {
+		Path dir = Files.createDirectories(Path.of(utils.getOutputDirectory(), "with space"));
+		Path trips = dir.resolve("output_trips.csv");
+		Files.writeString(trips, "person;trip_number;main_mode\nfixed_0;1;car\n");
+		String encoded = trips.toUri().toURL().toString();
+		for (String written : List.of(encoded, encoded.replace("%20", " "))) {
+			Config config = ConfigUtils.createConfig();
+			config.setContext(Path.of(utils.getOutputDirectory(), "elsewhere", "config.xml").toUri().toURL());
+			CablecarConfigGroup.EvaluationParameterSet evaluation = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
+					.getEvaluationParameters();
+			evaluation.setModeShiftBaselineTrips(written);
+			AnalysisSettings settings = AnalysisSettings.of(config);
+			assertThat(evaluation.getModeShiftBaselineTrips()).as(written).isEqualTo(written);
+			assertThat(CablecarRideAnalysis.readReferenceTrips(settings.modeShiftBaselineTrips().orElseThrow())).as(written).hasSize(1);
+		}
+	}
+
+	private void baselineRoundTrip(String name, String referenceDirectory) throws IOException {
+		Path input = Files.createDirectories(Path.of(utils.getOutputDirectory(), name + "-input", referenceDirectory));
+		Path trips = input.resolve("output_trips.csv.gz");
+		try (java.io.Writer out = new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(Files.newOutputStream(trips)),
+				java.nio.charset.StandardCharsets.UTF_8)) {
+			StringBuilder rows = new StringBuilder("person;trip_number;main_mode\n");
+			for (int i = 0; i < 6; i++) {
+				rows.append("fixed_").append(i).append(";1;car\n");
+			}
+			out.write(rows.toString());
+		}
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "fixture-6seat.xml");
+		config.controller().setLastIteration(1);
+		config.controller().setWriteEventsInterval(1);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 13, 0.0, 0.0, "fixed_");
+		// the scenario is loaded: from here the config file lies in relative-input
+		config.setContext(input.getParent().resolve("config.xml").toUri().toURL());
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getEvaluationParameters()
+			.setModeShiftBaselineTrips(referenceDirectory + "/output_trips.csv.gz");
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), name);
+		List<String> modes = Files.readAllLines(run.resolve("cablecar_mode_shift.csv"));
+		assertThat(String.join("\n", modes)).contains(";car;").contains(";unknown;");
+		// the config is not rewritten: the output config names the baseline as the config did
+		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getEvaluationParameters().getModeShiftBaselineTrips())
+			.isEqualTo(referenceDirectory + "/output_trips.csv.gz");
+		assertThat(Files.readString(run.resolve("output_config.xml")))
+			.contains("value=\"" + referenceDirectory + "/output_trips.csv.gz\"");
+
+		// from the run directory, where output_config.xml lies, the relative path names another file: the reanalysis stops
+		Path out = Path.of(utils.getOutputDirectory(), name + "-re");
+		assertThatThrownBy(() -> CablecarReanalysis.reanalyse(run, List.of(0, 1), out))
+			.hasMessageContaining("modeShiftBaselineTrips").hasMessageContaining("--config:cablecar.evaluation[*=*].modeShiftBaselineTrips");
+		assertThat(out.resolve("output_config.xml")).doesNotExist();
+
+		// given relative to the run directory, it is resolved against the context of the output config
+		String fromRun = "../" + name + "-input/" + referenceDirectory + "/output_trips.csv.gz";
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out,
+			List.of("--config:cablecar.evaluation[*=*].modeShiftBaselineTrips=" + fromRun));
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+	}
+
 	/** A grid run of two iterations with events in both; returns its directory. */
 	private Path liveRun(String name, String runId, String delimiter) throws IOException {
 		return liveRun(name, runId, delimiter, 13);
@@ -254,10 +479,11 @@ class CablecarReanalysisTest {
 		config.global().setDefaultDelimiter(delimiter);
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", travelers, 0.0, 0.0, "fixed_");
-		SimulationRun.run(scenario, new CablecarModule(), new FareModule());
+		// CablecarModule brings the fare module with it
+		SimulationRun.run(scenario, new CablecarModule());
 		Path run = Path.of(utils.getOutputDirectory(), name);
 		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml
-		CablecarWriter.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
+		CablecarWriterXMLv1.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
 				run.resolve("cablecar.xml").toString());
 		return run;
 	}

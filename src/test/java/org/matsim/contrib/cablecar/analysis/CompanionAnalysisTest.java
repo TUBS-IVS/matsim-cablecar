@@ -36,6 +36,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.ActivityEndEvent;
@@ -95,7 +96,7 @@ class CompanionAnalysisTest {
 		Id<TransitStopFacility> b = facility("cc_AB_B");
 		String cabin = "cc_AB_0";
 		Id<Person> p1 = person("p1");
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat.xml")));
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat.xml")), AnalysisSettings.DEFAULTS);
 		List<PassengerRow> rows = new ArrayList<>();
 		analysis.startIteration(0, rows::add);
 		process(analysis,
@@ -152,7 +153,7 @@ class CompanionAnalysisTest {
 		Id<TransitStopFacility> a = facility("cc_AB_A");
 		Id<TransitStopFacility> b = facility("cc_AB_B");
 		Id<Person> p1 = person("p1");
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat.xml")));
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat.xml")), AnalysisSettings.DEFAULTS);
 		List<PassengerRow> rows = new ArrayList<>();
 		analysis.startIteration(0, rows::add);
 		process(analysis,
@@ -199,7 +200,7 @@ class CompanionAnalysisTest {
 		Id<TransitStopFacility> b = facility("cc_AC_B");
 		Id<TransitStopFacility> c = facility("cc_AC_C");
 		Scenario scenario = scenario("grid-cablecar.xml");
-		CablecarRideAnalysis analysis = new CablecarRideAnalysis(index(scenario), scenario);
+		CablecarRideAnalysis analysis = new CablecarRideAnalysis(index(scenario), scenario, AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0);
 		Id<Person> x1 = person("x1");
 		Id<Person> mate = companion("x1", 1);
@@ -260,7 +261,7 @@ class CompanionAnalysisTest {
 		Id<TransitStopFacility> b = facility("cc_AC_B");
 		String cabin = "cc_AC_0";
 		Scenario scenario = scenario("grid-cablecar.xml");
-		CablecarRideAnalysis analysis = new CablecarRideAnalysis(index(scenario), scenario);
+		CablecarRideAnalysis analysis = new CablecarRideAnalysis(index(scenario), scenario, AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0);
 		Id<Person> x1 = person("x1");
 		process(analysis,
@@ -332,7 +333,7 @@ class CompanionAnalysisTest {
 		Id<TransitStopFacility> b = facility("cc_AB_B");
 		String cabin = "cc_AB_0";
 		Id<Person> p1 = person("p1");
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(CreateCablecarGridExample.createScenario(config)));
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(CreateCablecarGridExample.createScenario(config)), AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0, row -> {
 		});
 		process(analysis,
@@ -372,7 +373,7 @@ class CompanionAnalysisTest {
 		Id<TransitStopFacility> b = facility("cc_AC_B");
 		Id<TransitStopFacility> c = facility("cc_AC_C");
 		Scenario scenario = scenario("grid-cablecar.xml");
-		CablecarRideAnalysis analysis = new CablecarRideAnalysis(index(scenario), scenario);
+		CablecarRideAnalysis analysis = new CablecarRideAnalysis(index(scenario), scenario, AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0);
 		Id<Person> x1 = person("x1");
 		process(analysis,

@@ -10,31 +10,35 @@ A cost model observes only. Nothing in it enters the agents' scores.
 
 The defaults ship with the contrib as the resource `cablecar/cablecar-costs.xml`. The config parameter `cablecar.costsFile` (relative to the config file) points to a user file. The user file replaces the defaults key by key; everything it does not mention keeps the default value. `CostParametersReader.read(url)` reads both and returns a `CostParameters`.
 
+The format has version 1. Its DTD is `cablecar_costs_v1.dtd`, which the contrib ships in `src/main/resources/dtd/` (on the classpath as `dtd/cablecar_costs_v1.dtd`). The shipped defaults and `output_cablecarCosts.xml` declare it with `<!DOCTYPE costParameters SYSTEM "cablecar_costs_v1.dtd">`, and a user file may. The reader validates a file that declares it against the DTD, as the readers of MATSim do, with the DTD from the classpath. The DTD gives the elements and the names of their attributes and makes every attribute optional, so the content problems below are still all reported together. A file without the DOCTYPE is read without the DTD. A file that declares another DTD is a format error.
+
 ```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE costParameters SYSTEM "cablecar_costs_v1.dtd">
 <costParameters currency="USD" priceYear="2025">
 	<finance interestRate="0.017" daysPerYear="365" status="derived" source="..."/>
-	<cablecar technology="MDG" priceLevel="EU|US">
+	<cablecar technology="MDG" priceLevel="EU|US" energyMode="physics|perCabinHour|kwPerKm" regeneration="false|true">
 		<param name="capexPerKmAllIn" value="20000000" unit="USD/km" status="sourced|derived|unsourced" source="..."/>
 	</cablecar>
 	<busType id="diesel40ft_US">
 		<param name="purchasePrice" value="456000" unit="USD" status="derived" source="..."/>
 	</busType>
 	<lineType vehicleType="Bus MAN NL323F" busType="diesel40ft_US"/>
-	<scenario cablecarPriceLevel="US"/>
+	<scenario cablecarPriceLevel="US" defaultTechnology="MDG" defaultBusType="diesel40ft_US"/>
 </costParameters>
 ```
 
 | Element | Keys that a user file replaces | Notes |
 |---|---|---|
 | `finance` | `interestRate` (with its `status` and `source`), `daysPerYear` | One real rate for the annuity of cable car and bus alike. Capital and insurance are counted per calendar day: annual amount / `daysPerYear`. A user file that gives `interestRate` must give its `status` and `source`. |
-| `cablecar` | technology + `priceLevel` + `param` name | Technologies in the defaults: `MDG`, `BDG`, `TDG`, `TDG_TRI`, each at `EU` and `US`. A user file may add a technology; its block must then be complete. |
+| `cablecar` | technology + `priceLevel` + `param` name; technology + `priceLevel` + the attributes `energyMode` and `regeneration` | Technologies in the defaults: `MDG`, `BDG`, `TDG`, `TDG_TRI`, each at `EU` and `US`. A user file may add a technology; its block must then be complete: the thirteen cost parameters of every block (capex, the three shares and lifetimes, staff, the cost per staff hour, maintenance, insurance, overhead and the electricity price) and the inputs of its energy mode (`physics`: `rollingResistanceBase`, `rollingResistancePerMps`, `driveEfficiency`, `airDragShareOfRolling`, `paxMassKg`, `cabinMassKg`, `ropeMassKgPerM`, `stationAuxKw` and `calibrationFactor`, and `regenEfficiency` with regeneration on; `perCabinHour`: `kwhPerCabinHour`; `kwPerKm`: `kwPerKmOfLine`). The reader checks this when the run starts. The two optional attributes select the energy model of the technology (design section 12.3): `energyMode` is `physics` (the default), `perCabinHour` or `kwPerKm`, and `regeneration` is `false` (the default) or `true`; see [Energy modes and regeneration](#energy-modes-and-regeneration). |
 | `busType` | bus type `id` + `param` name | Defaults: `diesel40ft_US`, `battery40ft_US`, `diesel12m_DE`, `battery12m_DE`. |
-| `lineType` | `vehicleType` | Maps the vehicle type of a transit line to a bus type. A transit line whose vehicle type is not mapped is costed as `diesel40ft_US`. |
-| `scenario` | `cablecarPriceLevel` | The price level of the cable cars of the scenario. The default is `US`, so that cable car and bus are priced at one level in Sioux Falls. |
+| `lineType` | `vehicleType` | Maps the vehicle type of a transit line to a bus type. A transit line whose vehicle type is not mapped is costed as the `defaultBusType` of the `scenario` element (`diesel40ft_US` in the shipped file). |
+| `scenario` | `cablecarPriceLevel`, `defaultTechnology`, `defaultBusType` | The price level of the cable cars of the scenario. The default is `US`, so that cable car and bus are priced at one level in Sioux Falls. `defaultTechnology` (default `MDG`) costs a cable car line that names no technology; it must be a technology of a `cablecar` element. `defaultBusType` (default `diesel40ft_US`) costs a transit line whose vehicle type no `lineType` maps; it must be a `busType` id. The shipped file states both, and `output_cablecarCosts.xml` writes them. |
 
 A `param` replaces the whole parameter: value, unit, status and source come together from the user file, and all of them are required. The root attributes `currency` and `priceYear` of a user file must equal the defaults', because the reader does not convert.
 
-**Problems.** Everything that is wrong in the content is a validation problem with the code `COSTS` (see [Configuration](configuration.md#validation-codes)); all problems are reported together in one `CablecarValidationException`. They are: a missing or non-numeric `value`, a missing `unit` or `source`, a status other than `sourced`, `derived` or `unsourced`, a negative value, a parameter given twice in a block, an unknown price level, a missing required parameter, shares that do not add up to 1, a lifetime that is not positive, a `lineType` that names an unknown bus type, and a missing default bus type. A file that is not well-formed XML is a format error.
+**Problems.** Everything that is wrong in the content is a validation problem with the code `COSTS` (see [Configuration](reference.md#validation-codes)); all problems are reported together in one `CablecarValidationException`. They are: a missing or non-numeric `value`, a missing `unit` or `source`, a status other than `sourced`, `derived` or `unsourced`, a negative value, a parameter given twice in a block, an unknown price level, a missing required parameter (for a `cablecar` block also an input of its energy mode, named with the mode), shares that do not add up to 1, a lifetime that is not positive, a `lineType` that names an unknown bus type, a `defaultTechnology` that is no technology of a `cablecar` element, a `defaultBusType` that is no `busType` id, an `energyMode` other than `physics`, `perCabinHour` or `kwPerKm`, a `regeneration` other than `true` or `false`, regeneration on with an `energyMode` other than `physics`, and an unknown attribute on any element (`costParameters`, `finance`, `cablecar`, `busType`, `param`, `lineType`, `scenario`). The root may carry the `xmlns` and `xsi` attributes of a schema header. A file that is not well-formed XML is a format error. In a file that declares the DTD, an unknown element or attribute is a format error too, with the line and column, because the DTD finds it first; the DTD declares `xmlns`, `xmlns:xsi`, `xsi:schemaLocation` and `xsi:noNamespaceSchemaLocation` on the root.
 
 **Fallback rate.** The default bus type is a fallback. The first use of it for a vehicle type is logged as a warning, and `CostParameters.busTypeFallbackSummary()` gives the number of lookups by mapping and by default.
 
@@ -147,7 +151,29 @@ The physics model of the hourly energy (design section 12.3, `CablecarEnergyMode
 - Wuppertal: the research notes give a net gravity power of about 14 kW; the symmetric-flow assumption leaves it out, which would lower the TDG factor by about 5 % (0.332 to 0.316: (279.3 - 14) / 841 kW of rolling power).
 - The uncalibrated TDG model gives about 1,000 kW, which lies inside the 600 to 1,000 kW that the Wuppertal review quotes. So the 377 kW anchor itself is a doubt, and the TDG factor of 0.33 may fit a low planning figure.
 - The hourly power `pElKw` is signed. With regeneration on, a negative hour is net feed-in; a cost model sums the signed kWh and credits them at the electricity price.
-- The modes `perCabinHour` and `kwPerKm` do not use the factor. The caller of `CablecarEnergyModel.perHour` chooses the mode; the parameter file has no mode.
+- The modes `perCabinHour` and `kwPerKm` do not use the factor.
+
+### Energy modes and regeneration
+
+Each `cablecar` block of the cost file selects the energy model of its technology and price level with two optional attributes (design section 12.3). A block that leaves them out keeps the value it has (the defaults' value for a block of the defaults), and the shipped defaults give `energyMode="physics"` and `regeneration="false"` on every block, so a run without these attributes computes as before they existed.
+
+| Attribute | Values | Energy of a clock hour |
+|---|---|---|
+| `energyMode` | `physics` (default) | The physics model above, with the calibration factor. |
+| | `perCabinHour` | a power, `kwhPerCabinHour` x the cabins in service, times the operating time of the hour, a quick estimate. |
+| | `kwPerKm` | `kwPerKmOfLine` x the line length in km, over the operating time of the hour, a quick estimate. |
+| `regeneration` | `false` (default) | Nothing is fed back: `regenerated` is 0, and `P_el` is at least the station auxiliaries over the drive efficiency. |
+| | `true` | In an hour whose passengers going down outweigh the calibrated rolling power, `regenEfficiency` x that surplus is fed back and subtracted from `P_el`, which can then be negative (net feed-in, a credit at the electricity price). Only with `energyMode="physics"`; with another mode it is a `COSTS` problem. |
+
+Regeneration is off by default because no ropeway measurement of it was found, and `regenEfficiency` (0.80) is unsourced. The run writes both attributes of every block into `output_cablecarCosts.xml`, so a reanalysis computes the energy as the run did, and the dashboard's settings table shows them.
+
+```xml
+<costParameters currency="USD" priceYear="2025">
+	<!-- MDG lines at the US level are estimated per cabin-hour; TDG lines feed back power on downhill-heavy hours -->
+	<cablecar technology="MDG" priceLevel="US" energyMode="perCabinHour"/>
+	<cablecar technology="TDG" priceLevel="US" regeneration="true"/>
+</costParameters>
+```
 
 ### Buses
 
@@ -201,11 +227,12 @@ Buses see the persons of the simulation only. In a sample below 100 % the cost m
 With the default split at 1.7 % the blended factor is 0.0417 per year. The inputs that the specification and the run give:
 
 - **Line length** is the sum of the section lengths, taken from the network links that the supply builder set to the section distances. Stations are the distinct stations of the line's routes.
-- **Operating hours** are those of the specification: the first departure of the first route to the last departure plus the travel time, over all routes of the line. The clock hours of the energy model are the hours of that span; a clock hour that the span covers only partly (the first and the last) counts with the covered fraction of its kWh, while `P_el` in the energy file stays the power. Staff uses the exact hours.
-- **Cabins in service** are the peak number of cabins in service at once over the day, from the events (at least 1), applied to every hour. This is an assumption: it overstates the rolling power, and so the energy, in the off-peak hours, when fewer cabins run.
+- **Operating hours** are those of the specification: the first departure of the first route to the last departure plus the travel time, over all routes of the line. Staff uses the exact hours. The energy model works per clock hour of that span, over the operating part of the hour, which is the whole hour except in the first and the last one: the powers of `cablecar_energy.csv` are the averages over the operating part, and the kWh are that power times the operating time. The persons of an hour and their climb therefore count in full however much of the hour the line runs, and the rope, the cabins and the auxiliaries count for the time it runs.
+- **Cabins in service** are the round-trip time over the headway of the line (design sections 7.1 and 12.3), from the specification and the schedule, not from the events. The round trip is the sum over the line's routes of the arrival offset of the last stop (the first stop's dwell and rope coupling and every section after it). A line with a single route, one direction only, has a round trip of twice that route's one-way time, because its cabins come back on the same rope. A line runs at one headway all day, as in daily operation, and the validator enforces it (see [Configuration](reference.md#validation-codes)), so the cabins in service are the same in every hour of the span. An assumption for the edges: the cabins are put on the rope before the first departure and taken off after the last run, so the first and the last hour count all of them, over their operating time. The Sioux Falls reference line (two directions of 710 s at 12 s, from 06:00 to the last arrival at 20:11:50) has (710 + 710) / 12 = 118.3 cabins and 118.3 x 14.2 h = 1,680.0 cabin-hours a day. The fleet does not enter the costs: the capital of a cable car is its capex per km, cabins included.
+- **The line runs through its whole span**, from the first departure to the last arrival: the rope, the cabins, the station auxiliaries and the staff, also in an hour in which neither direction departs (for example when the two directions run at different times of the day). A stop of the line inside its span would be an operator's choice that the specification does not show. `CostModelTest.theRopeTheCabinsTheStationsAndTheStaffRunThroughTheSpan` pins this.
 - **Rope speed** comes from the technology (a technology of the file, its `basedOn` chain, then the built-in ones). Without one the rope speed is the line length over the sum of the section travel times, and the run logs it.
 - **Heights.** A section's height difference is the difference of the stations' `z` in the specification. A section whose stations lack `z` is flat (difference 0). The run logs how many sections have heights and how many are flat. The two directions of a section are merged into one load per section and hour, "up" being towards the higher station (towards the section's `to` station if flat).
-- **A line without a technology is costed as `MDG`** (design section 7.1). The run logs this once per line, with the number of lines costed by their own technology and by the default. A technology that the cost file does not know (a user technology) is costed with the first technology of its `basedOn` chain that the file knows, else with `MDG`, also logged.
+- **A line without a technology is costed as the `defaultTechnology`** of the `scenario` element (`MDG` in the shipped file; design section 7.1). The run logs this once per line, with the number of lines costed by their own technology and by the default. A technology that the cost file does not know (a user technology) is costed with the first technology of its `basedOn` chain that the file knows, else with the `defaultTechnology`. Only that final fallback is logged per line; the lines resolved down a `basedOn` chain are counted in an INFO summary.
 
 ### Bus line (per simulated day)
 
@@ -218,7 +245,7 @@ With the default split at 1.7 % the blended factor is 0.0417 per year. The input
 | `energy` | diesel: vehicle-km x `fuelLitresPer100km` / 100 x `fuelPricePerLitre`; battery: vehicle-km x `kwhPerKm` x `electricityPricePerKWh` (then `kWh` is the electricity; for diesel it is empty) |
 | `overhead` | `overheadShareOfDirectCosts` x (operations + maintenance + energy) |
 
-Vehicle-miles are the vehicle-km divided by 1.609344. The bus type comes from the vehicle type of the line's first departure, through the `lineType` mapping; an unmapped type falls back to `diesel40ft_US` (logged, with the rate, see above). A line whose bus type lacks the operations rate or a maintenance set (the German presets) is a `COSTS` problem, reported when the run starts: the labour is never costed at 0.
+Vehicle-miles are the vehicle-km divided by 1.609344. The bus type comes from the vehicle type of the line's first departure, through the `lineType` mapping; an unmapped type falls back to the `defaultBusType` (`diesel40ft_US` in the shipped file; logged, with the rate, see above). A line whose bus type lacks the operations rate or a maintenance set (the German presets) is a `COSTS` problem, reported when the run starts: the labour is never costed at 0.
 
 ### Unsourced share
 
@@ -229,22 +256,22 @@ Every cost component rests on a set of parameters:
 | cable car capital | `capexPerKmAllIn`, the three shares and lifetimes, the interest rate |
 | cable car staff | `stationStaffOnDuty`, `staffCostPerHour` |
 | cable car maintenance, insurance | `capexPerKmAllIn` and the share |
-| cable car energy | the price, and the physics inputs: the resistance terms, efficiency, air share, the three masses, `stationAuxKw` and `calibrationFactor` (regeneration is off, so `regenEfficiency` is not used) |
+| cable car energy | the price and the inputs of the block's energy mode: in `physics` the resistance terms, efficiency, air share, the three masses, `stationAuxKw` and `calibrationFactor`, and `regenEfficiency` with regeneration on (off in the defaults); in `perCabinHour` `kwhPerCabinHour`; in `kwPerKm` `kwPerKmOfLine` |
 | bus capital | price, charging infrastructure (if any), lifetime, `spareRatio`, the interest rate |
 | bus operations, maintenance, energy | the rates of the set the bus type uses (and `spareRatio` for the per-vehicle-year maintenance set) |
 | overhead | its own share and the parameters of the components it is charged on |
 
-A component is unsourced if any parameter of its set has the status `unsourced`. `unsourcedShare` is the sum of the unsourced components over the total of the line; it is empty for a total of 0 or less. The default diesel bus is unsourced only through the `spareRatio`, so its share is the capital's share of its total.
+A component is unsourced if any parameter of its set has the status `unsourced`. `unsourcedShare` is the sum of the unsourced components over the sum of the positive cost components of the line; it is empty if that sum is 0. A credit (an energy cost below 0 from a net feed-in, see [Energy modes](#energy-modes)) is in neither sum, so the share always lies in [0, 1]. Without a credit the sum is the line's total. The default diesel bus is unsourced only through the `spareRatio`, so its share is the capital's share of its total.
 
 ### Checks
 
 - **NTD, Sioux Area Metro 2025.** 48,266 revenue hours, 543,914 revenue miles, 18 buses at peak, the shipped US diesel rates: the operating cost (everything but the capital) is 7,272,372 USD a year, 0.33 % under the NTD operating expense of 7,296,417 USD. The difference is the fuel, here litres x price (42.2 l per 100 km x 0.957) against the NTD 7.80 USD per hour, and rounding of the rates. `CostModelTest.ntdCheckReproducesSiouxAreaMetro` pins 7,272,372 +- 1 and the 0.5 % band.
-- **Bonn, EU level.** Inputs: Bonn's own capex, 155 M EUR x 1.1299 = 175,134,500 USD on 3.8 km (`capexPerKmAllIn` overridden, everything else the EU `MDG` defaults), 5 stations, 17 hours a day (06:00 to 23:00), 95 cabins, 864 persons an hour on the line (the anchor of the energy calibration, 725 kW and so 12,325 kWh a day). The operating cost (without capital) is 4,286,221 USD a year (staff 1,033,133, maintenance 2,101,614, insurance 350,269, energy about 801,200; overhead 0 at the EU level), 2.7 % below Bonn's planning figure of 3.9 M EUR = 4,406,610 USD. `CostModelTest.bonnCheck` pins 4,286,221 +- 1. The capital adds about 7.3 M USD a year (175.1 M USD at the blended factor 0.0417). **Side figure:** the generic EU `MDG` capex of 20 M USD per km on a line of Bonn's size (76 M USD) gives 2,898,338 USD a year; it is far below Bonn because Bonn's own capex is 2.3 times the generic one (`CostModelTest.genericMdgCapexOnALineOfBonnsSize`). The design stated 4.72 M USD (+7 %) for the Appendix A defaults; see doubt 4.
+- **Bonn, EU level.** Inputs: Bonn's own capex, 155 M EUR x 1.1299 = 175,134,500 USD on 3.8 km (`capexPerKmAllIn` overridden, everything else the EU `MDG` defaults), 5 stations, 17 hours a day (06:00 to 23:00), 95 cabins, 864 persons an hour on the line (the anchor of the energy calibration, 725 kW and so 12,325 kWh a day). The operating cost (without capital) is 4,286,221 USD a year (staff 1,033,133, maintenance 2,101,614, insurance 350,269, energy about 801,200; overhead 0 at the EU level), 2.7 % below Bonn's planning figure of 3.9 M EUR = 4,406,610 USD. `CostModelTest.bonnCheck` pins 4,286,221 +- 1. The capital adds about 7.3 M USD a year (175.1 M USD at the blended factor 0.0417). **Side figure:** the generic EU `MDG` capex of 20 M USD per km on a line of Bonn's size (76 M USD) gives 2,898,338 USD a year; it is far below Bonn because Bonn's own capex is 2.3 times the generic one (`CostModelTest.genericMdgCapexOnALineOfBonnsSize`). The design stated 4.72 M USD (+7 %) for the Appendix A defaults; see doubt 4. **The route times of the check are constructed, not Bonn data:** two directions of 760 s at a headway of 16 s, a round trip of 1,520 s chosen so that 1,520 / 16 = 95 cabins (Bonn's own headway is about 13 s, research note `2026-10-30-v2-german-cost-tables.md`).
 - **Simulated against real service.** The simulated Sioux Falls bus network runs much more service than the real one, so its simulated cost is higher than the NTD value.
 
 ### Output files
 
-Both files are written in the iterations that write per-iteration files (see [Analysis](analysis.md#files)), into `ITERS/it.N`, with `global.defaultDelimiter`. All amounts are USD at the price base of the cost file, per simulated day; `capital` and `insurance` are the annual amount over 365. With `cablecar.analysis` off nothing is written. A run without a cable car (`--no-cablecar`) writes `cablecar_costs.csv` for its buses; there is no `cablecar_energy.csv`. At startup the run writes the effective cost parameters (the defaults merged with `cablecar.costsFile`) as `output_cablecar-costs.xml`, like `output_cablecar.xml`. The reanalysis of a run reads that file, so a relative `costsFile` cannot break it, and writes both files with the fare revenue of a fare handler that sees the events again (without a population it cannot read ages, so a fare with age classes gives the general fare there, which is logged). A run from before the parameter file existed has none: the reanalysis then uses the shipped defaults and logs a warning.
+Both files are written in the iterations that write per-iteration files (see [Analysis](analysis.md#files)), into `ITERS/it.N`, with `global.defaultDelimiter`. All amounts are USD at the price base of the cost file, per simulated day; `capital` and `insurance` are the annual amount over `finance.daysPerYear` (365 by default). With `cablecar.analysis` off nothing is written. A run without a cable car (`--no-cablecar`) writes `cablecar_costs.csv` for its buses; there is no `cablecar_energy.csv`. At startup the run writes the effective cost parameters (the defaults merged with `cablecar.costsFile`) as `output_cablecarCosts.xml`, like `output_cablecar.xml`. The reanalysis of a run reads that file, so a relative `costsFile` cannot break it, and writes both files with the fare revenue of a fare handler that sees the events again (without a population it cannot read ages, so a fare with age classes gives the general fare there, which is logged). A run from before the parameter file existed has none: the reanalysis then uses the shipped defaults and logs a warning.
 
 **`cablecar_costs.csv`**, one row per cable car line and per transit line that ran:
 
@@ -260,7 +287,7 @@ Both files are written in the iterations that write per-iteration files (see [An
 | `fareRevenue` | The line's share of the fares from `PtFareHandler.revenueByLine()` (design section 9), 0 without a fare. |
 | `unsourcedShare` | See above. |
 
-**`cablecar_energy.csv`**, one row per cable car line and clock hour: `line`, `hour`, `P_roll`, `P_grav`, `P_aux`, `P_el`, `regenerated` (kW) and `kWh`, as the energy model gives them.
+**`cablecar_energy.csv`**, one row per cable car line and clock hour: `line`, `hour`, `P_roll`, `P_grav`, `P_aux`, `P_el`, `regenerated` (kW) and `kWh`, as the energy model gives them. The powers are averages over the operating part of the hour and `kWh` is `P_el` times the operating time, so in the first and the last hour `kWh` is less than `P_el` (see "Operating hours" above).
 
 The KPI file `cablecar_stats.csv` has `costPerDay` (the `total`) and `kWh` of every cable car line at the end of its columns, in every iteration.
 

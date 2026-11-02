@@ -28,14 +28,14 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.matsim.api.core.v01.Coord;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 
 /** The geometry of one section of the grid specification: A (1050, 2000) to B (2500, 2500) over a tower at (1800, 2260). */
 class CablecarGeometryTest {
 
-	private final CablecarSpecification spec = CablecarReader.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
+	private final CablecarSpecification spec = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
 
 	@Test
 	void sectionWithGeometryIsNotSchematicAndKeepsItsHeights() {

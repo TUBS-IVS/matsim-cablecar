@@ -48,6 +48,9 @@ import org.matsim.testcases.MatsimTestUtils;
 
 class CablecarXmlTest {
 
+	/** The DOCTYPE of a version 1 file. */
+	private static final String DOCTYPE = "<!DOCTYPE cablecar SYSTEM \"cablecar_v1.dtd\">";
+
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
 
@@ -83,16 +86,28 @@ class CablecarXmlTest {
 		return file.toURI().toURL();
 	}
 
+	/**
+	 * Like {@link #variant}, without the DOCTYPE: a v1 file as users wrote it, which the reader checks itself, element by
+	 * element, instead of the DTD.
+	 */
+	private URL v1Variant(String name, String... pairs) throws IOException {
+		String[] all = new String[pairs.length + 2];
+		all[0] = DOCTYPE + "\n";
+		all[1] = "";
+		System.arraycopy(pairs, 0, all, 2, pairs.length);
+		return variant(name, all);
+	}
+
 	@Test
 	void roundTripGivesEqualSpecification() {
-		CablecarSpecification first = CablecarReader.read(resource("grid-cablecar.xml"));
-		CablecarWriter.write(first, utils.getOutputDirectory() + "roundtrip.xml");
-		assertThat(CablecarReader.read(fileUrl(utils.getOutputDirectory() + "roundtrip.xml"))).isEqualTo(first);
+		CablecarSpecification first = CablecarReaderXMLv1.read(resource("grid-cablecar.xml"));
+		CablecarWriterXMLv1.write(first, utils.getOutputDirectory() + "roundtrip.xml");
+		assertThat(CablecarReaderXMLv1.read(fileUrl(utils.getOutputDirectory() + "roundtrip.xml"))).isEqualTo(first);
 	}
 
 	@Test
 	void gridFileHasExpectedContent() {
-		CablecarSpecification spec = CablecarReader.read(resource("grid-cablecar.xml"));
+		CablecarSpecification spec = CablecarReaderXMLv1.read(resource("grid-cablecar.xml"));
 		assertThat(spec.stations()).extracting(Station::id).containsExactly("A", "B", "C");
 		Line line = spec.lines().get(0);
 		assertThat(line.sections()).extracting(Section::id).containsExactly("AB", "BC");
@@ -109,7 +124,7 @@ class CablecarXmlTest {
 
 	@Test
 	void defaultsApply() {
-		CablecarSpecification spec = CablecarReader.read(resource("grid-cablecar.xml"));
+		CablecarSpecification spec = CablecarReaderXMLv1.read(resource("grid-cablecar.xml"));
 		Route ac = spec.lines().get(0).routes().get(0);
 		assertThat(ac.stops().get(0).alightingClose()).isZero();
 		assertThat(ac.firstDeparture()).isEqualTo(6 * 3600.0);
@@ -119,35 +134,35 @@ class CablecarXmlTest {
 	@Test
 	void ropeCouplingDefaultsToBoardingClose() throws IOException {
 		URL url = variant("rope.xml", " ropeCoupling=\"28\"", "");
-		Route ac = CablecarReader.read(url).lines().get(0).routes().get(0);
+		Route ac = CablecarReaderXMLv1.read(url).lines().get(0).routes().get(0);
 		assertThat(ac.stops().get(0).ropeCoupling()).hasValue(24.0);
 	}
 
 	@Test
 	void stationTimesRoundTripThroughXml() throws IOException {
 		URL url = variant("times.xml", "<station id=\"B\" name=\"Middle\"", "<station id=\"B\" accessSeconds=\"60\" egressSeconds=\"30\" name=\"Middle\"");
-		CablecarSpecification first = CablecarReader.read(url);
+		CablecarSpecification first = CablecarReaderXMLv1.read(url);
 		assertThat(first.station("B").accessSeconds()).isEqualTo(60.0);
 		assertThat(first.station("B").egressSeconds()).isEqualTo(30.0);
-		CablecarWriter.write(first, utils.getOutputDirectory() + "times-roundtrip.xml");
-		assertThat(CablecarReader.read(fileUrl(utils.getOutputDirectory() + "times-roundtrip.xml"))).isEqualTo(first);
+		CablecarWriterXMLv1.write(first, utils.getOutputDirectory() + "times-roundtrip.xml");
+		assertThat(CablecarReaderXMLv1.read(fileUrl(utils.getOutputDirectory() + "times-roundtrip.xml"))).isEqualTo(first);
 	}
 
 	@Test
 	void defaultStationWritesNeitherTimeAndExplicitZeroEgressIsKept() throws IOException {
-		CablecarSpecification plain = CablecarReader.read(resource("grid-cablecar.xml"));
-		CablecarWriter.write(plain, utils.getOutputDirectory() + "plain.xml");
+		CablecarSpecification plain = CablecarReaderXMLv1.read(resource("grid-cablecar.xml"));
+		CablecarWriterXMLv1.write(plain, utils.getOutputDirectory() + "plain.xml");
 		String text = Files.readString(new File(utils.getOutputDirectory() + "plain.xml").toPath());
 		assertThat(text).doesNotContain("accessSeconds").doesNotContain("egressSeconds");
 
 		URL url = variant("zero-egress.xml", "<station id=\"B\" name=\"Middle\"",
 				"<station id=\"B\" accessSeconds=\"60\" egressSeconds=\"0\" name=\"Middle\"");
-		CablecarSpecification spec = CablecarReader.read(url);
+		CablecarSpecification spec = CablecarReaderXMLv1.read(url);
 		assertThat(spec.station("B").egressSeconds()).isZero();
-		CablecarWriter.write(spec, utils.getOutputDirectory() + "zero-egress-out.xml");
+		CablecarWriterXMLv1.write(spec, utils.getOutputDirectory() + "zero-egress-out.xml");
 		String out = Files.readString(new File(utils.getOutputDirectory() + "zero-egress-out.xml").toPath());
 		assertThat(out).contains("egressSeconds=\"0.0\"");
-		Station b = CablecarReader.read(fileUrl(utils.getOutputDirectory() + "zero-egress-out.xml")).station("B");
+		Station b = CablecarReaderXMLv1.read(fileUrl(utils.getOutputDirectory() + "zero-egress-out.xml")).station("B");
 		assertThat(b.accessSeconds()).isEqualTo(60.0);
 		assertThat(b.egressSeconds()).isZero();
 	}
@@ -155,10 +170,10 @@ class CablecarXmlTest {
 	@Test
 	void egressDefaultsToAccess() throws IOException {
 		URL url = variant("access.xml", "<station id=\"B\" name=\"Middle\"", "<station id=\"B\" accessSeconds=\"45\" name=\"Middle\"");
-		Station b = CablecarReader.read(url).station("B");
+		Station b = CablecarReaderXMLv1.read(url).station("B");
 		assertThat(b.accessSeconds()).isEqualTo(45.0);
 		assertThat(b.egressSeconds()).isEqualTo(45.0);
-		Station a = CablecarReader.read(resource("grid-cablecar.xml")).station("A");
+		Station a = CablecarReaderXMLv1.read(resource("grid-cablecar.xml")).station("A");
 		assertThat(a.accessSeconds()).isZero();
 		assertThat(a.egressSeconds()).isZero();
 	}
@@ -166,70 +181,70 @@ class CablecarXmlTest {
 	@Test
 	void nameDefaultsToId() throws IOException {
 		URL url = variant("name.xml", " name=\"Valley\"", "");
-		assertThat(CablecarReader.read(url).station("A").name()).isEqualTo("A");
+		assertThat(CablecarReaderXMLv1.read(url).station("A").name()).isEqualTo("A");
 	}
 
 	@Test
 	void unknownStationFails() {
-		assertThatThrownBy(() -> CablecarReader.read(resource("invalid-unknown-station.xml")))
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(resource("invalid-unknown-station.xml")))
 				.isInstanceOf(CablecarFormatException.class).hasMessageContaining("unknown station 'X'")
 				.hasMessageContaining("route 'AC'");
 	}
 
 	@Test
 	void stopsWithoutJoiningSectionFail() {
-		assertThatThrownBy(() -> CablecarReader.read(resource("invalid-section-order.xml")))
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(resource("invalid-section-order.xml")))
 				.isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("no section of line 'L1' joins 'A' and 'C'");
 	}
 
 	@Test
 	void geometryMustRunBetweenItsStations() {
-		assertThatThrownBy(() -> CablecarReader.read(resource("invalid-geometry-endpoint.xml")))
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(resource("invalid-geometry-endpoint.xml")))
 				.isInstanceOf(CablecarFormatException.class).hasMessageContaining("section 'AB'")
 				.hasMessageContaining("must start at station 'A'");
 	}
 
 	@Test
 	void unknownAttributeFails() throws IOException {
-		URL url = variant("attr.xml", "<station id=\"C\"", "<station foo=\"1\" id=\"C\"");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		URL url = v1Variant("attr.xml", "<station id=\"C\"", "<station foo=\"1\" id=\"C\"");
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("unknown attribute 'foo'").hasMessageContaining("station 'C'");
 	}
 
 	@Test
 	void unknownElementFails() throws IOException {
-		URL url = variant("element.xml", "<geoAnchor", "<bogus/><geoAnchor");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		URL url = v1Variant("element.xml", "<geoAnchor", "<bogus/><geoAnchor");
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("unknown element 'bogus'");
 	}
 
 	@Test
 	void missingAttributeFails() throws IOException {
-		URL url = variant("missing.xml", " capacity=\"10\"", "");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		URL url = v1Variant("missing.xml", " capacity=\"10\"", "");
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("missing attribute 'capacity'").hasMessageContaining("cabinType 'cabin10'");
 	}
 
 	@Test
 	void duplicateIdFails() throws IOException {
 		URL url = variant("duplicate.xml", "<station id=\"C\"", "<station id=\"B\"");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("duplicate station id 'B'");
 	}
 
 	@Test
 	void nonIntegerSharingRuleFails() throws IOException {
 		URL url = variant("sharing.xml", "partySize=\"2\"", "partySize=\"2.5\"");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("sharingRule 'leisure'").hasMessageContaining("'partySize'")
 				.hasMessageContaining("not an integer");
 	}
 
 	@Test
 	void elementsOutOfOrderFail() throws IOException {
-		URL url = variant("order.xml", "<station id=\"A\"", "<line id=\"L0\" cabinType=\"cabin10\"/><station id=\"A\"");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		URL url = v1Variant("order.xml", "<station id=\"A\"", "<line id=\"L0\" cabinType=\"cabin10\"/><station id=\"A\"");
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("element 'station' must come before 'line'");
 	}
 
@@ -238,7 +253,7 @@ class CablecarXmlTest {
 		URL url = variant("twice.xml",
 				"<stop station=\"C\" alightingClose=\"12\" alightingProfile=\"alight\"/>\n\t\t</route>\n\t\t<route id=\"CA\"",
 				"<stop station=\"B\" alightingClose=\"12\"/>\n\t\t</route>\n\t\t<route id=\"CA\"");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("route 'AC'").hasMessageContaining("station 'B' twice");
 	}
 
@@ -246,7 +261,7 @@ class CablecarXmlTest {
 	void supportOnStationVertexFails() throws IOException {
 		URL url = variant("support.xml", "<vertex station=\"A\"/>",
 				"<vertex station=\"A\"><support height=\"3\"/></vertex>");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("support").hasMessageContaining("station vertex");
 	}
 
@@ -254,7 +269,7 @@ class CablecarXmlTest {
 	void unknownProfileFails() throws IOException {
 		URL url = variant("profile.xml", "ropeCoupling=\"28\" boardingProfile=\"board\"",
 				"ropeCoupling=\"28\" boardingProfile=\"nope\"");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("unknown profile 'nope'").hasMessageContaining("route 'AC'");
 	}
 
@@ -262,14 +277,14 @@ class CablecarXmlTest {
 	void unknownSharingRuleFails() throws IOException {
 		URL url = variant("rule.xml", "<stop station=\"C\" alightingClose=\"12\" alightingProfile=\"alight\"/>\n\t\t</route>\n\t\t<route id=\"CA\"",
 				"<stop station=\"C\" alightingClose=\"12\" sharingRule=\"nope\"/>\n\t\t</route>\n\t\t<route id=\"CA\"");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("unknown sharing rule 'nope'");
 	}
 
 	@Test
 	void unknownCabinTypeFails() throws IOException {
 		URL url = variant("cabin.xml", "<line id=\"L1\" cabinType=\"cabin10\">", "<line id=\"L1\" cabinType=\"zzz\">");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("unknown cabin type 'zzz'").hasMessageContaining("line 'L1'");
 	}
 
@@ -277,16 +292,66 @@ class CablecarXmlTest {
 	void geometryMustEndAtToStation() throws IOException {
 		URL url = variant("end.xml", "<vertex station=\"B\"/>\n\t\t\t</geometry>",
 				"<vertex station=\"A\"/>\n\t\t\t</geometry>");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("section 'AB'").hasMessageContaining("must end at station 'B'");
 	}
 
 	@Test
 	void twoSupportsOnOneVertexFail() throws IOException {
-		URL url = variant("supports.xml", "<support height=\"30.0\"/>",
+		URL url = v1Variant("supports.xml", "<support height=\"30.0\"/>",
 				"<support height=\"30.0\"/><support height=\"31.0\"/>");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("more than one support");
+	}
+
+	@Test
+	void theWriterDeclaresTheDtd() throws IOException {
+		String out = utils.getOutputDirectory() + "doctype.xml";
+		CablecarWriterXMLv1.write(CablecarReaderXMLv1.read(resource("grid-cablecar.xml")), out);
+		assertThat(Files.readAllLines(Path.of(out)).get(1)).isEqualTo(DOCTYPE);
+	}
+
+	@Test
+	void aFileWithoutTheDoctypeIsReadAsBefore() throws Exception {
+		URL url = v1Variant("no-doctype.xml");
+		assertThat(Files.readString(Path.of(url.toURI()))).doesNotContain("DOCTYPE");
+		assertThat(CablecarReaderXMLv1.read(url)).isEqualTo(CablecarReaderXMLv1.read(resource("grid-cablecar.xml")));
+	}
+
+	/** The structural faults the reader finds in a file without DOCTYPE; in a file with it the DTD finds them first. */
+	@Test
+	void theDtdRejectsTheStructuralFaultsOfAFileWithTheDoctype() throws IOException {
+		String[][] faults = {
+				{ "<station id=\"C\"", "<station foo=\"1\" id=\"C\"" },
+				{ "<geoAnchor", "<bogus/><geoAnchor" },
+				{ " capacity=\"10\"", "" },
+				{ "<station id=\"A\"", "<line id=\"L0\" cabinType=\"cabin10\"/><station id=\"A\"" },
+				{ "<support height=\"30.0\"/>", "<support height=\"30.0\"/><support height=\"31.0\"/>" },
+				{ "id=\"board\" type=\"triangular\"", "id=\"board\" type=\"uniform\"" } };
+		for (int i = 0; i < faults.length; i++) {
+			URL url = variant("dtd-fault-" + i + ".xml", faults[i]);
+			assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).as(faults[i][1]).isInstanceOf(CablecarFormatException.class)
+					.hasMessageContaining("dtd-fault-" + i + ".xml, line ");
+		}
+	}
+
+	@Test
+	void anotherVersionOfTheFormatFails() throws IOException {
+		URL url = variant("v2.xml", "cablecar_v1.dtd", "cablecar_v2.dtd");
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("cablecar_v2.dtd").hasMessageContaining("cablecar_v1.dtd");
+	}
+
+	@Test
+	void theShippedScenarioFilesDeclareTheDtd() throws IOException {
+		try (var files = Files.list(Path.of("scenarios/siouxfalls"))) {
+			List<Path> cablecarFiles = files.filter(f -> f.getFileName().toString().matches("cablecar.*\\.xml")).toList();
+			assertThat(cablecarFiles).isNotEmpty();
+			for (Path f : cablecarFiles) {
+				assertThat(Files.readAllLines(f).get(1)).as(f.toString()).isEqualTo(DOCTYPE);
+				assertThat(CablecarReaderXMLv1.read(f.toUri().toURL()).lines()).as(f.toString()).isNotEmpty();
+			}
+		}
 	}
 
 	@Test
@@ -301,14 +366,14 @@ class CablecarXmlTest {
 						+ "\t\t<point value=\"3.0\" cumulativeProbability=\"1\"/>\n"
 						+ "\t</serviceTimeProfile>\n"
 						+ "\t<sharingRule id=\"leisure\"");
-		CablecarSpecification first = CablecarReader.read(url);
+		CablecarSpecification first = CablecarReaderXMLv1.read(url);
 		assertThat(first.profiles()).hasSize(6);
 		assertThat(first.profile("g").supportMin()).isEqualTo(0.3);
 		assertThat(first.profile("l").bounded()).isFalse();
 		assertThat(first.profile("e")).isInstanceOf(Empirical.class);
 		assertThat(first.profile("e").supportMax()).isEqualTo(2.5);
-		CablecarWriter.write(first, utils.getOutputDirectory() + "profiles-out.xml");
-		assertThat(CablecarReader.read(fileUrl(utils.getOutputDirectory() + "profiles-out.xml"))).isEqualTo(first);
+		CablecarWriterXMLv1.write(first, utils.getOutputDirectory() + "profiles-out.xml");
+		assertThat(CablecarReaderXMLv1.read(fileUrl(utils.getOutputDirectory() + "profiles-out.xml"))).isEqualTo(first);
 	}
 
 	private static final String TECHNOLOGY_ELEMENTS = "<technology id=\"own\" basedOn=\"MDG\" capacity=\"12\" headwaySeconds=\"10\""
@@ -326,7 +391,7 @@ class CablecarXmlTest {
 
 	@Test
 	void technologyElementsAndLineAttributesAreRead() throws IOException {
-		RawCablecarFile raw = CablecarReader.readRaw(technologyVariant("technology.xml"));
+		RawCablecarFile raw = CablecarReaderXMLv1.readRaw(technologyVariant("technology.xml"));
 		assertThat(raw.technologies()).containsExactly(
 				new Technology("own", Optional.of("MDG"), OptionalInt.of(12), OptionalDouble.of(10.0),
 						OptionalDouble.of(6.5), Optional.of("board"), Optional.of("alight"), OptionalDouble.of(5.0)),
@@ -348,7 +413,7 @@ class CablecarXmlTest {
 		URL url = variant("windows.xml",
 				"<stop station=\"C\" alightingClose=\"12\" alightingProfile=\"alight\"/>\n\t\t</route>\n\t\t<route id=\"CA\"",
 				"<stop station=\"C\"/>\n\t\t</route>\n\t\t<route id=\"CA\"");
-		RawCablecarFile.RawStop bare = CablecarReader.readRaw(url).lines().get(0).routes().get(0).stops().get(2);
+		RawCablecarFile.RawStop bare = CablecarReaderXMLv1.readRaw(url).lines().get(0).routes().get(0).stops().get(2);
 		assertThat(bare.stationId()).isEqualTo("C");
 		assertThat(bare.alightingClose()).isEmpty();
 		assertThat(bare.boardingOpen()).isEmpty();
@@ -363,7 +428,7 @@ class CablecarXmlTest {
 				"<line id=\"L1\" cabinType=\"cabin10\">", "<line id=\"L1\" technology=\"own\" cabins=\"4\">",
 				" travelTimeSeconds=\"240\" distanceMeters=\"1540\"", " distanceMeters=\"1540\"",
 				" lastDeparture=\"10:00:00\" headwaySeconds=\"12\">", " lastDeparture=\"10:00:00\">");
-		CablecarSpecification spec = CablecarReader.read(url);
+		CablecarSpecification spec = CablecarReaderXMLv1.read(url);
 		assertThat(spec.lines().get(0).technology()).contains("own");
 		assertThat(spec.lines().get(0).cabinTypeId()).isEqualTo("own");
 		assertThat(spec.cabinType("own").capacity()).isEqualTo(12);
@@ -373,35 +438,42 @@ class CablecarXmlTest {
 	void duplicateAndMisplacedTechnologyElementsFail() throws IOException {
 		URL twice = variant("tech-twice.xml", "<station id=\"A\"",
 				"<technology id=\"t\"/><technology id=\"t\"/><station id=\"A\"");
-		assertThatThrownBy(() -> CablecarReader.readRaw(twice)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.readRaw(twice)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("duplicate technology id 't'");
-		URL late = variant("tech-late.xml", "</line>", "</line><technology id=\"t\"/>");
-		assertThatThrownBy(() -> CablecarReader.readRaw(late)).isInstanceOf(CablecarFormatException.class)
+		URL late = v1Variant("tech-late.xml", "</line>", "</line><technology id=\"t\"/>");
+		assertThatThrownBy(() -> CablecarReaderXMLv1.readRaw(late)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("element 'technology' must come before 'line'");
-		URL attr = variant("tech-attr.xml", "<station id=\"A\"",
+		URL attr = v1Variant("tech-attr.xml", "<station id=\"A\"",
 				"<technology id=\"t\" foo=\"1\"/><station id=\"A\"");
-		assertThatThrownBy(() -> CablecarReader.readRaw(attr)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.readRaw(attr)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("unknown attribute 'foo'").hasMessageContaining("technology 't'");
 	}
 
 	@Test
 	void missingOperationValuesWithoutTechnologyStillFail() throws IOException {
 		URL url = variant("no-headway.xml", " headwaySeconds=\"12\">", ">");
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("missing attribute 'headwaySeconds'").hasMessageContaining("route 'AC'");
+		URL noCabinType = variant("no-cabin-type.xml", "<line id=\"L1\" cabinType=\"cabin10\">", "<line id=\"L1\">");
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(noCabinType)).isInstanceOf(CablecarFormatException.class)
+				.hasMessage("missing attribute 'cabinType' on line 'L1'");
+		URL noTravelTime = variant("no-travel-time.xml", "<section id=\"BC\" from=\"B\" to=\"C\" travelTimeSeconds=\"240\"/>",
+				"<section id=\"BC\" from=\"B\" to=\"C\"/>");
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(noTravelTime)).isInstanceOf(CablecarFormatException.class)
+				.hasMessage("missing attribute 'travelTimeSeconds' on section 'BC'");
 	}
 
 	@Test
 	void technologiesAndLineAttributeRoundTripThroughTheWriter() {
-		CablecarSpecification base = CablecarReader.read(resource("grid-cablecar.xml"));
+		CablecarSpecification base = CablecarReaderXMLv1.read(resource("grid-cablecar.xml"));
 		Technology own = new Technology("own", Optional.of("MDG"), OptionalInt.of(12), OptionalDouble.of(10.0),
 				OptionalDouble.of(6.5), Optional.of("board"), Optional.of("alight"), OptionalDouble.of(5.0));
 		Line l = base.lines().get(0);
 		Line withTechnology = new Line(l.id(), l.cabinTypeId(), Optional.of("own"), l.sections(), l.routes());
 		CablecarSpecification spec = new CablecarSpecification(base.geoAnchor(), base.cabinTypes(), base.profiles(),
 				base.sharingRules(), base.stations(), List.of(withTechnology), List.of(own));
-		CablecarWriter.write(spec, utils.getOutputDirectory() + "tech-out.xml");
-		RawCablecarFile raw = CablecarReader.readRaw(fileUrl(utils.getOutputDirectory() + "tech-out.xml"));
+		CablecarWriterXMLv1.write(spec, utils.getOutputDirectory() + "tech-out.xml");
+		RawCablecarFile raw = CablecarReaderXMLv1.readRaw(fileUrl(utils.getOutputDirectory() + "tech-out.xml"));
 		assertThat(raw.technologies()).containsExactly(own);
 		assertThat(raw.lines().get(0).technology()).contains("own");
 		assertThat(raw.lines().get(0).cabinType()).contains(l.cabinTypeId());
@@ -410,8 +482,8 @@ class CablecarXmlTest {
 	@Test
 	void aV1FileReadsToTheSameRawContentAsBefore() {
 		for (URL url : new URL[] { resource("grid-cablecar.xml"), fileUrl("scenarios/siouxfalls/cablecar.xml") }) {
-			CablecarSpecification spec = CablecarReader.read(url);
-			RawCablecarFile raw = CablecarReader.readRaw(url);
+			CablecarSpecification spec = CablecarReaderXMLv1.read(url);
+			RawCablecarFile raw = CablecarReaderXMLv1.readRaw(url);
 			assertThat(raw.technologies()).isEmpty();
 			assertThat(raw.geoAnchor()).isEqualTo(spec.geoAnchor());
 			assertThat(raw.cabinTypes()).isEqualTo(spec.cabinTypes());
@@ -468,7 +540,7 @@ class CablecarXmlTest {
 	@Test
 	void autoUsesTheAreaOverZeroPointThree() throws IOException {
 		// the 6-seat Sioux Falls variant: 60 m² at every boarding stop give 200 persons
-		CablecarSpecification sixSeat = CablecarReader.read(fileUrl("scenarios/siouxfalls/cablecar-6seat.xml"));
+		CablecarSpecification sixSeat = CablecarReaderXMLv1.read(fileUrl("scenarios/siouxfalls/cablecar-6seat.xml"));
 		List<CablecarSpecification.RouteStop> boarding = sixSeat.lines().stream().flatMap(l -> l.routes().stream())
 				.flatMap(r -> r.stops().stream()).filter(st -> st.boardingOpen().isPresent()).toList();
 		assertThat(boarding).hasSize(4).allSatisfy(st -> {
@@ -480,31 +552,34 @@ class CablecarXmlTest {
 		URL url = variant("auto.xml", "waitingAreaSquareMeters=\"40\"/>",
 				"waitingAreaSquareMeters=\"40\" waitingAreaCapacity=\"auto\" walkInSeconds=\"4\"/>",
 				"waitingAreaSquareMeters=\"60\"/>", "waitingAreaSquareMeters=\"60\" waitingAreaCapacity=\"25\"/>");
-		CablecarSpecification spec = CablecarReader.read(url);
+		CablecarSpecification spec = CablecarReaderXMLv1.read(url);
 		CablecarSpecification.RouteStop a = spec.lines().get(0).routes().get(0).stops().get(0);
 		CablecarSpecification.RouteStop c = spec.lines().get(0).routes().get(1).stops().get(0);
 		assertThat(a.waitingAreaCapacity()).hasValue(25);
 		assertThat(a.walkInSeconds()).isEqualTo(10.0);
 		assertThat(c.waitingAreaCapacity()).hasValue(133);
 		assertThat(c.walkInSeconds()).isEqualTo(4.0);
-		RawCablecarFile.RawStop rawC = CablecarReader.readRaw(url).lines().get(0).routes().get(1).stops().get(0);
+		RawCablecarFile.RawStop rawC = CablecarReaderXMLv1.readRaw(url).lines().get(0).routes().get(1).stops().get(0);
 		assertThat(rawC.autoWaitingAreaCapacity()).isTrue();
 		assertThat(rawC.waitingAreaCapacity()).isEmpty();
 		assertThat(rawC.walkInSeconds()).hasValue(4.0);
 
 		String out = utils.getOutputDirectory() + "auto-out.xml";
-		CablecarWriter.write(spec, out);
+		CablecarWriterXMLv1.write(spec, out);
 		String written = Files.readString(Path.of(out), StandardCharsets.UTF_8);
 		assertThat(written).contains("waitingAreaCapacity=\"133\"", "waitingAreaCapacity=\"25\"", "walkInSeconds=\"4.0\"")
 				.doesNotContain("auto").containsOnlyOnce("walkInSeconds");
-		assertThat(CablecarReader.read(fileUrl(out))).isEqualTo(spec);
+		assertThat(CablecarReaderXMLv1.read(fileUrl(out))).isEqualTo(spec);
+
+		// cablecar.autoAreaPerPersonSquareMeters: at 0.5 m² per person, 40 m² hold 80
+		assertThat(CablecarReaderXMLv1.read(url, 0.5).lines().get(0).routes().get(1).stops().get(0).waitingAreaCapacity()).hasValue(80);
 	}
 
 	@Test
 	void aWaitingAreaCapacityMustBeANumberOrAuto() throws IOException {
 		URL url = variant("capacity-text.xml", "waitingAreaSquareMeters=\"40\"/>",
 				"waitingAreaSquareMeters=\"40\" waitingAreaCapacity=\"many\"/>");
-		assertThatThrownBy(() -> CablecarReader.readRaw(url)).isInstanceOf(CablecarFormatException.class)
+		assertThatThrownBy(() -> CablecarReaderXMLv1.readRaw(url)).isInstanceOf(CablecarFormatException.class)
 				.hasMessageContaining("waitingAreaCapacity").hasMessageContaining("'many'");
 	}
 
@@ -514,9 +589,9 @@ class CablecarXmlTest {
 		assertWriterOutput("siouxfalls-cablecar.xml", "siouxfalls.xml", fileUrl("scenarios/siouxfalls/cablecar.xml"));
 	}
 
-	/** The golden files were written by the writer before technologies existed. */
+	/** The golden files were written by the writer before technologies existed, plus the DOCTYPE of cablecar_v1.dtd. */
 	private void assertWriterOutput(String out, String golden, URL input) throws IOException {
-		CablecarWriter.write(CablecarReader.read(input), utils.getOutputDirectory() + out);
+		CablecarWriterXMLv1.write(CablecarReaderXMLv1.read(input), utils.getOutputDirectory() + out);
 		byte[] expected;
 		try (var in = CablecarXmlTest.class.getResourceAsStream("/cablecar/writer-golden/" + golden)) {
 			expected = in.readAllBytes();

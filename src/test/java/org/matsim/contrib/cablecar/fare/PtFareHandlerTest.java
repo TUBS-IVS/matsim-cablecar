@@ -40,20 +40,18 @@ import org.matsim.api.core.v01.events.PersonMoneyEvent;
 import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.api.core.v01.events.handler.PersonMoneyEventHandler;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareClassParameterSet;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.testing.RecordedEvents;
-import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.Controler;
-import org.matsim.core.controler.NewControlerModule;
-import org.matsim.core.controler.corelisteners.ControlerDefaultCoreListenersModule;
 import org.matsim.core.events.EventsUtils;
 import org.matsim.core.scenario.ScenarioByInstanceModule;
 import org.matsim.core.utils.misc.Time;
@@ -237,6 +235,26 @@ class PtFareHandlerTest {
 		assertThat(amounts("anyone")).containsExactly(-1.5);
 	}
 
+	/** cablecar.fare.classAttribute names the attribute that selects the class; age then plays no part. */
+	@Test
+	void fareClassesFollowTheConfiguredAttribute() {
+		FareParameterSet fare = fareSet(1.5, 0);
+		fare.setClassAttribute("ageGroup");
+		addClass(fare, 65, 200, 0.75);
+		init(fare);
+		Person byGroup = scenario.getPopulation().getFactory().createPerson(person("byGroup"));
+		byGroup.getAttributes().putAttribute("ageGroup", 70);
+		scenario.getPopulation().addPerson(byGroup);
+		addPerson("byAge", 70);
+		for (String id : List.of("byGroup", "byAge")) {
+			busRide(id, 100);
+			activity(id, 200, "w");
+		}
+
+		assertThat(amounts("byGroup")).containsExactly(-0.75);
+		assertThat(amounts("byAge")).containsExactly(-1.5);
+	}
+
 	private void addPerson(String id, Integer age) {
 		Person p = scenario.getPopulation().getFactory().createPerson(person(id));
 		if (age != null) {
@@ -276,6 +294,68 @@ class PtFareHandlerTest {
 		assertThat(revenue).containsOnlyKeys("feeder", "cc_L1");
 		assertThat(revenue.get("feeder")).isCloseTo(1.5 * bus / (bus + cabin), within(1e-9));
 		assertThat(revenue.get("cc_L1")).isCloseTo(1.5 * cabin / (bus + cabin), within(1e-9));
+	}
+
+	/**
+	 * A looping bus route S0, S1, S0, S2 on the links 1222, 2212, 1222, 2232 (taken from the grid's direct bus and its
+	 * reverse): a ride that boards at the second visit of S0 is measured from that visit, over the last link only, not from
+	 * the first visit around the loop.
+	 */
+	@Test
+	void aRideOnALoopIsMeasuredFromTheVisitItBoardedAt() {
+		init(1.5, 0);
+		Id<org.matsim.api.core.v01.network.Link> second = addLoopLine();
+		handler.handleEvent(new TransitDriverStartsEvent(0, Id.createPersonId("drvLoop"), Id.createVehicleId("loop_0"),
+				Id.create("loop", TransitLine.class), Id.create("loop", TransitRoute.class), Id.create("0", Departure.class)));
+		arrive(100, "loop_0", "S0");
+		arrive(160, "loop_0", "S1");
+		arrive(220, "loop_0", "S0");
+		handler.handleEvent(new PersonEntersVehicleEvent(221, person("p"), Id.createVehicleId("loop_0")));
+		arrive(280, "loop_0", "S2");
+		handler.handleEvent(new PersonLeavesVehicleEvent(281, person("p"), Id.createVehicleId("loop_0")));
+		busRide("p", 400);
+		activity("p", 500, "w");
+
+		double loop = scenario.getNetwork().getLinks().get(second).getLength();
+		double bus = busMeters();
+		Map<String, Double> revenue = handler.revenueByLine();
+		assertThat(revenue.get("loop")).isCloseTo(1.5 * loop / (loop + bus), within(1e-9));
+		assertThat(revenue.get("feeder")).isCloseTo(1.5 * bus / (loop + bus), within(1e-9));
+	}
+
+	/**
+	 * Adds the line {@code loop}: S0, S1, S0, S2 on the first link of the grid's direct bus, its reverse, the first link
+	 * again and the direct bus's second link. Returns the id of that last link, the only one a ride from the second S0 to S2
+	 * covers.
+	 */
+	private Id<org.matsim.api.core.v01.network.Link> addLoopLine() {
+		var schedule = scenario.getTransitSchedule();
+		var f = schedule.getFactory();
+		var direct = schedule.getTransitLines().get(Id.create("direct", TransitLine.class)).getRoutes()
+				.get(Id.create("D", TransitRoute.class)).getRoute();
+		var network = scenario.getNetwork();
+		var first = network.getLinks().get(direct.getStartLinkId());
+		var second = network.getLinks().get(direct.getLinkIds().getFirst());
+		var back = network.getLinks().values().stream().filter(l -> l.getFromNode() == first.getToNode()
+				&& l.getToNode() == first.getFromNode()).findFirst().orElseThrow();
+		TransitStopFacility s0 = f.createTransitStopFacility(Id.create("S0", TransitStopFacility.class), first.getCoord(), false);
+		s0.setLinkId(first.getId());
+		TransitStopFacility s1 = f.createTransitStopFacility(Id.create("S1", TransitStopFacility.class), back.getCoord(), false);
+		s1.setLinkId(back.getId());
+		TransitStopFacility s2 = f.createTransitStopFacility(Id.create("S2", TransitStopFacility.class), second.getCoord(), false);
+		s2.setLinkId(second.getId());
+		List.of(s0, s1, s2).forEach(schedule::addStopFacility);
+		var networkRoute = org.matsim.core.population.routes.RouteUtils.createLinkNetworkRouteImpl(first.getId(),
+				List.of(back.getId(), first.getId()), second.getId());
+		TransitRoute route = f.createTransitRoute(Id.create("loop", TransitRoute.class), networkRoute, List.of(
+				f.createTransitRouteStopBuilder(s0).departureOffset(0).build(),
+				f.createTransitRouteStopBuilder(s1).arrivalOffset(60).departureOffset(60).build(),
+				f.createTransitRouteStopBuilder(s0).arrivalOffset(120).departureOffset(120).build(),
+				f.createTransitRouteStopBuilder(s2).arrivalOffset(180).build()), "bus");
+		TransitLine line = f.createTransitLine(Id.create("loop", TransitLine.class));
+		line.addRoute(route);
+		schedule.addTransitLine(line);
+		return second.getId();
 	}
 
 	@Test
@@ -350,6 +430,15 @@ class PtFareHandlerTest {
 		assertThat(bindsHandler(fareSet(0, 0))).isFalse();
 		assertThat(bindsHandler(fareSet(1.5, 0))).isTrue();
 		assertThat(bindsHandler(fareSet(0, 0.5))).isTrue();
+		// a general fare of 0 with a free class charges nobody; with a class that pays, the handler must charge that class
+		FareParameterSet freeClass = fareSet(0, 0);
+		addClass(freeClass, 11, 18, 0);
+		assertThat(bindsHandler(freeClass)).isFalse();
+		FareParameterSet payingClass = fareSet(0, 0);
+		addClass(payingClass, 19, 64, 2.0);
+		assertThat(bindsHandler(payingClass)).isTrue();
+		assertThat(payingClass.chargesAnything()).isTrue();
+		assertThat(freeClass.chargesAnything()).isFalse();
 	}
 
 	private boolean bindsHandler(FareParameterSet fare) {

@@ -67,8 +67,8 @@ public final class CablecarQSimModule extends AbstractQSimModule {
 			QSimComponentsConfig components) {
 		if (!components.hasNamedComponent(SBBTransitEngineQSimModule.COMPONENT_NAME)) {
 			throw new IllegalStateException("cable cars need the SBB transit engine in the QSim: use Cablecar.install"
-					+ "(controler), or call controler.configureQSimComponents(components -> new SBBTransitEngineQSimModule()"
-					+ ".configure(components))");
+					+ "(controler), or install SBBTransitModule and call controler.configureQSimComponents(components -> new "
+					+ "SBBTransitEngineQSimModule().configure(components))");
 		}
 		return factory;
 	}

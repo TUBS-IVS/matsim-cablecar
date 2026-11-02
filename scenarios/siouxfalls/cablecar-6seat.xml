@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">
 <!--
      Sioux Falls variant: the first cable car line of cablecar.xml with 6-seat cabins at the same 12 s headway, so only
      the cabin size differs (docs/siouxfalls-cablecar-first-line.md, Variants). An explicit v1 file without a technology:

@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.matsim.api.core.v01.Scenario;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
@@ -51,7 +51,7 @@ class SiouxFallsCablecarInputTest {
 		"cablecar-tdg.xml", "cablecar-6seat.xml");
 
 	private static CablecarSpecification read(String file) throws Exception {
-		return CablecarReader.read(DIRECTORY.resolve(file).toAbsolutePath().toUri().toURL());
+		return CablecarReaderXMLv1.read(DIRECTORY.resolve(file).toAbsolutePath().toUri().toURL());
 	}
 
 	@Test

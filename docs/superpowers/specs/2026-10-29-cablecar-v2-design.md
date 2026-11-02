@@ -136,7 +136,7 @@ The two reviews of v1 found nothing critical. The findings below were checked ag
 | K12 | QSim warns "Link … too small" for the cable car links: their flow capacity is 9,999 vehicles/h, more than their storage holds per time step. | Each cable car link gets the cabins per hour of its route, 3600 / headway rounded up, at least 1. The SBB engine does not use link capacities. | Supply test; the grid log has no "too small" warning. |
 | K13 | (Found by the engine check for v2.) The handler records "first seen" only for the engine's candidate list. The engine cuts that list at its own count of free seats. A person behind the cut is first seen only when they move into the list, which can be later than their arrival. Stops with a sharing rule already observe the full waiting list, so v1 treats the two kinds of stops differently. | Every handler call observes the full waiting list (`port.waitingList()`). §11 needs this as well. | A head behind the engine's cut gets the second of its first call as its first-seen time. |
 
-The KPI branch already fixes two v1 items: the detection of the last iteration and the CSV delimiter. K13 can change v1 results: a few starts happen a little earlier, and where a closing cabin completes a service while a waiting person lies beyond the engine's cut candidate list, that person may board another cabin than in v1. The grid defaults contain no such case (`DefaultsInvarianceTest`). The docs say so.
+The KPI branch already fixes two v1 items: the detection of the last iteration and the CSV delimiter. K13 can change v1 results: a few starts happen a little earlier, and where a closing cabin completes a service while a waiting person lies beyond the engine's cut candidate list, that person may board another cabin than in v1. The grid defaults are believed to contain no such case, but no test shows it: the fingerprint of `DefaultsInvarianceTest` was first recorded after K13, so it pins the grid from then on and cannot compare it with v1; `ParallelBoardingTest` records the change (amended 2026-10-31, final review). The docs say so (`docs/limitations.md`, `docs/model.md`).
 
 ## 6. Station access time (A1)
 
@@ -228,6 +228,7 @@ A line names a technology, and the technology fills in what the file leaves out:
   - **Costs.** The same round-trip time gives the cabins in service for §12.
 - **Expansion.** One step, `CablecarPresets.expand(spec)`, turns the file into an explicit specification before validation. Validator, supply builder, stop handler and analysis therefore see explicit values only. The expanded specification is written as `output_cablecar.xml`, so every run documents what it used **(designer's call)**.
 - **v1 files** without `technology` stay valid and unchanged.
+- **Operation rule** (amended 2026-10-31, final review). A line runs at one headway, with one route per direction, as cable cars run in daily operation: all cabins share one rope. This is a rule of the model, not a limitation. The validator reports a line whose routes have different headways (`HEADWAY`) and two routes in the same direction (`ROUTE_DIRECTION`). Headways by time of day (B4) stay not selected (§2.2).
 
 ### 7.2 Built-in technologies
 
@@ -340,7 +341,7 @@ It is configured in a parameter set `fare` of the `cablecar` group:
 | `fare` | 0 (off) | Money per pt trip. |
 | `cablecarSurcharge` | 0 | Extra money per pt trip with at least one cable car ride. |
 | `surchargeInRouting` | true | Raptor sees the surcharge (below). |
-| `fareClass` (parameter sets: `minAge`, `maxAge`, `fare`) | none | Optional fares by the person attribute `age`. |
+| `fareClass` (parameter sets: `minAge`, `maxAge`, `fare`) | none | Optional fares by the person attribute `age`. A fare class with a positive `fare` alone binds the fare handler, also when `fare` and `cablecarSurcharge` are 0 (amended 2026-10-31, final review). |
 | `transactionPartner` | `pt operator` | Written into the money events. |
 
 **Rules:**
@@ -559,10 +560,11 @@ P_el(h)   = (max(calibrationFactor × P_roll + P_grav, 0) + stations × P_aux) /
 ```
 
 - **Inputs from the run:**
-  - cabins in service = round-trip time / headway;
+  - cabins in service = round-trip time / headway, constant over the operating span: the cabins go on the rope before the first departure and come off after the last run (amended 2026-10-31, final review); a line with a single route has twice its one-way time as round trip, because its cabins come back on the same rope (amended 2026-10-31, final review);
   - passengers per section and hour (`cablecar_section_loads.csv`, KPI);
   - section lengths.
 - **Heights.** Δh comes from the stations' `z`; without `z` it is 0. Cabin masses cancel, because every climbing cabin has a descending one.
+- **Operating seconds** (amended 2026-10-31, final review). The rope, the station auxiliaries and the staff run through the whole span, from the first departure to the last arrival, also in an hour in which no route departs. `P_grav` and the passenger terms per hour divide by the operating seconds of the hour (3,600 in a whole hour, less in the first and the last), and the kWh of the hour = `P_el` × operating seconds / 3,600.
 - **Sourced values:** μ, the efficiency 0.90, the 4 % air resistance and 80 kg per person.
 - **Unsourced values:** rope mass (9.5 kg/m), cabin mass (MDG 550 kg) and station auxiliaries (15 kW per station).
 - **Calibration.** With sourced μ the model is 17–36 % below the Bonn planning figure. `calibrationFactor` is therefore set per technology so that the model reproduces its anchor line under that line's conditions (Appendix A lists them):
@@ -574,6 +576,7 @@ P_el(h)   = (max(calibrationFactor × P_roll + P_grav, 0) + stations × P_aux) /
 - **Where the factor applies (coordinator's call, 2026-10-30).** The factor scales the rolling term only, not gravity, station auxiliaries or regeneration: the misfit against the anchors is a rolling-resistance question (monocable μ, assumed masses), while lifting passengers and running the stations are not uncertain in that way. Factor = (anchor kW × 0.90 − P_aux − P_grav) / P_roll. Values: MDG 1.704, TDG 0.332.
 - **Sign.** `P_el` stays signed per hour; a negative hour is net feed-in, and the cost model credits the signed kWh at the electricity price.
 - **Regeneration.** Off by default, because no ropeway measurement was found.
+- **Selection** (amended 2026-10-31, final review). The energy mode (`physics` | `perCabinHour` | `kwPerKm`) and the regeneration (`true` | `false`) are attributes `energyMode` and `regeneration` of each `cablecar` block of the cost file, so they are set per technology and price level; the defaults are `physics` and `false`. The inputs that each mode needs are checked when the file is read (problems with the code `COSTS`).
 - **Alternatives,** selectable per technology for quick estimates:
   - `perCabinHour`: 7.0 kWh per cabin-hour for MDG (Bonn 7.6, ski line 5.75);
   - `kwPerKm`: MDG 150 kW per km, TDG 137.
@@ -664,7 +667,7 @@ One dashboard, seven tabs **(designer's call)**:
 ### 13.3 Data
 
 - **Inputs.** The dashboard reads only files that the contrib writes: the KPI and analysis CSVs, `cablecar_geometry.geojson`, the trajectories, and the cost and energy files of §12. Where a view needs another shape, the contrib or the module writes a small extra file next to the run's outputs: for example, the Sankey links or the waiting points for `XYTime`.
-- **Live tab.** The contrib writes the cabin runs in the format of SimWrapper's vehicle animation (`Vehicles` view), `cablecar_vehicles.json`. The builder confirms that format in a spike before building the tab. If it cannot be matched, the tab links to the kepler.gl file instead.
+- **Live tab.** The contrib writes the cabin runs in the format of SimWrapper's vehicle animation (`Vehicles` view), `cablecar_vehicles.json.gz` (gzip, which the viewer reads) (amended 2026-10-31, final review). The builder confirms that format in a spike before building the tab. If it cannot be matched, the tab links to the kepler.gl file instead.
 
 ### 13.4 Review checkpoint
 
@@ -712,7 +715,7 @@ The first version is built on the v1 Sioux Falls run through `CablecarDashboard`
 | Event `cablecarPassengerService` | kinds `WALKED_IN` and `COMPANIONS_JOINED`; companions as persons `<agentId>#c<k>` | §10, §11 |
 | Event `cablecarStopVisitClosed` | `companionsOnBoard`; close reason `WALK_IN` | §10, §11 |
 | `PersonMoneyEvent`, `PersonScoreEvent` | fares; waiting outside | §9, §10 |
-| `cablecar_vehicles.json` | new, for the animation | §13 |
+| `cablecar_vehicles.json.gz` | new, for the animation (gzip, which the viewer reads) | §13 |
 | Dashboard files (module) | new | §13 |
 | `docs/samples.md`, `docs/costs.md` | new pages | §11, §12 |
 

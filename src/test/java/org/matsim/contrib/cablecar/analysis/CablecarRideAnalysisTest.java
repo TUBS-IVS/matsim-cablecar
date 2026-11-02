@@ -30,6 +30,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.ActivityEndEvent;
@@ -79,7 +80,7 @@ class CablecarRideAnalysisTest {
 			CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml"));
 		CablecarSpecification spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
 		CablecarServiceIndex index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
-		analysis = new CablecarRideAnalysis(index, scenario);
+		analysis = new CablecarRideAnalysis(index, scenario, AnalysisSettings.DEFAULTS);
 	}
 
 	@Test
@@ -211,6 +212,49 @@ class CablecarRideAnalysisTest {
 		analysis.startIteration(6);
 		process(concat(drivers(), cablecarTrip("o1", 21000)));
 		assertThat(analysis.finish().lines().getFirst().tripsByModeBefore()).containsExactly(entry("car", 1));
+	}
+
+	/**
+	 * cablecar.evaluation.modeShiftBaselineTrips: the mode before is the main_mode of the same person and trip_number in the
+	 * reference run's trips, also in the first iteration; a trip it lacks or with an empty main_mode is unknown.
+	 */
+	@Test
+	void modeBeforeFromTheTripsOfAReferenceRun() throws java.io.IOException {
+		java.nio.file.Path trips = java.nio.file.Path.of(utils.getOutputDirectory(), "reference", "output_trips.csv.gz");
+		java.nio.file.Files.createDirectories(trips.getParent());
+		try (java.io.Writer out = new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(
+				java.nio.file.Files.newOutputStream(trips)), java.nio.charset.StandardCharsets.UTF_8)) {
+			out.write(String.join("\n", "person;trip_number;trip_id;dep_time;main_mode;longest_distance_mode",
+					"c1;1;c1_1;05:33:20;car;car", "c1;2;c1_2;05:45:00;car;car", "k1;1;k1_1;05:50:00;pt;pt",
+					"w1;1;w1_1;05:50:00;walk;walk", "b1;1;b1_1;05:50:00;;", ""));
+		}
+		Scenario scenario = CreateCablecarGridExample.createScenario(
+			CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml"));
+		CablecarSpecification spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		AnalysisSettings settings = new AnalysisSettings(AnalysisSettings.DEFAULTS.waitBoundsMinutes(),
+			AnalysisSettings.DEFAULTS.areaBoundsSquareMeters(), 60, 15, java.util.Optional.of(trips.toUri().toURL()), true, true, true);
+		analysis = new CablecarRideAnalysis(CablecarServiceIndex.build(spec, scenario.getTransitSchedule()), scenario, settings);
+
+		analysis.startIteration(5);
+		process(concat(drivers(), cablecarTrip("k1", 21000)));
+		assertThat(analysis.finish().lines().getFirst().tripsByModeBefore()).containsExactly(entry("pt", 1));
+
+		analysis.startIteration(6);
+		process(concat(drivers(), cablecarTrip("c1", 20000), carTrip("c1", 20700), cablecarTrip("w1", 21000),
+			cablecarTrip("b1", 21200), cablecarTrip("n1", 21600)));
+		assertThat(analysis.finish().lines().getFirst().tripsByModeBefore()).containsExactly(entry("car", 1),
+			entry("unknown", 2), entry("walk", 1));      // c1, b1 (empty main_mode) and n1 (not in the file), w1
+	}
+
+	@Test
+	void referenceTripsWithoutTheColumnsAreRejected() throws java.io.IOException {
+		java.nio.file.Path trips = java.nio.file.Path.of(utils.getOutputDirectory(), "legs.csv");
+		java.nio.file.Files.createDirectories(trips.getParent());
+		java.nio.file.Files.writeString(trips, String.join("\n", "person,leg_number,mode", "c1,1,car", ""));
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> CablecarRideAnalysis.readReferenceTrips(trips.toUri().toURL()))
+			.hasMessageContaining("person, trip_number and main_mode");
+		java.nio.file.Files.writeString(trips, String.join("\n", "person,trip_number,main_mode", "c1,1,car", ""));
+		assertThat(CablecarRideAnalysis.readReferenceTrips(trips.toUri().toURL())).hasSize(1).containsValue("car");
 	}
 
 	@Test

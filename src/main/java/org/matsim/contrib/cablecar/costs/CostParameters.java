@@ -40,8 +40,9 @@ import org.apache.logging.log4j.Logger;
  * mapping and by default (see {@link #busTypeOfVehicleType(String)}), so it is not a pure value.
  * <p>
  * The parameter names are the constants of this class. {@link #REQUIRED_CABLECAR} and {@link #REQUIRED_BUS} are the names
- * every block of the file must give; the other names (the energy model inputs, the bus labour and the bus energy alternatives)
- * are optional, and a user of them checks {@link CablecarCosts#has(String)} or {@link BusCosts#has(String)}.
+ * every block of the file must give. A {@code cablecar} block must also give the inputs of its energy mode
+ * ({@link #cablecarEnergyParameters}); the other names (the inputs of the other energy modes, the bus labour and the bus energy
+ * alternatives) are optional, and a user of them checks {@link CablecarCosts#has(String)} or {@link BusCosts#has(String)}.
  */
 public final class CostParameters {
 
@@ -62,7 +63,8 @@ public final class CostParameters {
 	public static final String OVERHEAD_SHARE_OF_DIRECT_COSTS = "overheadShareOfDirectCosts";
 	public static final String ELECTRICITY_PRICE_PER_KWH = "electricityPricePerKWh";
 
-	// cable car, inputs of the energy model (design section 12.3); optional; the calibration factor is set by the energy model (Task 32)
+	// cable car, inputs of the energy model (design section 12.3); a block needs those of its energy mode (cablecarEnergyParameters);
+	// the calibration factor is set by the energy model (Task 32)
 	public static final String ROLLING_RESISTANCE_BASE = "rollingResistanceBase";
 	public static final String ROLLING_RESISTANCE_PER_MPS = "rollingResistancePerMps";
 	public static final String DRIVE_EFFICIENCY = "driveEfficiency";
@@ -90,14 +92,52 @@ public final class CostParameters {
 	public static final String FUEL_PRICE_PER_LITRE = "fuelPricePerLitre";
 	public static final String KWH_PER_KM = "kwhPerKm";
 
-	/** The default bus type of a transit line whose vehicle type no {@code lineType} maps (design section 12.4). */
+	/**
+	 * The optional attribute of a {@code cablecar} block that selects the energy model of the technology (design section 12.3):
+	 * {@code physics} (the default), {@code perCabinHour} or {@code kwPerKm}, see {@link CablecarEnergyModel.Mode}.
+	 */
+	public static final String ENERGY_MODE = "energyMode";
+	/** The optional attribute of a {@code cablecar} block that switches regeneration on: {@code true} or {@code false} (the default). */
+	public static final String REGENERATION = "regeneration";
+
+	/**
+	 * The default bus type of a transit line whose vehicle type no {@code lineType} maps (design section 12.4), when the
+	 * {@code scenario} element names no {@code defaultBusType}. Only a fallback: the live default is {@link #defaultBusType()}, the
+	 * cost file's.
+	 */
 	public static final String DEFAULT_BUS_TYPE = "diesel40ft_US";
 
-	/** The names every {@code cablecar} block must give. */
+	/**
+	 * The names every {@code cablecar} block must give, whatever its energy mode; the energy model needs more, see
+	 * {@link #cablecarEnergyParameters}.
+	 */
 	public static final Set<String> REQUIRED_CABLECAR = Set.of(CAPEX_PER_KM_ALL_IN, STRUCTURES_SHARE, STRUCTURES_LIFETIME_YEARS,
 			ELECTROMECHANICAL_SHARE, ELECTROMECHANICAL_LIFETIME_YEARS, VEHICLES_AND_ROPES_SHARE, VEHICLES_AND_ROPES_LIFETIME_YEARS,
 			STATION_STAFF_ON_DUTY, STAFF_COST_PER_HOUR, MAINTENANCE_SHARE_OF_CAPEX_PER_YEAR, INSURANCE_SHARE_OF_CAPEX_PER_YEAR,
 			OVERHEAD_SHARE_OF_DIRECT_COSTS, ELECTRICITY_PRICE_PER_KWH);
+
+	/** The inputs of the physics energy model, without regeneration (design section 12.3). */
+	public static final List<String> PHYSICS_INPUTS = List.of(ROLLING_RESISTANCE_BASE, ROLLING_RESISTANCE_PER_MPS, DRIVE_EFFICIENCY,
+			AIR_DRAG_SHARE_OF_ROLLING, PAX_MASS_KG, CABIN_MASS_KG, ROPE_MASS_KG_PER_M, STATION_AUX_KW, CALIBRATION_FACTOR);
+
+	/**
+	 * The parameters the energy model of a {@code cablecar} block needs, besides the electricity price: the physics inputs, with
+	 * {@link #REGEN_EFFICIENCY} if regeneration is on; {@link #KWH_PER_CABIN_HOUR} for {@code perCabinHour}; {@link #KW_PER_KM_OF_LINE}
+	 * for {@code kwPerKm}. The reader requires them; the energy model and the unsourced share use these and no others.
+	 */
+	public static List<String> cablecarEnergyParameters(CablecarEnergyModel.Mode mode, boolean regeneration) {
+		return switch (mode) {
+			case PHYSICS -> {
+				List<String> names = new ArrayList<>(PHYSICS_INPUTS);
+				if (regeneration) {
+					names.add(REGEN_EFFICIENCY);
+				}
+				yield List.copyOf(names);
+			}
+			case PER_CABIN_HOUR -> List.of(KWH_PER_CABIN_HOUR);
+			case KW_PER_KM -> List.of(KW_PER_KM_OF_LINE);
+		};
+	}
 
 	/**
 	 * The names every {@code busType} block must give. A bus type also gives one complete energy set ({@link #ENERGY_SETS}),
@@ -201,8 +241,14 @@ public final class CostParameters {
 	public record Component(String name, Param share, Param lifetimeYears) {
 	}
 
-	/** The parameters of one technology at one price level. */
-	public record CablecarCosts(String technology, PriceLevel level, Map<String, Param> params) {
+	/**
+	 * The parameters of one technology at one price level.
+	 *
+	 * @param energyMode the energy model of the technology, the attribute {@value #ENERGY_MODE}
+	 * @param regeneration whether a downhill-heavy hour feeds power back, the attribute {@value #REGENERATION}
+	 */
+	public record CablecarCosts(String technology, PriceLevel level, Map<String, Param> params, CablecarEnergyModel.Mode energyMode,
+			boolean regeneration) {
 
 		public CablecarCosts {
 			params = Map.copyOf(params);
@@ -215,6 +261,11 @@ public final class CostParameters {
 				throw new IllegalArgumentException("cable car " + technology + "/" + level + " has no cost parameter '" + name + "'");
 			}
 			return p;
+		}
+
+		/** The parameters the energy model of this block needs besides the electricity price, see {@link CostParameters#cablecarEnergyParameters}. */
+		public List<String> energyParameters() {
+			return cablecarEnergyParameters(energyMode, regeneration);
 		}
 
 		public boolean has(String name) {
@@ -249,8 +300,7 @@ public final class CostParameters {
 			return param(VEHICLES_AND_ROPES_LIFETIME_YEARS);
 		}
 
-		// inputs of the energy model (design section 12.3); the energy mode (physics, perCabinHour, kwPerKm) is not a
-		// parameter of the file: the model's caller chooses it per technology
+		// inputs of the energy model (design section 12.3); which of them a block needs depends on its energy mode
 
 		public Param rollingResistanceBase() {
 			return param(ROLLING_RESISTANCE_BASE);
@@ -454,12 +504,15 @@ public final class CostParameters {
 	private final Map<String, BusCosts> busTypes;
 	private final Map<String, String> lineTypes;
 	private final PriceLevel cablecarPriceLevel;
+	private final String defaultTechnology;
+	private final String defaultBusType;
 	private final AtomicInteger mappedLookups = new AtomicInteger();
 	private final AtomicInteger defaultLookups = new AtomicInteger();
 	private final Set<String> unmappedLogged = ConcurrentHashMap.newKeySet();
 
 	CostParameters(String currency, int priceYear, Finance finance, Map<String, CablecarCosts> cablecar,
-			Map<String, BusCosts> busTypes, Map<String, String> lineTypes, PriceLevel cablecarPriceLevel) {
+			Map<String, BusCosts> busTypes, Map<String, String> lineTypes, PriceLevel cablecarPriceLevel,
+			String defaultTechnology, String defaultBusType) {
 		this.currency = currency;
 		this.priceYear = priceYear;
 		this.finance = finance;
@@ -467,6 +520,8 @@ public final class CostParameters {
 		this.busTypes = new TreeMap<>(busTypes);
 		this.lineTypes = new TreeMap<>(lineTypes);
 		this.cablecarPriceLevel = cablecarPriceLevel;
+		this.defaultTechnology = defaultTechnology;
+		this.defaultBusType = defaultBusType;
 	}
 
 	static String key(String technology, PriceLevel level) {
@@ -488,6 +543,16 @@ public final class CostParameters {
 	/** The price level of the cable car in this scenario. */
 	public PriceLevel cablecarPriceLevel() {
 		return cablecarPriceLevel;
+	}
+
+	/** The technology that costs a cable car line without one: {@code defaultTechnology} of the {@code scenario} element. */
+	public String defaultTechnology() {
+		return defaultTechnology;
+	}
+
+	/** The bus type of a transit line whose vehicle type no {@code lineType} maps: {@code defaultBusType} of the {@code scenario} element. */
+	public String defaultBusType() {
+		return defaultBusType;
 	}
 
 	/** The parameters of the technology at the price level; throws if the file has none. */
@@ -528,7 +593,7 @@ public final class CostParameters {
 	}
 
 	/**
-	 * The bus type of a transit line with that vehicle type: its {@code lineType} mapping, else {@link #DEFAULT_BUS_TYPE}.
+	 * The bus type of a transit line with that vehicle type: its {@code lineType} mapping, else {@link #defaultBusType()}.
 	 * The default is a fallback: its first use for each vehicle type is logged with the rate of mapped and defaulted lookups
 	 * so far, and {@link #busTypeFallbackSummary()} gives the rate at the end of a run.
 	 */
@@ -541,9 +606,9 @@ public final class CostParameters {
 		int defaulted = defaultLookups.incrementAndGet();
 		if (unmappedLogged.add(vehicleType)) {
 			LOG.warn("vehicle type '{}' has no lineType mapping in the cost file, so its lines are costed as bus type {} ({})",
-					vehicleType, DEFAULT_BUS_TYPE, busTypeFallbackSummary(defaulted));
+					vehicleType, defaultBusType, busTypeFallbackSummary(defaulted));
 		}
-		return busType(DEFAULT_BUS_TYPE);
+		return busType(defaultBusType);
 	}
 
 	/** The rate of lookups by mapping (primary) and by the default bus type (fallback) so far. */

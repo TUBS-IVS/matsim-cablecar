@@ -34,8 +34,8 @@
 	</module>
 
 	<module name="controller">
-		<param name="writeEventsInterval" value="1000" />
-		<param name="writePlansInterval" value="1000" />
+		<param name="writeEventsInterval" value="50" />
+		<param name="writePlansInterval" value="50" />
 		<param name="eventsFileFormat" value="xml" />
 		<param name="outputDirectory" value="output/siouxfalls-osm"/>
 		<param name="firstIteration" value="0" />

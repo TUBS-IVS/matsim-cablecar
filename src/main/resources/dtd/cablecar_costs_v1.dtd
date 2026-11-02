@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Cost parameter file of the MATSim cable car contrib (org.matsim.contrib.cablecar), version 1: the shipped defaults
+     (cablecar/cablecar-costs.xml), the user file of cablecar.costsFile and the output_cablecarCosts.xml of a run.
+     Read by CostParametersReader, written by CostParametersWriter; see docs/costs.md.
+     A file names it with <!DOCTYPE costParameters SYSTEM "cablecar_costs_v1.dtd">; the reader finds it on the classpath
+     under dtd/.
+
+     The DTD gives the elements and the names of their attributes. Every attribute is optional here: a user file gives
+     only the keys it replaces, and the reader reports every missing or wrong value of the merged parameters together, as
+     problems with the code COSTS. -->
+
+<!-- The children come in any order. A user file may leave out what it does not replace. -->
+<!ELEMENT costParameters (finance | cablecar | busType | lineType | scenario)*>
+<!ATTLIST costParameters
+          currency                      CDATA #IMPLIED
+          priceYear                     CDATA #IMPLIED
+          xmlns                         CDATA #IMPLIED
+          xmlns:xsi                     CDATA #IMPLIED
+          xsi:schemaLocation            CDATA #IMPLIED
+          xsi:noNamespaceSchemaLocation CDATA #IMPLIED>
+
+<!-- interestRate in [0, 1) with its status and source; daysPerYear at least 1. -->
+<!ELEMENT finance EMPTY>
+<!ATTLIST finance
+          interestRate                  CDATA #IMPLIED
+          status                        CDATA #IMPLIED
+          source                        CDATA #IMPLIED
+          daysPerYear                   CDATA #IMPLIED>
+
+<!-- The parameters of one technology at one price level (EU or US). energyMode is physics, perCabinHour or kwPerKm;
+     regeneration is true or false. -->
+<!ELEMENT cablecar (param*)>
+<!ATTLIST cablecar
+          technology                    CDATA #IMPLIED
+          priceLevel                    CDATA #IMPLIED
+          energyMode                    CDATA #IMPLIED
+          regeneration                  CDATA #IMPLIED>
+
+<!ELEMENT busType (param*)>
+<!ATTLIST busType
+          id                            CDATA #IMPLIED>
+
+<!-- Maps a transit vehicle type to a busType id. -->
+<!ELEMENT lineType EMPTY>
+<!ATTLIST lineType
+          vehicleType                   CDATA #IMPLIED
+          busType                       CDATA #IMPLIED>
+
+<!ELEMENT scenario EMPTY>
+<!ATTLIST scenario
+          cablecarPriceLevel            CDATA #IMPLIED
+          defaultTechnology             CDATA #IMPLIED
+          defaultBusType                CDATA #IMPLIED>
+
+<!-- One parameter: a non-negative value with its unit, its status (sourced, derived or unsourced) and its source. -->
+<!ELEMENT param EMPTY>
+<!ATTLIST param
+          name                          CDATA #IMPLIED
+          value                         CDATA #IMPLIED
+          unit                          CDATA #IMPLIED
+          status                        CDATA #IMPLIED
+          source                        CDATA #IMPLIED>

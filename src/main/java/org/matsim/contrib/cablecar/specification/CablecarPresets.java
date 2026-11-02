@@ -37,6 +37,7 @@ import java.util.stream.Stream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService;
 import org.matsim.contrib.cablecar.io.CablecarFormatException;
 import org.matsim.contrib.cablecar.io.RawCablecarFile;
@@ -73,7 +74,8 @@ import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
  * the built-ins in use), gives every technology line a cabin type (its own, else one named like the technology) and
  * adds the built-in profiles {@value #BOARD_PROFILE} and {@value #ALIGHT_PROFILE} if a listed technology uses them and
  * the file does not define them. {@code cabins} is resolved into the headway and is not kept. On every line, a
- * {@code waitingAreaCapacity} of {@code auto} is resolved into a number, and a stop without {@code walkInSeconds} gets
+ * {@code waitingAreaCapacity} of {@code auto} is resolved into a number (the persons that fit on the area at
+ * {@code cablecar.autoAreaPerPersonSquareMeters}, default {@value CablecarConfigGroup#DEFAULT_AUTO_AREA_PER_PERSON} m² each), and a stop without {@code walkInSeconds} gets
  * {@value RouteStop#DEFAULT_WALK_IN_SECONDS} s; {@code auto} without an area is a {@link Code#WAITING_AREA} problem.
  * <p>
  * Windows of a technology line follow the effective cabin capacity <i>C</i>, <i>B</i> = ceil(<i>C</i> x boarding
@@ -81,7 +83,8 @@ import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
  * stop alights 0 to <i>A</i> and boards <i>A</i> to <i>A</i> + <i>B</i>, the last stop alights 0 to <i>A</i>. The rope
  * coupling of a boarding stop is its boarding close plus the rope coupling seconds of the technology. Explicit stop
  * attributes override these one by one. With {@code cabins}, the round trip is the sum over the routes of the arrival
- * offset of the last stop; the dwell and rope coupling of each first stop are already in the offset of its own route.
+ * offset of the last stop, twice that for a line with a single route; the dwell and rope coupling of each first stop are
+ * already in the offset of its own route.
  */
 public final class CablecarPresets {
 
@@ -131,7 +134,22 @@ public final class CablecarPresets {
 	 * @throws CablecarFormatException for a missing operation value on a line without technology
 	 */
 	public static CablecarSpecification expand(RawCablecarFile raw) {
-		return new Expansion(raw).run();
+		return expand(raw, CablecarConfigGroup.DEFAULT_AUTO_AREA_PER_PERSON);
+	}
+
+	/**
+	 * Expands the file; {@code waitingAreaCapacity="auto"} gives the persons that fit on the area at
+	 * {@code autoAreaPerPersonSquareMeters} each ({@code cablecar.autoAreaPerPersonSquareMeters}).
+	 *
+	 * @throws CablecarValidationException with {@link Code#TECHNOLOGY} and {@link Code#WAITING_AREA} problems
+	 * @throws CablecarFormatException for a missing operation value on a line without technology
+	 */
+	public static CablecarSpecification expand(RawCablecarFile raw, double autoAreaPerPersonSquareMeters) {
+		if (!(autoAreaPerPersonSquareMeters > 0) || !Double.isFinite(autoAreaPerPersonSquareMeters)) {
+			throw new IllegalArgumentException("the area per person of waitingAreaCapacity=\"auto\" must be a finite number above 0,"
+					+ " but is " + autoAreaPerPersonSquareMeters);
+		}
+		return new Expansion(raw, autoAreaPerPersonSquareMeters).run();
 	}
 
 	private static double ceil(double value) {
@@ -165,9 +183,11 @@ public final class CablecarPresets {
 		private final Set<String> failed = new HashSet<>();
 		private final List<CabinType> addedCabinTypes = new ArrayList<>();
 		private final Map<String, Station> stations = new HashMap<>();
+		private final double autoAreaPerPerson;
 
-		Expansion(RawCablecarFile raw) {
+		Expansion(RawCablecarFile raw, double autoAreaPerPerson) {
 			this.raw = raw;
+			this.autoAreaPerPerson = autoAreaPerPerson;
 			raw.technologies().forEach(t -> available.put(t.id(), t));
 			raw.stations().forEach(s -> stations.put(s.id(), s));
 		}
@@ -308,6 +328,10 @@ public final class CablecarPresets {
 				if (l.cabins().isPresent() && !stops.isEmpty()) {
 					roundTrip += lastArrival(l, r, stops, sections);
 				}
+			}
+			if (l.cabins().isPresent() && l.routes().size() == 1) {
+				// a line with one route: its cabins come back on the same rope, so the round trip is twice the one-way time
+				roundTrip *= 2;
 			}
 			List<Route> routes = new ArrayList<>();
 			for (int i = 0; i < l.routes().size(); i++) {
@@ -477,8 +501,8 @@ public final class CablecarPresets {
 		}
 
 		/**
-		 * The waiting area capacity of the stop (design section 10.1): {@code auto} is the number of persons at the LOS D
-		 * bound of the area, as the analysis counts it. {@code auto} without an area is a {@link Code#WAITING_AREA}
+		 * The waiting area capacity of the stop (design section 10.1): {@code auto} is the number of persons that fit on the
+		 * area at {@code cablecar.autoAreaPerPersonSquareMeters} each (default 0.30 m², the LOS D bound of the analysis). {@code auto} without an area is a {@link Code#WAITING_AREA}
 		 * problem.
 		 */
 		private OptionalInt waitingAreaCapacity(RawLine l, RawRoute r, RawStop s) {
@@ -491,7 +515,8 @@ public final class CablecarPresets {
 						"waitingAreaCapacity is auto, but the stop gives no waitingAreaSquareMeters"));
 				return OptionalInt.empty();
 			}
-			return OptionalInt.of(FlesserLevelOfService.personsAtAreaLimit(s.waitingAreaSquareMeters().getAsDouble()));
+			return OptionalInt.of(FlesserLevelOfService.personsAtAreaLimit(s.waitingAreaSquareMeters().getAsDouble(),
+					autoAreaPerPerson));
 		}
 
 		/** ceil(capacity x the largest duration of the profile). */

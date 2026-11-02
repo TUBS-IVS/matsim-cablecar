@@ -32,7 +32,7 @@ import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
 
 /**
  * Writes the analysis files (§7.5): cells separated by {@code global.defaultDelimiter}, times in seconds, unknown
- * values as empty cells. The columns are documented in the README. A {@code .gz} file name compresses the file.
+ * values as empty cells. The columns are documented in docs/analysis.md. A {@code .gz} file name compresses the file.
  */
 public final class CablecarReportWriter {
 

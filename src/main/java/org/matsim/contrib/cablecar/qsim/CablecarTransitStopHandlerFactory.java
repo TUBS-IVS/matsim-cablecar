@@ -42,6 +42,9 @@ import org.matsim.vehicles.Vehicle;
 /**
  * Gives every cable car vehicle of the {@link CablecarServiceIndex} its own {@link CablecarTransitStopHandler} and
  * leaves every other vehicle to the delegate, the factory that would be used without the cable car module.
+ * <p>
+ * Not thread-safe: the handler counters and the shared service time models are plain fields. That holds because the
+ * contrib requires one QSim thread ({@code qsim.numberOfThreads} = 1, validation code {@code THREADS}).
  */
 public final class CablecarTransitStopHandlerFactory implements TransitStopHandlerFactory {
 

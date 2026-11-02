@@ -20,7 +20,9 @@
 package org.matsim.contrib.cablecar.costs;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
 import java.net.URL;
@@ -34,11 +36,14 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.EnergyParameters;
+import org.matsim.contrib.cablecar.costs.CablecarEnergyModel.Mode;
 import org.matsim.contrib.cablecar.costs.CostParameters.BusCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
 import org.matsim.contrib.cablecar.costs.CostParameters.Param;
 import org.matsim.contrib.cablecar.costs.CostParameters.PriceLevel;
 import org.matsim.contrib.cablecar.costs.CostParameters.Status;
+import org.matsim.contrib.cablecar.io.CablecarFormatException;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
 import org.matsim.contrib.cablecar.supply.ValidationProblem;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
@@ -301,6 +306,154 @@ class CostParametersReaderTest {
 		assertThat(messages).anyMatch(m -> m.contains("priceYear 2016"));
 	}
 
+	/** The cost parameters every cablecar block gives, for a technology that a user adds. */
+	private static final String COSTS_OF_A_TECHNOLOGY = """
+			<param name="capexPerKmAllIn" value="40000000" unit="USD/km" status="derived" source="test"/>
+			<param name="structuresShare" value="0.6" unit="share" status="unsourced" source="unsourced test"/>
+			<param name="structuresLifetimeYears" value="50" unit="years" status="derived" source="test"/>
+			<param name="electromechanicalShare" value="0.25" unit="share" status="unsourced" source="unsourced test"/>
+			<param name="electromechanicalLifetimeYears" value="25" unit="years" status="derived" source="test"/>
+			<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="unsourced test"/>
+			<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="derived" source="test"/>
+			<param name="stationStaffOnDuty" value="2" unit="persons per station and operating hour" status="derived" source="test"/>
+			<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="test"/>
+			<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="test"/>
+			<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="test"/>
+			<param name="overheadShareOfDirectCosts" value="0.1" unit="share of direct costs" status="derived" source="test"/>
+			<param name="electricityPricePerKWh" value="0.13" unit="USD/kWh" status="derived" source="test"/>
+			""";
+
+	/** The inputs of the physics energy model, for a technology that a user adds. */
+	private static final String PHYSICS_INPUTS = """
+			<param name="rollingResistanceBase" value="0.0096" unit="1" status="sourced" source="test"/>
+			<param name="rollingResistancePerMps" value="0.0052" unit="s/m" status="sourced" source="test"/>
+			<param name="driveEfficiency" value="0.9" unit="1" status="sourced" source="test"/>
+			<param name="airDragShareOfRolling" value="0.04" unit="share" status="sourced" source="test"/>
+			<param name="paxMassKg" value="80" unit="kg" status="sourced" source="test"/>
+			<param name="cabinMassKg" value="800" unit="kg" status="derived" source="test"/>
+			<param name="ropeMassKgPerM" value="9" unit="kg/m" status="derived" source="test"/>
+			<param name="stationAuxKw" value="20" unit="kW per station" status="derived" source="test"/>
+			<param name="calibrationFactor" value="1.0" unit="1" status="derived" source="test"/>
+			""";
+
+	private static final String KWH_PER_CABIN_HOUR = """
+			<param name="kwhPerCabinHour" value="9.0" unit="kWh per cabin-hour" status="derived" source="test"/>
+			""";
+
+	/** A cost file that adds the technology at the US price level, the scenario's. */
+	private URL userTechnology(String name, String technology, String attributes, String params) throws IOException {
+		return file(name, "<costParameters currency=\"USD\" priceYear=\"2025\">\n<cablecar technology=\"" + technology
+				+ "\" priceLevel=\"US\" " + attributes + ">\n" + params + "</cablecar>\n</costParameters>\n");
+	}
+
+	private List<String> problems(URL user) {
+		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class, () -> CostParametersReader.read(user));
+		assertThat(e).as("a COSTS problem").isNotNull();
+		assertThat(e.problems()).extracting(ValidationProblem::code).containsOnly(Code.COSTS);
+		return e.problems().stream().map(ValidationProblem::toString).toList();
+	}
+
+	/**
+	 * I3: a technology that a user adds must give every parameter its costs and its energy mode need, and the reader checks
+	 * this when the run starts, before the first iteration. The physics mode needs the physics inputs, perCabinHour
+	 * kwhPerCabinHour, kwPerKm kwPerKmOfLine, regeneration regenEfficiency.
+	 */
+	@Test
+	void aUserTechnologyMustBeCompleteForItsEnergyMode() throws IOException {
+		CostParameters physics = CostParametersReader.read(userTechnology("x.xml", "X", "", COSTS_OF_A_TECHNOLOGY + PHYSICS_INPUTS));
+		assertThat(physics.cablecar("X", PriceLevel.US).energyMode()).isEqualTo(Mode.PHYSICS);
+		CostParameters perCabinHour = CostParametersReader.read(userTechnology("y.xml", "Y", "energyMode=\"perCabinHour\"",
+				COSTS_OF_A_TECHNOLOGY + KWH_PER_CABIN_HOUR));
+		assertThat(perCabinHour.cablecar("Y", PriceLevel.US).has(CostParameters.CABIN_MASS_KG)).isFalse();
+
+		// the 13 cost parameters alone: every physics input is missing, and named
+		List<String> noInputs = problems(userTechnology("x-costs-only.xml", "X", "", COSTS_OF_A_TECHNOLOGY));
+		assertThat(noInputs).hasSize(9).allMatch(m -> m.contains("cablecar X/US") && m.contains("missing parameter"));
+		for (String name : List.of("rollingResistanceBase", "rollingResistancePerMps", "driveEfficiency", "airDragShareOfRolling",
+				"paxMassKg", "cabinMassKg", "ropeMassKgPerM", "stationAuxKw", "calibrationFactor")) {
+			assertThat(noInputs).anyMatch(m -> m.contains("'" + name + "'") && m.contains("energyMode physics"));
+		}
+		// kwPerKm needs its rate, not the physics inputs; regeneration needs its efficiency
+		assertThat(problems(userTechnology("y-km.xml", "Y", "energyMode=\"kwPerKm\"", COSTS_OF_A_TECHNOLOGY + KWH_PER_CABIN_HOUR)))
+				.singleElement().satisfies(m -> assertThat(m).contains("'kwPerKmOfLine'").contains("energyMode kwPerKm"));
+		assertThat(problems(userTechnology("x-regen.xml", "X", "regeneration=\"true\"", COSTS_OF_A_TECHNOLOGY + PHYSICS_INPUTS)))
+				.singleElement().satisfies(m -> assertThat(m).contains("'regenEfficiency'").contains("regeneration"));
+		// a missing cost parameter is named as before
+		assertThat(problems(userTechnology("y-staff.xml", "Y", "energyMode=\"perCabinHour\"",
+				COSTS_OF_A_TECHNOLOGY.replaceAll("(?m)^.*staffCostPerHour.*\\R", "") + KWH_PER_CABIN_HOUR)))
+				.singleElement().satisfies(m -> assertThat(m).contains("missing parameter 'staffCostPerHour'"));
+	}
+
+	/** I3: a complete user technology in the perCabinHour mode costs a line, although it has no physics inputs. */
+	@Test
+	void aCompleteUserTechnologyCostsALine() throws IOException {
+		CostParameters costs = CostParametersReader.read(userTechnology("y-line.xml", "Y", "energyMode=\"perCabinHour\"",
+				COSTS_OF_A_TECHNOLOGY + KWH_PER_CABIN_HOUR));
+		CostModel.CablecarInputs line = new CostModel.CablecarInputs("L", "Y", 2000, 2, 8 * 3600, 10 * 3600, 6.0, 400, 20,
+				List.of(), java.util.Map.of());
+
+		CostModel.LineCosts c = new CostModel(costs).cablecar(line, 0).costs();
+
+		// 9 kWh per cabin-hour: 400 / 20 = 20 cabins for 2 hours
+		assertThat(c.kWh()).isCloseTo(9.0 * 20 * 2, within(1e-9));
+		// the energy rests on the price and the rate, both derived: only the capital (the unsourced split) is unsourced
+		assertThat(c.unsourcedShare()).isEqualTo(c.capital() / c.total());
+	}
+
+	/** I4: energyMode and regeneration are optional attributes of a cablecar block; the defaults are physics, off. */
+	@Test
+	void theEnergyModeAndTheRegenerationAreSetPerBlock() throws IOException {
+		CostParameters defaults = CostParametersReader.readDefaults();
+		assertThat(defaults.cablecarBlocks()).isNotEmpty().allSatisfy(c -> {
+			assertThat(c.energyMode()).isEqualTo(Mode.PHYSICS);
+			assertThat(c.regeneration()).isFalse();
+		});
+
+		CostParameters costs = CostParametersReader.read(file("modes.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" energyMode="perCabinHour"/>
+					<cablecar technology="BDG" priceLevel="US" energyMode="kwPerKm"/>
+					<cablecar technology="TDG" priceLevel="US" regeneration="true"/>
+				</costParameters>
+				"""));
+
+		assertThat(costs.cablecar("MDG", PriceLevel.US).energyMode()).isEqualTo(Mode.PER_CABIN_HOUR);
+		assertThat(costs.cablecar("BDG", PriceLevel.US).energyMode()).isEqualTo(Mode.KW_PER_KM);
+		assertThat(costs.cablecar("TDG", PriceLevel.US).energyMode()).isEqualTo(Mode.PHYSICS);
+		assertThat(costs.cablecar("TDG", PriceLevel.US).regeneration()).isTrue();
+		assertThat(costs.cablecar("MDG", PriceLevel.US).regeneration()).isFalse();
+		// a block without the attributes, and the other price level, keep the defaults; the parameters stay as they were
+		assertThat(costs.cablecar("MDG", PriceLevel.EU).energyMode()).isEqualTo(Mode.PHYSICS);
+		assertThat(costs.cablecar("TDG_TRI", PriceLevel.US).regeneration()).isFalse();
+		assertThat(costs.cablecar("MDG", PriceLevel.US).params()).isEqualTo(defaults.cablecar("MDG", PriceLevel.US).params());
+		// the energy model takes them over
+		assertThat(EnergyParameters.of(costs, "MDG").mode()).isEqualTo(Mode.PER_CABIN_HOUR);
+		assertThat(EnergyParameters.of(costs, "TDG").regenEnabled()).isTrue();
+		assertThat(EnergyParameters.of(defaults, "TDG").regenEnabled()).isFalse();
+	}
+
+	@Test
+	void anUnknownEnergyModeOrRegenerationValueIsAProblem() throws IOException {
+		URL user = file("bad-modes.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" energyMode="fast"/>
+					<cablecar technology="BDG" priceLevel="US" regeneration="yes"/>
+					<cablecar technology="TDG" priceLevel="US" energymode="kwPerKm"/>
+					<cablecar technology="TDG_TRI" priceLevel="US" energyMode="kwPerKm" regeneration="true"/>
+				</costParameters>
+				""");
+
+		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class, () -> CostParametersReader.read(user));
+
+		assertThat(e).isNotNull();
+		assertThat(e.problems()).extracting(ValidationProblem::code).containsOnly(Code.COSTS);
+		List<String> messages = e.problems().stream().map(ValidationProblem::toString).toList();
+		assertThat(messages).anyMatch(m -> m.contains("MDG/US") && m.contains("energyMode 'fast'") && m.contains("perCabinHour"));
+		assertThat(messages).anyMatch(m -> m.contains("BDG/US") && m.contains("regeneration 'yes'"));
+		assertThat(messages).anyMatch(m -> m.contains("TDG/US") && m.contains("unknown attribute 'energymode'"));
+		assertThat(messages).anyMatch(m -> m.contains("TDG_TRI/US") && m.contains("regeneration") && m.contains("physics"));
+	}
+
 	@Test
 	void theDefaultBusTypeIsAFallbackWhoseRateIsReported() {
 		CostParameters costs = CostParametersReader.readDefaults();
@@ -308,5 +461,191 @@ class CostParametersReaderTest {
 		costs.busTypeOfVehicleType("unmapped");
 		costs.busTypeOfVehicleType("unmapped");
 		assertThat(costs.busTypeFallbackSummary()).contains("1 by lineType mapping").contains("2 by default");
+	}
+
+	/** The primary path: a mapped vehicle type gets its own bus type, not the default, and counts as a lookup by mapping. */
+	@Test
+	void aMappedVehicleTypeGivesItsBusTypeAndCountsAsMapped() throws IOException {
+		CostParameters costs = CostParametersReader.read(file("mapped.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<lineType vehicleType="Bus E" busType="battery40ft_US"/>
+				</costParameters>
+				"""));
+
+		assertThat(costs.busTypeOfVehicleType("Bus E").id()).isEqualTo("battery40ft_US");
+		assertThat(costs.busTypeFallbackSummary()).isEqualTo("bus type lookups: 1 by lineType mapping, 0 by default");
+	}
+
+	/** C3 item 12: every element of the cost file rejects an attribute it does not take, and all problems come together. */
+	@Test
+	void everyElementRejectsUnknownAttributes() throws IOException {
+		URL user = file("unknown-attributes.xml", """
+				<costParameters currency="USD" priceYear="2025" colour="red">
+					<finance interestRate="0.02" status="derived" source="s" daysPerYear="365" rate="1"/>
+					<busType id="diesel40ft_US" size="40">
+						<param name="spareRatio" value="0.2" unit="share" status="derived" source="s" note="x"/>
+					</busType>
+					<lineType vehicleType="Bus E" busType="battery40ft_US" extra="1"/>
+					<scenario cablecarPriceLevel="US" priceLevl="EU"/>
+				</costParameters>
+				""");
+
+		List<String> messages = problems(user);
+
+		assertThat(messages).anyMatch(m -> m.contains("costs file unknown-attributes.xml") && m.contains("unknown attribute 'colour'"));
+		assertThat(messages).anyMatch(m -> m.contains("finance") && m.contains("unknown attribute 'rate'"));
+		assertThat(messages).anyMatch(m -> m.contains("busType diesel40ft_US") && m.contains("unknown attribute 'size'"));
+		assertThat(messages).anyMatch(m -> m.contains("param spareRatio") && m.contains("unknown attribute 'note'"));
+		assertThat(messages).anyMatch(m -> m.contains("lineType Bus E") && m.contains("unknown attribute 'extra'"));
+		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("unknown attribute 'priceLevl'"));
+	}
+
+	/** C3 item 13: the defaults are as before, a scenario element names others, the writer keeps them. */
+	@Test
+	void theScenarioNamesTheDefaultTechnologyAndBusType() throws IOException {
+		CostParameters defaults = CostParametersReader.readDefaults();
+		assertThat(defaults.defaultTechnology()).isEqualTo("MDG");
+		assertThat(defaults.defaultBusType()).isEqualTo("diesel40ft_US");
+
+		CostParameters costs = CostParametersReader.read(file("defaults-named.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<scenario cablecarPriceLevel="US" defaultTechnology="TDG" defaultBusType="battery40ft_US"/>
+				</costParameters>
+				"""));
+		assertThat(costs.defaultTechnology()).isEqualTo("TDG");
+		assertThat(costs.defaultBusType()).isEqualTo("battery40ft_US");
+		assertThat(costs.busTypeOfVehicleType("unmapped").id()).isEqualTo("battery40ft_US");
+
+		Path written = Path.of(utils.getOutputDirectory()).resolve("effective-defaults.xml");
+		CostParametersWriter.write(costs, written.toString());
+		assertThat(Files.readString(written)).contains("defaultTechnology=\"TDG\"").contains("defaultBusType=\"battery40ft_US\"");
+		CostParameters back = CostParametersReader.read(written.toUri().toURL());
+		assertThat(back.defaultTechnology()).isEqualTo("TDG");
+		assertThat(back.defaultBusType()).isEqualTo("battery40ft_US");
+	}
+
+	@Test
+	void anUnknownDefaultTechnologyOrBusTypeIsAProblem() throws IOException {
+		List<String> messages = problems(file("bad-defaults.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<scenario cablecarPriceLevel="US" defaultTechnology="XYZ" defaultBusType="hovercraft"/>
+				</costParameters>
+				"""));
+
+		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("defaultTechnology 'XYZ'"));
+		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("defaultBusType 'hovercraft'"));
+	}
+
+	@Test
+	void aDefaultTechnologyMustExistAtTheScenarioPriceLevel() throws IOException {
+		// the defaults have MDG at EU and US; a new technology only at EU is no default for a US scenario
+		List<String> messages = problems(file("other-level.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="EUONLY" priceLevel="EU"/>
+					<scenario cablecarPriceLevel="US" defaultTechnology="EUONLY"/>
+				</costParameters>
+				"""));
+
+		assertThat(messages).anyMatch(m -> m.contains("scenario") && m.contains("defaultTechnology 'EUONLY'") && m.contains("US"));
+	}
+
+	@Test
+	void aSchemaHeaderOnTheRootIsNotAnUnknownAttribute() throws IOException {
+		CostParameters costs = CostParametersReader.read(file("schema-header.xml", """
+				<costParameters xmlns="urn:cablecar" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+						xsi:schemaLocation="urn:cablecar costs.xsd" currency="USD" priceYear="2025"/>
+				"""));
+
+		assertThat(costs.currency()).isEqualTo("USD");
+	}
+
+	@Test
+	void aCablecarAndItsParamRejectUnknownAttributes() throws IOException {
+		List<String> messages = problems(file("cablecar-unknown.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" colour="red">
+						<param name="stationAuxKw" value="1" unit="kW" status="derived" source="s" note="x"/>
+					</cablecar>
+				</costParameters>
+				"""));
+
+		assertThat(messages).anyMatch(m -> m.contains("MDG/US") && m.contains("unknown attribute 'colour'"));
+		assertThat(messages).anyMatch(m -> m.contains("param stationAuxKw") && m.contains("unknown attribute 'note'"));
+	}
+
+	@Test
+	void aUserFileThatSetsOneDefaultKeepsTheOther() throws IOException {
+		CostParameters onlyBus = CostParametersReader.read(file("only-bus.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<scenario cablecarPriceLevel="US" defaultBusType="battery40ft_US"/>
+				</costParameters>
+				"""));
+		CostParameters onlyTechnology = CostParametersReader.read(file("only-technology.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<scenario cablecarPriceLevel="US" defaultTechnology="TDG"/>
+				</costParameters>
+				"""));
+
+		assertThat(onlyBus.defaultTechnology()).isEqualTo("MDG");
+		assertThat(onlyBus.defaultBusType()).isEqualTo("battery40ft_US");
+		assertThat(onlyTechnology.defaultTechnology()).isEqualTo("TDG");
+		assertThat(onlyTechnology.defaultBusType()).isEqualTo("diesel40ft_US");
+	}
+
+	/** The DOCTYPE of a version 1 cost parameter file. */
+	private static final String DOCTYPE = "<!DOCTYPE costParameters SYSTEM \"cablecar_costs_v1.dtd\">";
+
+	@Test
+	void theDefaultsAndTheWrittenFileDeclareTheDtd() throws Exception {
+		try (var in = CostParametersReader.class.getResourceAsStream(CostParametersReader.DEFAULTS_RESOURCE)) {
+			assertThat(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().toList().get(1)).isEqualTo(DOCTYPE);
+		}
+		Path written = Path.of(utils.getOutputDirectory()).resolve("doctype.xml");
+		CostParametersWriter.write(CostParametersReader.readDefaults(), written.toString());
+		assertThat(Files.readAllLines(written).get(1)).isEqualTo(DOCTYPE);
+	}
+
+	@Test
+	void aFileWithTheDoctypeStillCollectsItsProblems() throws IOException {
+		List<String> messages = problems(file("doctype-problems.xml", """
+				<?xml version="1.0" encoding="UTF-8"?>
+				%s
+				<costParameters currency="USD" priceYear="2025">
+					<finance interestRate="2" status="derived" source="s"/>
+					<cablecar technology="MDG" priceLevel="US">
+						<param name="stationAuxKw" value="-1" unit="kW" status="maybe" source="s"/>
+					</cablecar>
+				</costParameters>
+				""".formatted(DOCTYPE)));
+
+		assertThat(messages).anyMatch(m -> m.contains("interestRate must be in [0, 1)"));
+		assertThat(messages).anyMatch(m -> m.contains("status 'maybe'"));
+		assertThat(messages).anyMatch(m -> m.contains("must not be negative"));
+	}
+
+	@Test
+	void theDtdRejectsAnUnknownAttributeOfAFileWithTheDoctype() throws IOException {
+		URL url = file("doctype-unknown.xml", """
+				<?xml version="1.0" encoding="UTF-8"?>
+				%s
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US" colour="red"/>
+				</costParameters>
+				""".formatted(DOCTYPE));
+
+		assertThatThrownBy(() -> CostParametersReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("doctype-unknown.xml").hasMessageContaining("line 4").hasMessageContaining("colour");
+	}
+
+	@Test
+	void anotherVersionOfTheFormatFails() throws IOException {
+		URL url = file("doctype-v2.xml", """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<!DOCTYPE costParameters SYSTEM "cablecar_costs_v2.dtd">
+				<costParameters currency="USD" priceYear="2025"/>
+				""");
+
+		assertThatThrownBy(() -> CostParametersReader.read(url)).isInstanceOf(CablecarFormatException.class)
+				.hasMessageContaining("cablecar_costs_v2.dtd").hasMessageContaining("cablecar_costs_v1.dtd");
 	}
 }

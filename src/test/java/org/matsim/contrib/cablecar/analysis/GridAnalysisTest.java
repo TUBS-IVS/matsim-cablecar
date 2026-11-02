@@ -41,25 +41,26 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.events.PersonStuckEvent;
+import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
-import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
-import org.matsim.contrib.cablecar.testing.AnalysisFiles.StationRow;
-import org.matsim.contrib.cablecar.testing.RecordedEvents;
+import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
-import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
-import org.matsim.core.events.EventsUtils;
-import org.matsim.core.api.experimental.events.EventsManager;
+import org.matsim.contrib.cablecar.testing.AnalysisFiles.StationRow;
+import org.matsim.contrib.cablecar.testing.RecordedEvents;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
+import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
+import org.matsim.core.events.EventsUtils;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.testcases.MatsimTestUtils;
 
@@ -302,7 +303,7 @@ class GridAnalysisTest {
 			(CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME), scenario.getTransitSchedule());
 		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule());
 
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index);
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index, AnalysisSettings.DEFAULTS);
 		analysis.startIteration(0, row -> {
 		});
 		EventsManager manager = EventsUtils.createEventsManager();
@@ -314,6 +315,8 @@ class GridAnalysisTest {
 		assertThat(events.ofType(TransitDriverStartsEvent.class)).isNotEmpty();
 		assertThat(analysis.unmatchedEvents()).isZero();
 		assertThat(analysis.lateEvents()).isZero();
+		assertThat(analysis.shiftedChangePoints()).isZero();
+		assertThat(analysis.checkedEvents()).isPositive();
 	}
 
 	// --- setup -------------------------------------------------------------------------------------------------

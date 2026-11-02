@@ -44,8 +44,8 @@ import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
-import org.matsim.contrib.cablecar.io.CablecarReader;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.io.RawCablecarFile;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
@@ -96,7 +96,7 @@ class CablecarPresetsTest {
 				+ "</cablecar>\n";
 		File file = new File(utils.getOutputDirectory() + name);
 		Files.writeString(file.toPath(), text, StandardCharsets.UTF_8);
-		return CablecarReader.readRaw(url(file));
+		return CablecarReaderXMLv1.readRaw(url(file));
 	}
 
 	private static URL url(File file) {
@@ -262,6 +262,25 @@ class CablecarPresetsTest {
 	}
 
 	@Test
+	void aSingleRouteLineCountsItsRouteTwice() throws IOException {
+		String oneRoute = """
+				<line id="L1" technology="MDG" cabins="5">
+					<section id="SM" from="S" to="M" distanceMeters="1606"/>
+					<section id="MN" from="M" to="N" distanceMeters="2241"/>
+					<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00">
+						<stop station="S"/>
+						<stop station="M"/>
+						<stop station="N"/>
+					</route>
+				</line>
+				""";
+		CablecarSpecification spec = CablecarPresets.expand(raw("single.xml", "", oneRoute));
+		// the route arrives at its last stop 692 s after the first (see cabinsGiveTheHeadway); its cabins come back on the
+		// same rope, so the round trip is 2 x 692 = 1384 and the headway is ceil(1384 / 5) = 277
+		assertThat(spec.lines().get(0).routes().get(0).headwaySeconds()).isEqualTo(277.0);
+	}
+
+	@Test
 	void cabinsAndHeadwayTogetherAreAProblem() throws IOException {
 		RawCablecarFile raw = raw("both.xml", "", line("technology=\"MDG\" cabins=\"5\"", " headwaySeconds=\"12\""));
 		CablecarValidationException e = catchThrowableOfType(CablecarValidationException.class,
@@ -301,8 +320,8 @@ class CablecarPresetsTest {
 	void outputCablecarXmlReadsBackToTheSameSpecification() throws IOException {
 		CablecarSpecification spec = CablecarPresets.expand(raw("round.xml", "", line("technology=\"MDG\" cabins=\"5\"", "")));
 		String file = utils.getOutputDirectory() + "output_cablecar.xml";
-		CablecarWriter.write(spec, file);
-		assertThat(CablecarReader.read(url(new File(file)))).isEqualTo(spec);
+		CablecarWriterXMLv1.write(spec, file);
+		assertThat(CablecarReaderXMLv1.read(url(new File(file)))).isEqualTo(spec);
 		assertThat(Files.readString(new File(file).toPath())).contains("technology=\"MDG\"").contains("cabinType=\"MDG\"")
 				.doesNotContain("cabins=");
 	}
@@ -311,7 +330,7 @@ class CablecarPresetsTest {
 	void v1FilesExpandToTheirV1Specification() {
 		// literal values of the files as committed before the technologies (fefdf18)
 		CablecarSpecification grid = CablecarPresets
-				.expand(CablecarReader.readRaw(CablecarPresetsTest.class.getResource("/cablecar/grid-cablecar.xml")));
+				.expand(CablecarReaderXMLv1.readRaw(CablecarPresetsTest.class.getResource("/cablecar/grid-cablecar.xml")));
 		assertThat(grid.technologies()).isEmpty();
 		assertThat(grid.cabinTypes()).containsExactly(new CablecarSpecification.CabinType("cabin10", 10));
 		assertThat(grid.profile("board"))
@@ -331,7 +350,7 @@ class CablecarPresetsTest {
 		assertThat(ac.stops().get(2).ropeCoupling()).isEmpty();
 
 		CablecarSpecification sioux = CablecarPresets
-				.expand(CablecarReader.readRaw(url(new File("scenarios/siouxfalls/cablecar.xml"))));
+				.expand(CablecarReaderXMLv1.readRaw(url(new File("scenarios/siouxfalls/cablecar.xml"))));
 		assertThat(sioux.technologies()).isEmpty();
 		assertThat(sioux.cabinTypes()).containsExactly(new CablecarSpecification.CabinType("cabin10", 10));
 		assertThat(sioux.profile("alight"))
@@ -413,8 +432,8 @@ class CablecarPresetsTest {
 		assertThat(spec.profiles()).extracting(CablecarSpecification.ProfileSpec::id).contains("v1-board", "v1-alight");
 		// the written file reads back to the same specification
 		String file = utils.getOutputDirectory() + "self-out.xml";
-		CablecarWriter.write(spec, file);
-		assertThat(CablecarReader.read(url(new File(file)))).isEqualTo(spec);
+		CablecarWriterXMLv1.write(spec, file);
+		assertThat(CablecarReaderXMLv1.read(url(new File(file)))).isEqualTo(spec);
 	}
 
 	@Test

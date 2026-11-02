@@ -59,9 +59,33 @@ LOS_COLOURS = {
 }
 LOS_GRADES = list(LOS_COLOURS)
 
-# Flesser, Shalaby & Friedrich (2024), Table 3; same bounds as FlesserLevelOfService.java
-WAIT_BOUNDS_MIN = [0, 5, 10, 15, 20, 30]
-AREA_BOUNDS_M2 = [1.20, 0.90, 0.70, 0.30, 0.20, 0.0]
+def wait_bounds_min(settings) -> list:
+    """The waits in minutes at which the grades A to F begin, from 0: the wait bounds of a run's analysis settings
+    (runio.AnalysisSettings, from cablecar.evaluation.waitBoundsMinutes; by default those of Flesser, Shalaby & Friedrich
+    (2024), Table 3)."""
+    return [0, *settings.wait_bounds_min]
+
+
+def area_bounds_m2(settings) -> list:
+    """The m² per waiting person down to which the area grades A to F reach, ending at 0 (areaBoundsSquareMeters)."""
+    return [*settings.area_bounds_m2, 0.0]
+
+
+def wait_bound_labels(settings) -> list:
+    """The wait classes A to F as the legends write them: "< 5 min", "< 10", ..., "≥ 30" with the default settings."""
+    bounds = wait_bounds_min(settings)
+    return [f"< {bounds[1]} min"] + [f"< {bound}" for bound in bounds[2:]] + [f"≥ {bounds[-1]}"]
+
+
+def _default_settings():
+    import runio  # the defaults live with the reader of the output config
+    return runio.AnalysisSettings()
+
+
+# the bounds of the default analysis settings, for a figure without a run
+WAIT_BOUNDS_MIN = wait_bounds_min(_default_settings())
+AREA_BOUNDS_M2 = area_bounds_m2(_default_settings())
+WAIT_BOUND_LABELS = wait_bound_labels(_default_settings())
 
 # Sequential heat for magnitudes (waits): surface -> violet -> magenta -> amber -> pale yellow
 HEAT = LinearSegmentedColormap.from_list(
@@ -181,6 +205,22 @@ def glow_dot(ax, x, y, colour: str, size: float = 30, glow: float = 6.0, layers:
 def los_text_colour(grade: str) -> str:
     """Label colour inside a LOS fill: near-black on every grade (all fills are light)."""
     return BG
+
+
+def los_bar(ax, y, shares, height, label_min=0.06, decimals=0):
+    """One stacked horizontal bar of LOS shares ({grade: share of 1}, grade A at the left). Every part of at least
+    label_min carries its grade and its share in %, with the given number of decimals. A share of zero or a missing
+    one (NaN) takes no room."""
+    left = 0.0
+    for grade in LOS_GRADES:
+        share = shares.get(grade, 0.0)
+        if not share > 0:
+            continue
+        ax.barh(y, share, left=left, height=height, color=LOS_COLOURS[grade], edgecolor=BG, linewidth=1.5, zorder=3)
+        if share >= label_min:
+            ax.text(left + 0.012, y, f"{grade}  {share * 100:.{decimals}f} %", color=los_text_colour(grade),
+                    fontsize=7.5, va="center", ha="left", zorder=4)
+        left += share
 
 
 def bloom(rgba: np.ndarray, sigma: float = 4.0, strength: float = 0.85, threshold: float = 0.28) -> np.ndarray:

@@ -31,7 +31,12 @@ import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.Controler;
 
-/** The entry point of a runner: {@link #install} puts everything a run with cable cars needs on the controller. */
+/**
+ * The convenience helper of a runner, like {@code DrtControlerCreator}: {@link #install} puts everything a run with cable cars
+ * needs on the controller, SBB's deterministic engine included. A runner can also do it by hand, the MATSim way: install
+ * {@code SBBTransitModule}, select SBB's engine in the QSim components and add {@link CablecarModule} as an overriding
+ * module; see docs/getting-started.md.
+ */
 public final class Cablecar {
 
 	private Cablecar() {
@@ -39,14 +44,14 @@ public final class Cablecar {
 
 	/**
 	 * Installs SBB's transit module, switches the QSim from MATSim's {@code TransitQSimEngine} to SBB's deterministic
-	 * transit engine, installs {@link CablecarModule}, but only if the scenario holds a {@link CablecarSpecification}
-	 * (without a cable car there is nothing to operate or analyse), {@link CostModule} in a run without a cable car and with
-	 * {@code cablecar.analysis} on (the buses still get their costs; with a cable car {@link CablecarModule} installs it), {@link FareModule} (it binds nothing with the fare
-	 * off; with a cable car and a surcharge it also puts the surcharge into SwissRailRaptor's costs, except while capacity
-	 * learning is on) and {@link RaptorOccupancyFixModule} (the workaround for matsim-org/matsim-libs#5236, active with capacity
-	 * constraints only). SwissRailRaptor is MATSim's default pt router and needs no
-	 * step of its own. Call it after {@link CablecarSupplyBuilder#addCablecars} and before {@code controler.run()}; the
-	 * config needs the {@code SBBPt} and {@code cablecar} groups.
+	 * transit engine (with the named component {@link CablecarQSimModule#STOP_HANDLER_LOG} if there is a cable car) and
+	 * installs {@link CablecarModule}, but only if the scenario holds a {@link CablecarSpecification}; the module brings the
+	 * fare and the workaround for matsim-org/matsim-libs#5236 with it. Without a cable car there is nothing to operate or
+	 * analyse: it then installs {@link CostModule} if {@code cablecar.analysis} is on (the buses still get their costs),
+	 * {@link FareModule} (it binds nothing with the fare off) and {@link RaptorOccupancyFixModule} (active with capacity
+	 * constraints only). SwissRailRaptor is MATSim's default pt router and needs no step of its own. Call it after
+	 * {@link CablecarSupplyBuilder#addCablecars} and before {@code controler.run()}; the config needs the {@code SBBPt} and
+	 * {@code cablecar} groups.
 	 */
 	public static void install(Controler controler) {
 		controler.addOverridingModule(new SBBTransitModule());
@@ -58,13 +63,15 @@ public final class Cablecar {
 			}
 		});
 		if (cablecars) {
+			// with the fare and the #5236 workaround
 			controler.addOverridingModule(new CablecarModule());
+			return;
 		}
-		if (!cablecars && ConfigUtils.addOrGetModule(controler.getConfig(), CablecarConfigGroup.class).isAnalysis()) {
+		if (ConfigUtils.addOrGetModule(controler.getConfig(), CablecarConfigGroup.class).isAnalysis()) {
 			// no cable car analysis here, but the buses still get their costs
 			controler.addOverridingModule(new CostModule(true));
 		}
-		controler.addOverridingModule(new FareModule(cablecars));
+		controler.addOverridingModule(new FareModule(false));
 		controler.addOverridingModule(new RaptorOccupancyFixModule());
 	}
 }

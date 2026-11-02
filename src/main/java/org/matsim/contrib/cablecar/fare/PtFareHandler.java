@@ -69,14 +69,18 @@ import org.matsim.vehicles.Vehicle;
  * boarding of a transit vehicle of the trip, with the purpose {@code pt fare}, and the surcharge at the first boarding
  * of a cable car, with the purpose {@code cablecar surcharge}. Both carry the reference {@code "trip " + n}, where n
  * counts the trips of the person in the iteration from 1. The fare is the general fare, or that of the
- * {@code fareClass} whose age range holds the person attribute {@code age}. An amount of 0 emits no event. Trips
+ * {@code fareClass} whose age range holds the person attribute that {@code fare.classAttribute} names ({@code age} by
+ * default). An amount of 0 emits no event. Trips
  * without a transit vehicle (walk legs routed as pt) pay nothing, and so do the transit drivers.
  *
  * <p>The revenue of the fare is split over the rides of the trip by passenger-km, the surcharge goes to the line of the
- * ride on which it was charged. The surcharge does not depend on the fare class: a person of a free class pays it. A ride's passenger-km is the sum of the link lengths of the transit route's network
- * route from the link of the boarding stop (excluded) to the link of the alighting stop (included), for cable cars as
- * for buses; for a cable car these are the section links. A ride still on board counts up to the last facility its vehicle arrived at. A trip without any passenger-km splits its fare equally. The
- * counts of both are logged at the next {@link #reset}. State is cleared by {@link #reset}.
+ * ride on which it was charged. The surcharge does not depend on the fare class: a person of a free class pays it. A
+ * ride's passenger-km is the sum of the link lengths of the transit route's network route from the link of the boarding
+ * stop (excluded) to the link of the alighting stop (included), for cable cars as for buses; for a cable car these are
+ * the section links. On a route that visits a stop twice, the ride counts from
+ * the visit at which it boarded (the vehicle's arrivals count the visits). A ride still on board counts up to the last
+ * facility its vehicle arrived at. A trip without any passenger-km splits its fare equally. The counts of both are logged
+ * at the next {@link #reset}. State is cleared by {@link #reset}.
  */
 public final class PtFareHandler implements TransitDriverStartsEventHandler, PersonEntersVehicleEventHandler,
 		PersonLeavesVehicleEventHandler, VehicleArrivesAtFacilityEventHandler, ActivityStartEventHandler {
@@ -87,7 +91,6 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 	public static final String PURPOSE_FARE = "pt fare";
 	/** The purpose of the surcharge's money event. */
 	public static final String PURPOSE_SURCHARGE = "cablecar surcharge";
-	private static final String AGE = "age";
 
 	private final Scenario scenario;
 	private final EventsManager events;
@@ -98,6 +101,8 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 	private final Set<Id<Person>> drivers = new HashSet<>();
 	private final Map<Id<Vehicle>, Run> runs = new HashMap<>();
 	private final Map<Id<Vehicle>, Id<TransitStopFacility>> lastArrival = new HashMap<>();
+	/** The arrivals of each vehicle at each facility in its current run: the visit of a stop that a route passes twice. */
+	private final Map<Id<Vehicle>, Map<Id<TransitStopFacility>, Integer>> visits = new HashMap<>();
 	private final Map<Id<Person>, Integer> endedTrips = new HashMap<>();
 	private final Map<Id<Person>, Trip> trips = new TreeMap<>(); // ordered: revenueByLine sums the open trips in this order
 	private final Map<String, Double> closedRevenue = new TreeMap<>();
@@ -127,14 +132,17 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 		final Id<TransitRoute> route;
 		final Id<Vehicle> vehicle;
 		final Id<TransitStopFacility> boarding;
+		/** The visit of the boarding facility at which the ride boarded, 1 for the first. */
+		final int boardingVisit;
 		boolean open = true;
 		double meters;
 
-		Ride(Run run, Id<Vehicle> vehicle, Id<TransitStopFacility> boarding) {
+		Ride(Run run, Id<Vehicle> vehicle, Id<TransitStopFacility> boarding, int boardingVisit) {
 			this.line = run.line;
 			this.route = run.route;
 			this.vehicle = vehicle;
 			this.boarding = boarding;
+			this.boardingVisit = boardingVisit;
 		}
 	}
 
@@ -155,6 +163,7 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 		drivers.clear();
 		runs.clear();
 		lastArrival.clear();
+		visits.clear();
 		endedTrips.clear();
 		trips.clear();
 		closedRevenue.clear();
@@ -181,12 +190,14 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 	public void handleEvent(TransitDriverStartsEvent event) {
 		drivers.add(event.getDriverId());
 		runs.put(event.getVehicleId(), new Run(event.getTransitLineId(), event.getTransitRouteId()));
+		visits.remove(event.getVehicleId());
 	}
 
 	@Override
 	public void handleEvent(VehicleArrivesAtFacilityEvent event) {
 		if (runs.containsKey(event.getVehicleId())) {
 			lastArrival.put(event.getVehicleId(), event.getFacilityId());
+			visits.computeIfAbsent(event.getVehicleId(), v -> new HashMap<>()).merge(event.getFacilityId(), 1, Integer::sum);
 		}
 	}
 
@@ -206,7 +217,8 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 				chargedTrips++;
 			}
 		}
-		trip.rides.add(new Ride(run, event.getVehicleId(), lastArrival.get(event.getVehicleId())));
+		Id<TransitStopFacility> boarding = lastArrival.get(event.getVehicleId());
+		trip.rides.add(new Ride(run, event.getVehicleId(), boarding, visitOf(event.getVehicleId(), boarding)));
 		if (cablecarLines.contains(run.line) && trip.surchargeLine == null) {
 			trip.surchargeLine = run.line;
 			trip.surcharge = fare.getCablecarSurcharge();
@@ -267,7 +279,7 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 
 	private Integer ageOf(Id<Person> personId) {
 		Person person = scenario.getPopulation().getPersons().get(personId);
-		Object age = person == null ? null : person.getAttributes().getAttribute(AGE);
+		Object age = person == null ? null : person.getAttributes().getAttribute(fare.getClassAttribute());
 		if (age instanceof Number number) {
 			return number.intValue();
 		}
@@ -276,21 +288,29 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 				return Integer.parseInt(age.toString().trim());
 			} catch (NumberFormatException e) {
 				if (unreadableAges++ == 0) {
-					LOG.warn("the age attribute '{}' of person {} is not a whole number; the general fare applies", age, personId);
+					LOG.warn("the attribute {} '{}' of person {} is not a whole number; the general fare applies", fare.getClassAttribute(),
+							age, personId);
 				}
 			}
 		}
 		return null;
 	}
 
+	/** How often the vehicle has arrived at the facility in its current run: 1 at its first visit, 0 if never. */
+	private int visitOf(Id<Vehicle> vehicle, Id<TransitStopFacility> facility) {
+		Map<Id<TransitStopFacility>, Integer> v = visits.get(vehicle);
+		return v == null || facility == null ? 0 : v.getOrDefault(facility, 0);
+	}
+
 	/**
 	 * The meters from the boarding stop's link (excluded) to the alighting stop's link (included) along the route. The
-	 * stops of the route are placed on the links in order, so a route that passes a link twice is read correctly: the
-	 * boarding stop is the first stop at the boarding facility, the alighting stop the first one after it at the
-	 * alighting facility. {@code count} says whether a ride without a length is counted for the log.
+	 * stops of the route are placed on the links in order, so a route that passes a link twice is read correctly, and the
+	 * vehicle's arrivals count the visits of a facility, so a route that visits a stop twice is too: the boarding stop is
+	 * the visit of the boarding facility at which the ride boarded, the alighting stop the visit of the alighting facility
+	 * at which the vehicle stands now. {@code count} says whether a ride without a length is counted for the log.
 	 */
 	private double metersOf(Ride ride, Id<TransitStopFacility> alighting, boolean count) {
-		double meters = routeMeters(ride, alighting);
+		double meters = routeMeters(ride, alighting, visitOf(ride.vehicle, alighting));
 		if (meters < 0) {
 			if (count) {
 				ridesWithoutLength++;
@@ -300,8 +320,8 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 		return meters;
 	}
 
-	/** The meters of the ride, or -1 if the route, a stop or a link is missing. */
-	private double routeMeters(Ride ride, Id<TransitStopFacility> alighting) {
+	/** The meters of the ride, or -1 if the route, a stop, a visit or a link is missing. */
+	private double routeMeters(Ride ride, Id<TransitStopFacility> alighting, int alightingVisit) {
 		TransitLine line = scenario.getTransitSchedule().getTransitLines().get(ride.line);
 		TransitRoute route = line == null ? null : line.getRoutes().get(ride.route);
 		if (route == null || route.getRoute() == null || ride.boarding == null || alighting == null) {
@@ -315,19 +335,21 @@ public final class PtFareHandler implements TransitDriverStartsEventHandler, Per
 		// the position of every stop on the links, each searched from the position of the stop before
 		int position = 0;
 		int boardingPosition = -1;
+		Map<Id<TransitStopFacility>, Integer> seen = new HashMap<>();
 		for (TransitRouteStop stop : route.getStops()) {
+			Id<TransitStopFacility> facility = stop.getStopFacility().getId();
+			int visit = seen.merge(facility, 1, Integer::sum);
 			Id<Link> stopLink = stop.getStopFacility().getLinkId();
 			int at = stopLink == null ? -1 : indexFrom(links, stopLink, position);
 			if (at < 0) {
 				continue;
 			}
 			position = at;
-			Id<TransitStopFacility> facility = stop.getStopFacility().getId();
 			if (boardingPosition < 0) {
-				if (facility.equals(ride.boarding)) {
+				if (facility.equals(ride.boarding) && visit == ride.boardingVisit) {
 					boardingPosition = at;
 				}
-			} else if (facility.equals(alighting)) {
+			} else if (facility.equals(alighting) && visit == alightingVisit) {
 				double meters = 0;
 				for (int i = boardingPosition + 1; i <= at; i++) {
 					Link link = scenario.getNetwork().getLinks().get(links.get(i));

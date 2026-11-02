@@ -19,7 +19,10 @@
 package org.matsim.contrib.cablecar.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.events.Event;
+import org.matsim.api.core.v01.events.GenericEvent;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.core.api.experimental.events.EventsManager;
@@ -63,8 +67,7 @@ class CablecarEventsTest {
 		EventsManager manager = EventsUtils.createEventsManager();
 		manager.addHandler((org.matsim.core.events.handler.BasicEventHandler) read::add);
 		manager.initProcessing();
-		MatsimEventsReader reader = new MatsimEventsReader(manager);
-		CablecarEvents.registerMappers(reader);
+		MatsimEventsReader reader = CablecarEventsReaders.createEventsReader(manager);
 		reader.readFile(file);
 		manager.finishProcessing();
 
@@ -168,18 +171,67 @@ class CablecarEventsTest {
 		assertThat(closed.getOccupancy()).isEqualTo(6);
 	}
 
+	/** An event with a missing or an unreadable attribute fails with a message that names its type, its time and the attribute. */
+	@Test
+	void aMissingOrUnreadableAttributeIsNamedInTheError() throws IOException {
+		Path missing = events("missing.xml", "<event time=\"52.0\" type=\"cablecarStopVisitClosed\" vehicle=\"cc_1\" stop=\"cc_AB_A\""
+				+ " alighted=\"2\" occupancy=\"6\" stillWaiting=\"3\" reason=\"FULL\"/>");
+		Path badReason = events("bad-reason.xml", "<event time=\"53.0\" type=\"cablecarStopVisitClosed\" vehicle=\"cc_1\""
+				+ " stop=\"cc_AB_A\" boarded=\"5\" alighted=\"2\" occupancy=\"6\" stillWaiting=\"3\" reason=\"SOON\"/>");
+		Path badDuration = events("bad-duration.xml", "<event time=\"20.5\" type=\"cablecarPassengerService\" kind=\"DURATION_ASSIGNED\""
+				+ " person=\"p1\" vehicle=\"cc_1\" stop=\"cc_AB_A\" process=\"BOARDING\" duration=\"long\"/>");
+
+		assertThatThrownBy(() -> read(missing.toString()))
+				.hasStackTraceContaining("a cablecarStopVisitClosed event at time 52.0 has no attribute boarded");
+		assertThatThrownBy(() -> read(badReason.toString()))
+				.hasStackTraceContaining("a cablecarStopVisitClosed event at time 53.0 has the attribute reason = 'SOON', which cannot be read");
+		assertThatThrownBy(() -> read(badDuration.toString()))
+				.hasStackTraceContaining("a cablecarPassengerService event at time 20.5 has the attribute duration = 'long', which cannot be read");
+	}
+
+	private Path events(String name, String event) throws IOException {
+		Path file = directory.resolve(name);
+		Files.writeString(file, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<events version=\"1.0\">\n" + event + "\n</events>\n");
+		return file;
+	}
+
 	private List<Event> writeAndRead(List<Event> written, String name) {
 		String file = directory.resolve(name).toString();
 		EventWriterXML writer = new EventWriterXML(file);
 		written.forEach(writer::handleEvent);
 		writer.closeFile();
+		return read(file);
+	}
 
+	/** The static converters, as MATSim's own events have them (e.g. {@code PersonDepartureEvent.convert}). */
+	@Test
+	void theEventClassesConvertAGenericEvent() {
+		Id<Vehicle> vehicle = Id.createVehicleId("cc_9");
+		Id<TransitStopFacility> stop = Id.create("cc_AB_B", TransitStopFacility.class);
+		CablecarStopVisitClosedEvent original = new CablecarStopVisitClosedEvent(77.0, vehicle, stop, 4, 1, 5, 0,
+				CloseReason.HEAD_DID_NOT_FIT);
+		GenericEvent generic = new GenericEvent(CablecarStopVisitClosedEvent.EVENT_TYPE, 77.0);
+		original.getAttributes().forEach(generic.getAttributes()::put);
+
+		CablecarStopVisitClosedEvent converted = CablecarStopVisitClosedEvent.convert(generic);
+		assertThat(converted.getBoarded()).isEqualTo(4);
+		assertThat(converted.getOccupancy()).isEqualTo(5);
+		assertThat(converted.getReason()).isEqualTo(CloseReason.HEAD_DID_NOT_FIT);
+
+		CablecarPassengerServiceEvent walked = CablecarPassengerServiceEvent.walkedIn(40.0, Id.createPersonId("p9"), vehicle,
+				stop, 12.5, 33.25);
+		GenericEvent genericWalked = new GenericEvent(CablecarPassengerServiceEvent.EVENT_TYPE, 40.0);
+		walked.getAttributes().forEach(genericWalked.getAttributes()::put);
+		assertThat(CablecarPassengerServiceEvent.convert(genericWalked).getKind())
+				.isEqualTo(CablecarPassengerServiceEvent.Kind.WALKED_IN);
+	}
+
+	private static List<Event> read(String file) {
 		List<Event> read = new ArrayList<>();
 		EventsManager manager = EventsUtils.createEventsManager();
 		manager.addHandler((org.matsim.core.events.handler.BasicEventHandler) read::add);
 		manager.initProcessing();
-		MatsimEventsReader reader = new MatsimEventsReader(manager);
-		CablecarEvents.registerMappers(reader);
+		MatsimEventsReader reader = CablecarEventsReaders.createEventsReader(manager);
 		reader.readFile(file);
 		manager.finishProcessing();
 		return read;

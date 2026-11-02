@@ -227,7 +227,7 @@ class CablecarEnergyModelTest {
 	}
 
 	private static EnergyInputs withLoads(EnergyInputs in, SectionHourLoad load) {
-		return new EnergyInputs(in.lineLengthM(), in.stations(), in.cabinsInService(), in.ropeSpeedMps(), List.of(load),
-				in.sectionHeightDifferenceM(), in.firstHour(), in.lastHour());
+		return new EnergyInputs(in.lineLengthM(), in.stations(), in.cabinsInService(), in.operatingSeconds(), in.ropeSpeedMps(),
+				List.of(load), in.sectionHeightDifferenceM(), in.firstHour(), in.lastHour());
 	}
 }

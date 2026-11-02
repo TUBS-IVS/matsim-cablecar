@@ -77,7 +77,7 @@ public final class TransitOperationAnalysis implements TransitDriverStartsEventH
 	/**
 	 * The operation of one transit line in one iteration.
 	 *
-	 * @param mode the transport mode of the line's first route
+	 * @param mode the transport mode of the line's first run summary
 	 * @param lineId the id of the transit line
 	 * @param vehicleKm sum over the runs of the distance from the first stop to the last stop reached
 	 * @param vehicleHours sum over the runs of the last arrival after the first departure minus the first departure

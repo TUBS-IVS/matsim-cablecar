@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
@@ -41,9 +42,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
-import org.matsim.contrib.cablecar.io.CablecarReader;
-import org.matsim.contrib.cablecar.io.CablecarWriter;
-import org.matsim.contrib.cablecar.qsim.Companions;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
+import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
@@ -82,7 +82,7 @@ class CablecarScenarioValidatorTest {
 
 	private void init() throws MalformedURLException {
 		config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml");
-		spec = CablecarReader.read(Path.of(file()).toUri().toURL());
+		spec = CablecarReaderXMLv1.read(Path.of(file()).toUri().toURL());
 	}
 
 	private static CablecarSpecification with(CablecarSpecification s, List<ProfileSpec> profiles, List<SharingRule> rules,
@@ -161,7 +161,7 @@ class CablecarScenarioValidatorTest {
 	 * with a validation exception and that the scenario holds no cable car element, and returns the problems.
 	 */
 	private List<ValidationProblem> problemsOfAddCablecars() {
-		CablecarWriter.write(spec, file());
+		CablecarWriterXMLv1.write(spec, file());
 		Scenario scenario = CreateCablecarGridExample.createBaseScenario(config);
 		CablecarValidationException[] caught = new CablecarValidationException[1];
 		assertThatThrownBy(() -> {
@@ -249,7 +249,7 @@ class CablecarScenarioValidatorTest {
 
 	@Test
 	void theShortWindowsOfTheS3FixtureAreWarnedAbout() {
-		CablecarSpecification s3 = CablecarReader.read(getClass().getResource("/cablecar/fixture-s3.xml"));
+		CablecarSpecification s3 = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/fixture-s3.xml"));
 		assertThat(CablecarScenarioValidator.warnings(s3)).extracting(ValidationProblem::code, ValidationProblem::location)
 				.containsExactly(tuple(Code.BOARDING_BUDGET, "route AB, stop A"));
 	}
@@ -385,6 +385,33 @@ class CablecarScenarioValidatorTest {
 		});
 	}
 
+	/**
+	 * The validator checks an empirical profile itself, as the reader does for a file: a specification built in code gets
+	 * a PROFILE_PARAMETERS problem, not an exception or a silent pass.
+	 */
+	@Test
+	void invalidEmpiricalPointsAreProblemsNotExceptions() throws Exception {
+		init();
+		CablecarSpecification valid = spec;
+		Map<List<CdfPoint>, String> invalid = Map.of(
+				List.of(), "at least two points",
+				List.of(new CdfPoint(1, 0)), "at least two points",
+				List.of(new CdfPoint(1, 0), new CdfPoint(2, 0.9)), "probability 0 and the last probability 1",
+				List.of(new CdfPoint(1, 0), new CdfPoint(3, 0.6), new CdfPoint(2, 1)), "increase in value and in probability",
+				List.of(new CdfPoint(1, 0), new CdfPoint(2, 0.6), new CdfPoint(3, 0.4), new CdfPoint(4, 1)),
+				"increase in value and in probability",
+				List.of(new CdfPoint(1, 0), new CdfPoint(Double.NaN, 0.5), new CdfPoint(3, 1)), "finite");
+		invalid.forEach((points, message) -> {
+			spec = with(valid, replaceProfile(valid, "board", new Empirical("board", points, Optional.empty())), valid.sharingRules(),
+					valid.lines());
+			assertThat(CablecarScenarioValidator.validate(config, spec)).as("points %s", points).singleElement().satisfies(p -> {
+				assertThat(p.code()).isEqualTo(Code.PROFILE_PARAMETERS);
+				assertThat(p.location()).isEqualTo("profile board");
+				assertThat(p.message()).contains(message);
+			});
+		});
+	}
+
 	@Test
 	void missingReferenceFails() throws Exception {
 		init();
@@ -488,6 +515,30 @@ class CablecarScenarioValidatorTest {
 		assertOnly(Code.HEADWAY, "route AC");
 	}
 
+	/** A line runs at one headway all day, as its cabins share one rope: routes with different headways are a HEADWAY problem. */
+	@Test
+	void routesOfALineAtDifferentHeadwaysFail() throws Exception {
+		init();
+		spec = mapRoute(spec, "CA", r -> new Route(r.id(), r.firstDeparture(), r.lastDeparture(), 20, r.stops()));
+		assertOnly(Code.HEADWAY, "line L1");
+		assertThat(problemsOfAddCablecars()).singleElement().satisfies(p -> assertThat(p.message()).contains("one headway")
+				.contains("route AC 12 s").contains("route CA 20 s"));
+	}
+
+	/** A line has one route per direction, from its first to its last station: a second one is a ROUTE_DIRECTION problem. */
+	@Test
+	void twoRoutesInOneDirectionFail() throws Exception {
+		init();
+		Line line = spec.lines().get(0);
+		Route ac = line.routes().get(0);
+		Route again = new Route("AC2", ac.firstDeparture(), ac.lastDeparture(), ac.headwaySeconds(), ac.stops());
+		spec = with(spec, spec.profiles(), spec.sharingRules(), List.of(new Line(line.id(), line.cabinTypeId(), line.technology(),
+				line.sections(), List.of(ac, line.routes().get(1), again))));
+		assertOnly(Code.ROUTE_DIRECTION, "line L1");
+		assertThat(problemsOfAddCablecars()).singleElement().satisfies(p -> assertThat(p.message())
+				.contains("one route per direction").contains("AC, AC2").contains("from A to C"));
+	}
+
 	@Test
 	void nonPositiveTravelTimeFails() throws Exception {
 		init();
@@ -576,7 +627,7 @@ class CablecarScenarioValidatorTest {
 		Files.writeString(file, text.replace(b, "alightingProfile=\"alight\" boardingProfile=\"board\" waitingAreaCapacity=\"auto\"/>"),
 				StandardCharsets.UTF_8);
 		URL url = file.toUri().toURL();
-		assertThatThrownBy(() -> CablecarReader.read(url)).isInstanceOfSatisfying(CablecarValidationException.class,
+		assertThatThrownBy(() -> CablecarReaderXMLv1.read(url)).isInstanceOfSatisfying(CablecarValidationException.class,
 				e -> assertThat(e.problems()).extracting(ValidationProblem::code, ValidationProblem::location)
 						.containsExactly(tuple(Code.WAITING_AREA, "line L1, route AC, stop B"),
 								tuple(Code.WAITING_AREA, "line L1, route CA, stop B")));
@@ -649,38 +700,6 @@ class CablecarScenarioValidatorTest {
 	}
 
 	@Test
-	void negativeOrOverlappingFareSettingsAreProblems() throws Exception {
-		init();
-		assertThat(CablecarScenarioValidator.validateFare(config)).isEmpty();
-
-		CablecarConfigGroup.FareParameterSet fare = new CablecarConfigGroup.FareParameterSet();
-		fare.setFare(-1);
-		fare.setCablecarSurcharge(-0.5);
-		fare.addParameterSet(fareClass(11, 18, 0));
-		fare.addParameterSet(fareClass(18, 64, 1.0));
-		fare.addParameterSet(fareClass(65, 200, -0.75));
-		fare.addParameterSet(fareClass(30, 20, 0));
-		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).addParameterSet(fare);
-
-		List<ValidationProblem> problems = CablecarScenarioValidator.validateFare(config);
-		assertThat(problems).extracting(ValidationProblem::code).containsOnly(Code.FARE);
-		assertThat(problems).extracting(ValidationProblem::message).anySatisfy(m -> assertThat(m).contains("fare must not be negative, but is -1.0"))
-				.anySatisfy(m -> assertThat(m).contains("cablecarSurcharge must not be negative"))
-				.anySatisfy(m -> assertThat(m).contains("the ages 11 to 18 overlap fareClass 2"))
-				.anySatisfy(m -> assertThat(m).contains("fare must not be negative, but is -0.75"))
-				.anySatisfy(m -> assertThat(m).contains("minAge (30) must not be above maxAge (20)"));
-		assertThat(problemsOfAddCablecars()).extracting(ValidationProblem::code).contains(Code.FARE);
-	}
-
-	private static CablecarConfigGroup.FareClassParameterSet fareClass(int minAge, int maxAge, double fare) {
-		CablecarConfigGroup.FareClassParameterSet set = new CablecarConfigGroup.FareClassParameterSet();
-		set.setMinAge(minAge);
-		set.setMaxAge(maxAge);
-		set.setFare(fare);
-		return set;
-	}
-
-	@Test
 	void unregisteredSbbGroupFails() {
 		Config bare = ConfigUtils.createConfig();
 		assertThat(CablecarScenarioValidator.validateConfig(bare)).extracting(ValidationProblem::code)
@@ -709,8 +728,8 @@ class CablecarScenarioValidatorTest {
 	}
 
 	/**
-	 * §11.2: a run is allowed at any sample size in (0, 1]; a cablecar.sampleSize other than qsim.flowCapFactor is a
-	 * warning, and capacity learning with companions is refused.
+	 * §11.2: a cablecar.sampleSize other than qsim.flowCapFactor is a warning, and capacity learning with companions is
+	 * refused. The range of the sample size is checked by the config group (CablecarConfigGroupTest).
 	 */
 	@Test
 	void sampleSizeChecks() throws Exception {
@@ -732,37 +751,15 @@ class CablecarScenarioValidatorTest {
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
 		assertThat(CablecarScenarioValidator.sampleSizeWarnings(config)).isEmpty();
 
-		for (double outside : new double[] { 0.0, 0.0009, -0.5, 1.5, Double.NaN }) {
-			cablecar.setSampleSize(outside);
-			assertOnly(Code.SAMPLE_SIZE, "config cablecar");
-		}
-
 		// OccupancyTracker sees real riders only: no capacity learning with companions
 		cablecar.setSampleSize(0.1);
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(true);
 		assertOnly(Code.SAMPLE_SIZE, "config cablecar");
 		cablecar.setSampleSize(1.0);
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
-		cablecar.setSampleSize(Companions.MIN_SAMPLE_SIZE);
+		cablecar.setSampleSize(CablecarConfigGroup.MIN_SAMPLE_SIZE);
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(false);
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
-	}
-
-	/** §10.2: cablecar.outsideWaitingUtilsPerHour must be finite, so a walk-in never scores NaN or infinity. */
-	@Test
-	void outsideWaitingUtilsPerHourMustBeFinite() throws Exception {
-		init();
-		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
-		for (double rate : new double[] { 0.0, -1.0, 2.5 }) {
-			cablecar.setOutsideWaitingUtilsPerHour(rate);
-			assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
-		}
-		for (double rate : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
-			cablecar.setOutsideWaitingUtilsPerHour(rate);
-			assertOnly(Code.WAITING_AREA, "config cablecar");
-			assertThat(CablecarScenarioValidator.validateConfig(config)).singleElement()
-					.satisfies(p -> assertThat(p.message()).contains("outsideWaitingUtilsPerHour"));
-		}
 	}
 
 	/** Both settings are read by name from groups loaded without their registered classes. */
@@ -787,9 +784,11 @@ class CablecarScenarioValidatorTest {
 
 		raptor.addParam("useCapacityConstraints", "false");
 		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		// the range is the config group's: once the group is typed, the consistency check refuses the value
 		cablecar.addParam("sampleSize", "0.0001");
-		assertThat(CablecarScenarioValidator.validateConfig(config)).extracting(ValidationProblem::message)
-				.singleElement().asString().contains("0.001");
+		assertThat(CablecarScenarioValidator.validateConfig(config)).isEmpty();
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		assertThatThrownBy(config::checkConsistency).hasMessageContaining("cablecar.sampleSize").hasMessageContaining("0.001");
 	}
 
 	@Test

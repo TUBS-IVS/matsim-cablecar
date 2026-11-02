@@ -25,6 +25,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService.Grade;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
@@ -38,22 +39,25 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop
  */
 public final class CablecarEvaluator {
 
-	private static final int PEAK_HOUR_MINUTES = 60;
 	private static final int GRADES = Grade.values().length;
 
 	private CablecarEvaluator() {
 	}
 
-	/** Evaluates each facility, in the order of the measures. */
-	public static List<StationEvaluation> evaluate(List<StationMeasures> measures, CablecarSpecification spec) {
-		return measures.stream().map(m -> evaluate(m, spec)).toList();
+	/**
+	 * Evaluates each facility, in the order of the measures, with the wait and area bounds and the peak window
+	 * ({@code cablecar.evaluation.peakWindowMinutes}, default 60) of {@code settings}.
+	 */
+	public static List<StationEvaluation> evaluate(List<StationMeasures> measures, CablecarSpecification spec,
+			AnalysisSettings settings) {
+		return measures.stream().map(m -> evaluate(m, spec, settings)).toList();
 	}
 
 	/**
 	 * Results of one facility.
 	 *
 	 * @param gradeShares shares of the day's waits per grade, from {@code entriesByGrade}
-	 * @param peakHourGradeShares shares of the peak hour's waits per grade
+	 * @param peakHourGradeShares shares of the peak window's waits per grade (the peak hour with the default window)
 	 * @param nominalMu nominal capacity 60 · capacity / headway, persons per minute
 	 * @param achievedPeakMu largest number of boardings started in one minute
 	 * @param seatUtilisation mean occupancy at departure divided by the capacity
@@ -68,7 +72,8 @@ public final class CablecarEvaluator {
 			int queueAtPeakHourEnd, OptionalInt drainMinutesAfterPeakHour) {
 	}
 
-	private static StationEvaluation evaluate(StationMeasures m, CablecarSpecification spec) {
+	private static StationEvaluation evaluate(StationMeasures m, CablecarSpecification spec, AnalysisSettings settings) {
+		int window = settings.peakWindowMinutes();
 		for (MinuteStats ms : m.minutes()) {
 			if (ms.entriesByGrade().length != GRADES) {
 				throw new IllegalArgumentException("minute " + ms.minute() + " of station '" + m.stationId()
@@ -86,16 +91,16 @@ public final class CablecarEvaluator {
 		List<Double> sortedWaits = m.waits().stream().sorted().toList();
 		List<MinuteStats> minutes = m.minutes().stream().sorted(Comparator.comparingInt(MinuteStats::minute)).toList();
 
-		int peakStart = peakHourStart(minutes);
+		int peakStart = peakHourStart(minutes, window);
 		List<MinuteStats> peak = minutes.stream()
-				.filter(ms -> ms.minute() >= peakStart && ms.minute() < peakStart + PEAK_HOUR_MINUTES).toList();
+				.filter(ms -> ms.minute() >= peakStart && ms.minute() < peakStart + window).toList();
 
 		OptionalDouble areaPerPerson = OptionalDouble.empty();
 		Optional<Grade> areaGrade = Optional.empty();
 		if (stop.waitingAreaSquareMeters().isPresent() && m.maxInside() > 0) {
 			// the people outside do not stand on the area (§10.3)
 			areaPerPerson = OptionalDouble.of(stop.waitingAreaSquareMeters().getAsDouble() / m.maxInside());
-			areaGrade = Optional.of(FlesserLevelOfService.areaPerPerson(areaPerPerson.getAsDouble()));
+			areaGrade = Optional.of(FlesserLevelOfService.areaPerPerson(settings, areaPerPerson.getAsDouble()));
 		}
 
 		MinuteStats lastPeakMinute = peak.isEmpty() ? null : peak.get(peak.size() - 1);
@@ -106,7 +111,7 @@ public final class CablecarEvaluator {
 				maxWait(sortedWaits, m.censoredMinimumWaits()),
 				gradeShares(minutes), peakStart, gradeShares(peak),
 				minutes.stream().mapToInt(MinuteStats::waitsAtLeast20Min).sum(),
-				FlesserLevelOfService.requiredAreaSquareMeters(m.maxWaiting()),
+				FlesserLevelOfService.requiredAreaSquareMeters(settings, m.maxWaiting()),
 				areaPerPerson, areaGrade,
 				60.0 * capacity / route.headwaySeconds(),
 				minutes.stream().mapToInt(MinuteStats::servicesStarted).max().orElse(0),
@@ -167,17 +172,17 @@ public final class CablecarEvaluator {
 	}
 
 	/**
-	 * First minute of the 60-minute window with the most queue entries. Only windows that start at a minute present in
+	 * First minute of the window of {@code window} minutes with the most queue entries. Only windows that start at a minute present in
 	 * the list are considered; ties go to the earliest window. {@code minutes} must be sorted by minute.
 	 */
-	private static int peakHourStart(List<MinuteStats> minutes) {
+	private static int peakHourStart(List<MinuteStats> minutes, int window) {
 		int best = 0;
 		long bestSum = -1;
 		for (MinuteStats candidate : minutes) {
 			int start = candidate.minute();
 			long sum = 0;
 			for (MinuteStats ms : minutes) {
-				if (ms.minute() >= start && ms.minute() < start + PEAK_HOUR_MINUTES) {
+				if (ms.minute() >= start && ms.minute() < start + window) {
 					sum += ms.queueEntries();
 				}
 			}

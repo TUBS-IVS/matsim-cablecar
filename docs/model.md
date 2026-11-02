@@ -6,7 +6,7 @@ How a gondola station works in the extension: the windows of a cabin visit, seri
 
 ## Terms
 
-- **Line, route.** A line has one route per direction, for example `SN` and `NS`.
+- **Line, route.** A line has one route per direction, from its first to its last station, for example `SN` and `NS`, and all its routes run at one headway all day, as a cable car runs in daily operation: its cabins share one rope. The validator enforces both (`ROUTE_DIRECTION`, `HEADWAY`).
 - **Station and direction.** Each stop of a route has its own stop facility, and so its own queue. One stop facility is one station and direction.
 - **Visit.** One stop of one cabin at one station.
 - **Queue head.** The first person in queue order who is not yet in service.
@@ -20,7 +20,7 @@ The cable car runs on the SBB deterministic transit engine. Only the mode `cable
 Operation is deterministic in these ways:
 
 - A cabin departs at its departure offset: the boarding close, or the alighting close at a stop without boarding. Boarding does not hold it longer, because a service starts only if it ends by the close.
-- The random service times are keyed draws. They depend on the seed and on the person, leg, station and process, not on the order of events, see [Keyed draws](configuration.md#keyed-draws).
+- The random service times are keyed draws. They depend on the seed and on the person, leg, station and process, not on the order of events, see [Keyed draws](reference.md#keyed-draws).
 - Geometry never changes operation: the same specification with and without `<geometry>` gives identical events, routes and scores (T19).
 
 ## Timeline of a cabin visit
@@ -65,7 +65,7 @@ If an alighting does not fit into its window at runtime anyway, the run aborts w
 
 The QSim step is 1 s, but service times such as 1.4 s are not rounded to 2 s, because that would cut capacity by up to about 30 %. The stop service keeps its own continuous clock. The engine calls the handler at whole seconds, and while a window is open the handler asks to be called again after 1 s.
 
-- A boarding starts at the latest of the time the channel becomes free, the opening of the boarding window and the time the person was first seen at the stop. It also starts no earlier than the previous boarding start at that stop, so that virtual starts follow the queue order across cabins.
+- A boarding starts at the latest of the time the channel becomes free, the opening of the boarding window and the time the person was first seen at the stop. It also starts no earlier than the previous boarding start at that stop, so that virtual starts follow the queue order across cabins. Where the stop has a waiting area limit, a person who walked in from the outside queue starts no earlier than the walk-in ends ([Waiting area limit](#waiting-area-limit)), and the sharing rule can make a cabin decline the person ([Sharing rule](#sharing-rule)).
 - At a call at second t, every service that ends at or before t is completed in MATSim with the timestamp t. Standard events therefore carry the second of the call, which is at most 1 s after the virtual end.
 - A person joins a stop at a whole second, so the first-seen time is at most 1 s late, and a service never starts before the person was actually there.
 - The exact virtual start and end go into the custom service event, and the analysis uses them.
@@ -93,16 +93,16 @@ Several cabins of one station and direction may board at the same time from one 
 
 The queue head comes from the station's queue, which is built from the stop's full waiting list (K13). It does not come from the engine's candidate list, which the engine cuts to the cabin's free seats at the start of the call. So a cabin in its closing call does not miss a waiting person whom the station gives to it. An example has capacity 3, people p1 to p4 waiting at 0, and 0.6 s per boarding. Cabin X boards from 0 to 2 and cabin Y from 1 to 6. In its closing call at 2, X completes p2, while its candidate list holds only p2 and p3. In either call order X boards p1, p2 and p4 (at 1.2), and Y boards p3 at 1.0. Before v2, called in vehicle-id order, X closed without p4, and Y boarded p4 at 1.6.
 
-This changes v1 results on purpose: where a closing cabin completes a service while a waiting person lies beyond the engine's cut candidate list, v2 may give that person to another cabin and at another time than v1 did (`ParallelBoardingTest` records both call orders). `DefaultsInvarianceTest` shows that the grid defaults contain no such case: taking the head from the station queue left their fingerprint unchanged.
+This changes v1 results on purpose: where a closing cabin completes a service while a waiting person lies beyond the engine's cut candidate list, v2 may give that person to another cabin and at another time than v1 did (`ParallelBoardingTest` records both call orders). The grid defaults are believed to contain no such case, but no test shows it: the fingerprint of `DefaultsInvarianceTest` was first recorded after this change, so it pins the grid from then on and cannot compare it with v1.
 
-One exception remains, when the queue's virtual time lags behind the clock (a long queue in which services are due before the engine call that completes them). In its closing call a cabin may find the head given to another cabin that the engine has not called yet in that second. Nobody behind the head starts, so the closing cabin leaves without the next person, whom it would have boarded if the engine had called it after the other cabin. The randomized invariant test finds this in about 4 % of random stations, most of them overloaded, see [Limitations](limitations.md#call-order-at-parallel-boarding).
+One exception remains, when the queue's virtual time lags behind the clock (a long queue in which services are due before the engine call that completes them). In its closing call a cabin may find the head given to another cabin that the engine has not called yet in that second. Nobody behind the head starts, so the closing cabin leaves without the next person, whom it would have boarded if the engine had called it after the other cabin. The randomized invariant test finds this in about 4 % of random stations, see [Limitations](limitations.md#call-order-at-parallel-boarding).
 
 With touching windows (one cabin closes in the second in which the next opens), the person reported by a `DURATION_ASSIGNED` event may depend on that call order, while the virtual times do not.
 
 In real detachable gondola stations several cabins are in the boarding zone at once, and their doors work side by side. One boarding window per queue would underestimate capacity: with a 12 s headway it would allow at most 12 s of boarding per cabin. The model works like this:
 
 - A state shared by all cabins at a stop facility marks the people whose boarding has started. A person stays in MATSim's waiting list until the boarding is complete, so without the marker a second cabin could pick the same person. The marker also covers touching windows, such as a 12 s window at a 12 s headway: cabin n completes its last services at its closing call in the same second in which cabin n+1 opens.
-- Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in the station's queue order, the head. Among the boarding cabins that can serve the head by their close, given each cabin's channel free time, a free seat and the fill limit of the sharing rule, the head goes to the one where its boarding can start first. Ties go to the cabin that closes first, then to the smaller vehicle id. A cabin starts the head only if it is that cabin. Otherwise it leaves the head to the other cabin and starts nobody else in this call.
+- Each cabin has one serial channel. When a cabin's channel is free, it looks at the first unmarked person in the station's queue order, the head. Among the boarding cabins that can serve the head by their close, given each cabin's channel free time, a free seat and the fill limit of the sharing rule, the head goes to the one where its boarding can start first. That start also respects the head's eligibility in the waiting area (a person who walks in later cannot start earlier), the sharing rule and the previous boarding start at the station, not only the channel and the window. Ties go to the cabin that closes first, then to the smaller vehicle id. A cabin starts the head only if it is that cabin. Otherwise it leaves the head to the other cabin and starts nobody else in this call.
 - There is no overtaking. If the head fits in no boarding cabin, nobody behind it starts, and cabins whose window closes leave with free seats.
 - With only one cabin boarding at a time, the rules are those of [Alighting, then boarding](#alighting-then-boarding).
 
@@ -203,7 +203,7 @@ The handler writes two event types into the normal events file:
 | `cablecarStopVisitClosed` | `vehicle`, `stop`, `boarded`, `alighted`, `occupancy`, `stillWaiting`, `reason` (`FULL`, `HEAD_DID_NOT_FIT`, `SHARING_LIMIT`, `QUEUE_EMPTY`, `TERMINUS`, `WALK_IN`); `companionsOnBoard` below a sample size of 1 | Once per cabin visit, when the cabin may depart. |
 
 - `stop` is the id of the stop facility, `cc_<route>_<station>`. `duration` is the drawn service duration in seconds.
-- `DURATION_ASSIGNED` is sent only for a head that did not board the cabin, because it did not fit or declined the cabin under the sharing rule. It makes the head's draw visible.
+- `DURATION_ASSIGNED` is sent only for a head that did not board the cabin: because it did not fit, because it declined the cabin under the sharing rule, or because it was given to another cabin that has not started it yet (see [Parallel boarding](#parallel-boarding)). It makes the head's draw visible.
 - `WALKED_IN` gives the time the person joined the outside queue (`outsideSince`, the first-seen time) and the virtual time at which the person took a free place (`virtualTime`), see [Waiting area limit](#waiting-area-limit).
 - `occupancy` is the number of passengers on board when the cabin may depart, companions included; `companionsOnBoard` is their share. It is written only by runs at a sample size below 1, so a 100 % run keeps the attributes of v1. `reason` is explained under [Close reasons](#close-reasons).
 - At a sample size below 1, see [Samples below 100 %](#samples-below-100-) for the companion persons `<agentId>#c<k>` and the kind `COMPANIONS_JOINED`.

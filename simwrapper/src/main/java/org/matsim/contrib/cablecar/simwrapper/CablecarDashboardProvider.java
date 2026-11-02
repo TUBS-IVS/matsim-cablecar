@@ -21,7 +21,10 @@ package org.matsim.contrib.cablecar.simwrapper;
 
 import java.util.List;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.config.DashboardSettings;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.simwrapper.Dashboard;
@@ -30,14 +33,23 @@ import org.matsim.simwrapper.SimWrapper;
 
 /**
  * Adds the {@link CablecarDashboard} to every SimWrapper run that has a cable car, that is, whose config has the
- * {@code cablecar} group with a {@code cablecarFile}. Registered in
+ * {@code cablecar} group with a {@code cablecarFile}, unless {@code cablecar.dashboard.enabled} is false. Registered in
  * {@code META-INF/services/org.matsim.simwrapper.DashboardProvider}.
  */
 public final class CablecarDashboardProvider implements DashboardProvider {
 
+	private static final Logger LOG = LogManager.getLogger(CablecarDashboardProvider.class);
+
 	@Override
 	public List<Dashboard> getDashboards(Config config, SimWrapper simWrapper) {
-		return hasCablecar(config) ? List.of(new CablecarDashboard(DashboardPlan.live(config))) : List.of();
+		if (!hasCablecar(config)) {
+			return List.of();
+		}
+		if (!DashboardSettings.of(config).enabled()) {
+			LOG.info("cablecar.dashboard.enabled is false: the run gets no cable car dashboard");
+			return List.of();
+		}
+		return List.of(new CablecarDashboard(DashboardPlan.live(config)));
 	}
 
 	/** Whether the config has the cable car group with a specification file; it does not add the group if absent. */

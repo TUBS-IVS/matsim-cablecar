@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">
 <!--
      Sioux Falls variant: the first cable car line of cablecar.xml with the BDG technology preset (detachable
      bicable: 15 seats, 12 s headway, 7.0 m/s rope speed; docs/configuration.md, Technologies). The line names the

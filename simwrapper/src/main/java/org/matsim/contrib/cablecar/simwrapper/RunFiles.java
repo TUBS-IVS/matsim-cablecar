@@ -26,44 +26,57 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
+import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.config.DashboardSettings;
+import org.matsim.core.config.Config;
+import org.matsim.core.config.ConfigUtils;
+
 /**
- * Where the files of a finished run are: the run directory, the directory with the cable car analysis files (the run
- * itself, or the output of the re-analysis) and the directory of the dashboard file, relative to which the dashboard
- * names every file.
+ * Where the files of a finished run are: the run directory and the directory with the cable car analysis files (the run
+ * itself, or the output of the re-analysis).
  *
  * <p>
  * File names may carry a run id ({@code <runId>.cablecar_stats.csv}); the lookups match the end of the name.
  */
 public final class RunFiles {
 
+	private static final Logger LOG = LogManager.getLogger(RunFiles.class);
+
 	private static final Pattern ITERATION = Pattern.compile("it\\.(\\d+)");
 
 	private final Path run;
 	private final Path data;
-	private final Path out;
+	/** The iteration the dashboard shows, or empty for the last one that has its station file. */
+	private final OptionalInt iteration;
+	/** Read when first asked, once. */
+	private AnalysisSettings settings;
+	private DashboardSettings dashboard;
 
 	/**
 	 * @param run the run directory (network, schedule, config)
-	 * @param data the directory with the cable car analysis files; the extra files of the dashboard are written here
-	 * @param out the directory of the dashboard file
+	 * @param data the directory with the cable car analysis files
 	 */
-	public RunFiles(Path run, Path data, Path out) {
+	public RunFiles(Path run, Path data) {
+		this(run, data, OptionalInt.empty());
+	}
+
+	/**
+	 * @param run the run directory (network, schedule, config)
+	 * @param data the directory with the cable car analysis files
+	 * @param iteration the iteration whose files the dashboard shows, or empty for the last one that has its station file
+	 */
+	public RunFiles(Path run, Path data, OptionalInt iteration) {
 		this.run = run.toAbsolutePath().normalize();
 		this.data = data.toAbsolutePath().normalize();
-		this.out = out.toAbsolutePath().normalize();
-	}
-
-	public Path data() {
-		return data;
-	}
-
-	/** The reference to {@code file} as the dashboard names it: relative to the dashboard file, with slashes. */
-	public String ref(Path file) {
-		return out.relativize(file.toAbsolutePath().normalize()).toString().replace('\\', '/');
+		this.iteration = iteration;
 	}
 
 	/** The file of the run's own outputs, such as {@code output_network.xml}, with or without {@code .zst} or {@code .gz}. */
@@ -71,12 +84,92 @@ public final class RunFiles {
 		return find(run, base, true);
 	}
 
+	/**
+	 * The settings of the analysis in the {@code output_config.xml} of the analysis files (a reanalysis writes its own), else
+	 * of the run (the parameter set {@code cablecar.evaluation} and the
+	 * output switches), or the defaults if the run has none. An output config that cannot be read also gives the defaults,
+	 * with a warning.
+	 */
+	public AnalysisSettings analysisSettings() {
+		readSettings();
+		return settings;
+	}
+
+	/**
+	 * The settings of the dashboard (the parameter set {@code cablecar.dashboard}) from the same {@code output_config.xml} as
+	 * {@link #analysisSettings}, or the defaults if there is none or it cannot be read, with a log message.
+	 */
+	public DashboardSettings dashboardSettings() {
+		readSettings();
+		return dashboard;
+	}
+
+	/** Both settings from the effective config, a reanalysis's before the run's; the defaults, logged, if it cannot be read. */
+	private void readSettings() {
+		if (settings != null) {
+			return;
+		}
+		// a reanalysis writes its effective config next to its files: it wins over the run's
+		Optional<Path> config = find(data, "output_config.xml", false).or(() -> runFile("output_config.xml"));
+		if (config.isEmpty()) {
+			LOG.info("{} has no output_config.xml: the dashboard uses the default settings of the analysis and of the dashboard", run);
+			settings = AnalysisSettings.DEFAULTS;
+			dashboard = DashboardSettings.DEFAULTS;
+			return;
+		}
+		Path file = config.get();
+		try {
+			Config loaded = load(file);
+			settings = AnalysisSettings.of(loaded);
+			dashboard = DashboardSettings.of(loaded);
+			return;
+		} catch (RuntimeException e) {
+			// a wrong value of one parameter set (the setters reject it while the file is read) must not cost the other its values
+			LOG.warn("the dashboard cannot read all settings from {}: {}; reading the parameter sets one by one", file, e.toString());
+		}
+		settings = readOne(file, CablecarConfigGroup.DashboardParameterSet.TYPE, "evaluation (the settings of the analysis)",
+			AnalysisSettings::of, AnalysisSettings.DEFAULTS);
+		dashboard = readOne(file, CablecarConfigGroup.EvaluationParameterSet.TYPE, "dashboard", DashboardSettings::of,
+			DashboardSettings.DEFAULTS);
+	}
+
+	private static Config load(Path file) {
+		return ConfigUtils.loadConfig(file.toString(), new CablecarConfigGroup());
+	}
+
+	/**
+	 * The settings {@code reader} makes from {@code file} with the parameter set {@code without} left out of it (the other set's
+	 * values must not matter), or {@code defaults} with a warning that names the set that fell back.
+	 */
+	private static <T> T readOne(Path file, String without, String what, java.util.function.Function<Config, T> reader, T defaults) {
+		Path copy = null;
+		try {
+			String text = Files.readString(file, java.nio.charset.StandardCharsets.UTF_8);
+			copy = Files.createTempFile("cablecar-config", ".xml");
+			Files.writeString(copy, text.replaceAll("(?s)<parameterset\\s+type=\"" + without + "\"[^>]*>.*?</parameterset>", ""),
+				java.nio.charset.StandardCharsets.UTF_8);
+			return reader.apply(load(copy));
+		} catch (IOException | RuntimeException e) {
+			LOG.warn("the dashboard cannot read the {} settings from {}, it uses the defaults of that set (fallback): {}", what, file,
+				e.toString());
+			return defaults;
+		} finally {
+			if (copy != null) {
+				try {
+					Files.deleteIfExists(copy);
+				} catch (IOException e) {
+					LOG.warn("cannot delete {}", copy);
+				}
+			}
+		}
+	}
+
 	/** An over-iteration file of the analysis files, such as {@code cablecar_stats.csv}. */
 	public Optional<Path> overFile(String name) {
 		return find(data, name, false);
 	}
 
-	/** The highest iteration that has its station file, or empty if there is none. */
+	/** The highest iteration that has its station file, or empty if there is none: the run's last, whatever iteration is shown. */
 	public Optional<Integer> lastIteration() {
 		int best = -1;
 		for (Path dir : iterationDirectories()) {
@@ -88,9 +181,25 @@ public final class RunFiles {
 		return best < 0 ? Optional.empty() : Optional.of(best);
 	}
 
-	/** A file of the last iteration, such as {@code cablecar_stations.csv}. */
+	/**
+	 * The iteration the dashboard shows: the one this object was made with if it has its station file, else (if none was given)
+	 * {@link #lastIteration()}; empty if there is none.
+	 */
+	public Optional<Integer> shownIteration() {
+		if (iteration.isEmpty()) {
+			return lastIteration();
+		}
+		for (Path dir : iterationDirectories()) {
+			if (dir.getFileName().toString().equals("it." + iteration.getAsInt()) && find(dir, "cablecar_stations.csv", false).isPresent()) {
+				return Optional.of(iteration.getAsInt());
+			}
+		}
+		return Optional.empty();
+	}
+
+	/** A file of the shown iteration ({@link #shownIteration()}), such as {@code cablecar_stations.csv}. */
 	public Optional<Path> iterationFile(String name) {
-		return lastIteration().flatMap(it -> iterationDirectories().stream()
+		return shownIteration().flatMap(it -> iterationDirectories().stream()
 			.filter(d -> d.getFileName().toString().equals("it." + it)).findFirst()
 			.flatMap(d -> find(d, name, false)));
 	}

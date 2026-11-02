@@ -30,6 +30,7 @@ import java.util.OptionalDouble;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.api.core.v01.Id;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis.RouteOperation;
@@ -133,7 +134,7 @@ class CablecarKpisTest {
 						new int[] {2, 1, 0, 0, 0, 0}, 0),
 				measures("B", "AC", 1, 1, List.of(1300.0), 1, 0, List.of(), 400, new int[] {0, 0, 0, 0, 1, 0}, 1),
 				measures("C", "CA", 2, 0, List.of(5.0, 5.0), 200, 0, List.of(), 420, new int[] {2, 0, 0, 0, 0, 0}, 0)),
-				spec);
+				spec, AnalysisSettings.DEFAULTS);
 		CablecarRideAnalysis.Result rides = new CablecarRideAnalysis.Result(20,
 				List.of(new LineRides("L1", 6, 9.0, 3, 5, Map.of("car", 2, "cablecar", 3), 5),
 						new LineRides("L2", 0, 0, 0, 0, Map.of(), 0)),

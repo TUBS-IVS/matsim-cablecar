@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE config SYSTEM "http://www.matsim.org/files/dtd/config_v2.dtd">
+<!-- the cablecar group as configs of v2 before the @Parameter port wrote it; it must load and be written unchanged -->
+<config>
+	<module name="cablecar">
+		<param name="analysis" value="false" />
+		<param name="autoAreaPerPersonSquareMeters" value="0.45" />
+		<param name="cablecarFile" value="cablecar.xml" />
+		<param name="costsFile" value="my costs.xml" />
+		<param name="outsideWaitingUtilsPerHour" value="-1.5" />
+		<param name="raptorOccupancyFix" value="false" />
+		<param name="sampleSize" value="0.25" />
+		<param name="writeAnalysisInterval" value="5" />
+		<param name="writeGeometry" value="false" />
+		<param name="writePassengerFile" value="false" />
+		<param name="writeTrajectories" value="false" />
+		<param name="writeVehicleAnimation" value="false" />
+		<parameterset type="dashboard">
+			<param name="cablecarColor" value="#112233" />
+			<param name="enabled" value="false" />
+			<param name="flowMapZoom" value="9" />
+			<param name="otherPtColor" value="#abcdef" />
+			<param name="waitingBreakpoints" value="2, 6.5, 30" />
+			<param name="waitingRadiusMeters" value="20" />
+		</parameterset>
+		<parameterset type="evaluation">
+			<param name="areaBoundsSquareMeters" value="2,1.5,1,0.5,0.25" />
+			<param name="binMinutes" value="30" />
+			<param name="modeShiftBaselineTrips" value="../base run/output_trips.csv.gz" />
+			<param name="peakWindowMinutes" value="45" />
+			<param name="waitBoundsMinutes" value="4, 8, 12.5, 20, 40" />
+		</parameterset>
+		<parameterset type="fare">
+			<param name="cablecarSurcharge" value="0.5" />
+			<param name="classAttribute" value="ageGroup" />
+			<param name="fare" value="2.5" />
+			<param name="surchargeInRouting" value="false" />
+			<param name="transactionPartner" value="SAM" />
+			<parameterset type="fareClass">
+				<param name="fare" value="0.75" />
+				<param name="maxAge" value="200" />
+				<param name="minAge" value="65" />
+			</parameterset>
+			<parameterset type="fareClass">
+				<param name="fare" value="0" />
+				<param name="maxAge" value="18" />
+				<param name="minAge" value="11" />
+			</parameterset>
+		</parameterset>
+	</module>
+</config>

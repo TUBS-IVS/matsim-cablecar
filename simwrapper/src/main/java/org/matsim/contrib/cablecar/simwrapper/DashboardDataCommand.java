@@ -32,13 +32,15 @@ import picocli.CommandLine;
  * ends, after the analysis files exist; the dashboard names its outputs when the run starts
  * ({@code analysis/cablecar/<file>}). {@code --analysis-dir} is the directory with the cable car analysis files
  * relative to the run directory, which is empty for a live run and {@code cablecar-reanalysis} for a re-analysed one.
+ * The outputs are exactly {@link DashboardData#ALL}.
  */
 @CommandLine.Command(name = "cablecar-dashboard-data", description = "Writes the extra files of the cable car dashboard")
 @CommandSpec(requireRunDirectory = true, group = "cablecar", produces = { DashboardData.KPI_TILES, DashboardData.HISTORY,
 	DashboardData.MODE_BEFORE, DashboardData.MAP_GEOJSON, DashboardData.MAP_STATIONS, DashboardData.MAP_SECTIONS,
-	DashboardData.SANKEY, DashboardData.OD_STATIONS, DashboardData.WAITING_POINTS, DashboardData.QUEUE_TOTAL,
-	DashboardData.WAITS_TOTAL, DashboardData.STATION_SUMMARY, DashboardData.SECTION_HEATMAP, DashboardData.LINE_KPIS,
-	DashboardData.ENERGY_HOURLY, DashboardData.SETUP, DashboardData.NETWORK_GZ, DashboardData.SCHEDULE_GZ })
+	DashboardData.FLOW_STATIONS, DashboardData.SANKEY, DashboardData.OD_STATIONS, DashboardData.WAITING_POINTS,
+	DashboardData.QUEUE_TOTAL, DashboardData.WAITS_TOTAL, DashboardData.STATION_SUMMARY, DashboardData.SECTION_HEATMAP,
+	DashboardData.LINE_KPIS, DashboardData.ENERGY_HOURLY, DashboardData.SETUP, DashboardData.NETWORK_GZ,
+	DashboardData.SCHEDULE_GZ, DashboardData.VEHICLES, DashboardData.TRANSFERS, DashboardData.COSTS })
 public final class DashboardDataCommand implements MATSimAppCommand {
 
 	@CommandLine.Mixin
@@ -54,7 +56,7 @@ public final class DashboardDataCommand implements MATSimAppCommand {
 	public Integer call() {
 		Path run = input.getRunDirectory();
 		Path data = analysisDir == null || analysisDir.isEmpty() ? run : run.resolve(analysisDir);
-		DashboardData.write(new RunFiles(run, data, run), output.getPath(DashboardData.KPI_TILES).getParent());
+		DashboardData.write(new RunFiles(run, data), output.getPath(DashboardData.KPI_TILES).getParent());
 		return 0;
 	}
 }

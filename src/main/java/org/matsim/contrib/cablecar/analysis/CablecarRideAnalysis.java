@@ -19,6 +19,10 @@
 
 package org.matsim.contrib.cablecar.analysis;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -32,6 +36,9 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 
 import com.google.inject.Inject;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
@@ -50,6 +57,7 @@ import org.matsim.api.core.v01.events.handler.PersonLeavesVehicleEventHandler;
 import org.matsim.api.core.v01.events.handler.TransitDriverStartsEventHandler;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEventHandler;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
@@ -66,6 +74,7 @@ import org.matsim.core.api.experimental.events.VehicleArrivesAtFacilityEvent;
 import org.matsim.core.api.experimental.events.handler.AgentWaitingForPtEventHandler;
 import org.matsim.core.api.experimental.events.handler.VehicleArrivesAtFacilityEventHandler;
 import org.matsim.core.router.TripStructureUtils;
+import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
@@ -94,10 +103,13 @@ import org.matsim.vehicles.Vehicle;
  *
  * <p>The mode of a trip is, in this order: {@link #CABLECAR} with a cable car ride, {@link #PT} with a transit ride,
  * {@code walk} if all its legs are walk legs, else the routing mode of its first leg (its leg mode if that is missing),
- * {@link #UNKNOWN} without legs. The baseline holds the mode of every trip, by person and trip index, of the first
- * iteration {@link #startIteration} is called with, the trips still open at its end included; it is frozen at the next
- * {@link #startIteration} and never cleared. In the first iteration every cable car trip counts as {@link #CABLECAR}; a
- * trip index missing from the baseline counts as {@link #UNKNOWN}.
+ * {@link #UNKNOWN} without legs. The mode before of a cable car trip is the mode of the same trip, by person and trip index,
+ * in the baseline. By default the baseline holds the mode of every trip of the first iteration {@link #startIteration} is
+ * called with, the trips still open at its end included; it is frozen at the next {@link #startIteration} and never cleared.
+ * In the first iteration every cable car trip counts as {@link #CABLECAR}. With {@code cablecar.evaluation.modeShiftBaselineTrips}
+ * the baseline is instead the {@code main_mode} of the trips of a reference run's {@code output_trips.csv.gz}, by
+ * {@code person} and {@code trip_number}, read once, and the first iteration has no exception. A trip missing from the
+ * baseline counts as {@link #UNKNOWN}; {@link #finish} logs how many were found.
  *
  * <p>Below a sample size of 100 % the companions of an agent (§11.2) ride too. A group joins at
  * {@code COMPANIONS_JOINED} during the agent's open trip, on the leg on which the agent waits. A companion's ride starts
@@ -119,8 +131,6 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 
 	private static final Logger LOG = LogManager.getLogger(CablecarRideAnalysis.class);
 
-	/** Width of the boarding and alighting bins, in seconds. */
-	public static final int BIN_SECONDS = 900;
 	/** The category of an access or egress that is not known, and the OD station of a ride still on board. */
 	public static final String UNKNOWN = "unknown";
 	/** The mode of a trip with a ride on a cable car line. */
@@ -149,7 +159,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	 * @param cablecarTrips trips with at least one ride on this line; below a sample size of 1 each agent trip weighs
 	 *            1 + the companions of its first cable car leg (§11.2)
 	 * @param tripsByModeBefore the cable car trips, weighted as {@code cablecarTrips}, by the mode of the same trip in
-	 *            the first iteration of the run; they sum to {@code cablecarTrips}
+	 *            the baseline (the first iteration of the run, or the reference run's trips); they sum to
+	 *            {@code cablecarTrips}
 	 * @param agentCablecarTrips the agents' trips with at least one ride on this line, unweighted: the numerator of the
 	 *            pt trip share, whose denominator counts agents only
 	 */
@@ -162,8 +173,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	 *
 	 * @param accessByCategory the boardings here by access category, a {@link TreeMap}
 	 * @param egressByCategory the alightings here by egress category, a {@link TreeMap}
-	 * @param boardingsPerBin boardings by {@code floor(time / BIN_SECONDS)}
-	 * @param alightingsPerBin alightings by {@code floor(time / BIN_SECONDS)}
+	 * @param boardingsPerBin boardings by {@code floor(time / binSeconds)} ({@code cablecar.evaluation.binMinutes})
+	 * @param alightingsPerBin alightings by {@code floor(time / binSeconds)}
 	 */
 	public record FacilityRides(String lineId, String routeId, String stationId, Id<TransitStopFacility> facilityId,
 			int boardings, int alightings, int boardingsWithTransitAccess, int alightingsWithTransitEgress,
@@ -176,6 +187,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	}
 
 	private final CablecarServiceIndex index;
+	/** Width of the boarding and alighting bins, in seconds. */
+	private final int binSeconds;
 	/** Route templates by route id, in the order of the index. */
 	private final Map<String, RouteTemplate> routes = new LinkedHashMap<>();
 	/** Per route id: element k is the length in meters from stop 0 to stop k along the route. */
@@ -199,17 +212,29 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	/** Closed trips with at least one cable car ride, in the order in which they closed. */
 	private final List<Trip> closedCablecarTrips = new ArrayList<>();
 	private int closedPtTrips;
-	/** Mode of every trip of the first iteration, by person and trip index; filled while that iteration runs. */
+	/**
+	 * Mode of every trip of the first iteration, by person and trip index, filled while that iteration runs; or the modes of
+	 * the reference run's trips.
+	 */
 	private final Map<TripKey, String> baseline = new HashMap<>();
 	private boolean baselineStarted;
 	private boolean buildingBaseline;
+	/** Cable car trips of {@link #finish} whose mode before the baseline has, and those it lacks. */
+	private int baselineFound;
+	private int baselineMissing;
 	private int linesFromDriverEvents;
 	private int linesFromSchedule;
 	private int unmatchedCompanionEvents;
 
 	@Inject
-	public CablecarRideAnalysis(CablecarServiceIndex index, Scenario scenario) {
+	public CablecarRideAnalysis(CablecarServiceIndex index, Scenario scenario, AnalysisSettings settings) {
 		this.index = index;
+		this.binSeconds = settings.binSeconds();
+		settings.modeShiftBaselineTrips().ifPresent(trips -> {
+			baseline.putAll(readReferenceTrips(trips));
+			baselineStarted = true;
+			LOG.info("the mode before comes from the {} trips of the reference run {}", baseline.size(), trips);
+		});
 		for (RouteTemplate route : index.routes()) {
 			routes.put(route.routeId(), route);
 			List<StopTemplate> stops = route.stops();
@@ -287,6 +312,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 			LOG.warn("{} companion events matched no agent trip or companion and were dropped", unmatchedCompanionEvents);
 		}
 		Accumulator acc = new Accumulator();
+		baselineFound = 0;
+		baselineMissing = 0;
 		int ptTrips = closedPtTrips;
 		for (Trip trip : closedCablecarTrips) {
 			acc.add(trip);
@@ -297,7 +324,50 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 				ptTrips++;
 			}
 		}
+		if (!buildingBaseline) {
+			LOG.info("mode before of {} agent cable car trips: {} found in the baseline, {} not in it (counted as {})",
+					baselineFound + baselineMissing, baselineFound, baselineMissing, UNKNOWN);
+		}
 		return acc.result(ptTrips);
+	}
+
+	/**
+	 * The {@code main_mode} of every trip of a MATSim {@code output_trips.csv[.gz]}, by {@code person} and {@code trip_number};
+	 * an empty {@code main_mode} is {@link #UNKNOWN}. The delimiter is the first of {@code ;}, {@code ,} and tab that splits the
+	 * header into these three columns.
+	 */
+	static Map<TripKey, String> readReferenceTrips(URL trips) {
+		Map<TripKey, String> modes = new HashMap<>();
+		try (BufferedReader reader = IOUtils.getBufferedReader(trips)) {
+			String header = reader.readLine();
+			if (header == null) {
+				throw new IllegalArgumentException("the reference trips " + trips + " are empty");
+			}
+			char delimiter = 0;
+			for (char candidate : new char[] { ';', ',', '\t' }) {
+				List<String> columns = List.of(header.split(java.util.regex.Pattern.quote(String.valueOf(candidate)), -1));
+				if (columns.containsAll(List.of("person", "trip_number", "main_mode"))) {
+					delimiter = candidate;
+					break;
+				}
+			}
+			if (delimiter == 0) {
+				throw new IllegalArgumentException("the reference trips " + trips + " are no MATSim output_trips.csv: the header has"
+						+ " no columns person, trip_number and main_mode separated by ';', ',' or a tab");
+			}
+			CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).setHeader(header.split(
+					java.util.regex.Pattern.quote(String.valueOf(delimiter)), -1)).build();
+			try (CSVParser parser = CSVParser.parse(reader, format)) {
+				for (CSVRecord row : parser) {
+					String mode = row.get("main_mode");
+					modes.put(new TripKey(Id.createPersonId(row.get("person")), Integer.parseInt(row.get("trip_number").trim())),
+							mode == null || mode.isBlank() ? UNKNOWN : mode);
+				}
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException("cannot read the reference trips " + trips, e);
+		}
+		return modes;
 	}
 
 	// --- events --------------------------------------------------------------------------------------------------
@@ -502,12 +572,25 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		}
 	}
 
-	/** The mode of the same trip in the first iteration; every cable car trip in the first iteration itself. */
+	/**
+	 * The mode of the same trip in the baseline; while the first iteration builds it, every cable car trip of that iteration
+	 * itself.
+	 */
 	private String modeBefore(Trip trip) {
-		return buildingBaseline ? CABLECAR : baseline.getOrDefault(new TripKey(trip.person, trip.index), UNKNOWN);
+		if (buildingBaseline) {
+			return CABLECAR;
+		}
+		String mode = baseline.get(new TripKey(trip.person, trip.index));
+		if (mode == null) {
+			baselineMissing++;
+			return UNKNOWN;
+		}
+		baselineFound++;
+		return mode;
 	}
 
-	private record TripKey(Id<Person> person, int index) {
+	/** A trip by person and trip index, the {@code trip_number} of MATSim's trips file. */
+	record TripKey(Id<Person> person, int index) {
 	}
 
 	/**
@@ -544,8 +627,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		}
 	}
 
-	private static int binOf(double time) {
-		return (int) Math.floor(time / BIN_SECONDS);
+	private int binOf(double time) {
+		return (int) Math.floor(time / binSeconds);
 	}
 
 	/** One leg of a trip. */

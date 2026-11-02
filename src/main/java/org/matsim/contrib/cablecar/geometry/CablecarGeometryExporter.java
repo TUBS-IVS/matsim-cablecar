@@ -19,8 +19,8 @@
 
 package org.matsim.contrib.cablecar.geometry;
 
-import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -43,6 +43,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.core.config.Config;
 import org.matsim.core.utils.geometry.CoordinateTransformation;
 import org.matsim.core.utils.geometry.transformations.TransformationFactory;
+import org.matsim.core.utils.io.IOUtils;
 
 /** Writes stations, alignments and towers as one GeoJSON FeatureCollection in WGS84 (design section 8). */
 public final class CablecarGeometryExporter {
@@ -104,7 +105,9 @@ public final class CablecarGeometryExporter {
 		collection.put("type", "FeatureCollection");
 		collection.put("features", features);
 		try {
-			new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT).writeValue(new File(file), collection);
+			try (OutputStream out = IOUtils.getOutputStream(IOUtils.getFileUrl(file), false)) {
+				new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT).writeValue(out, collection);
+			}
 		} catch (IOException e) {
 			throw new UncheckedIOException("cannot write " + file, e);
 		}
@@ -117,7 +120,8 @@ public final class CablecarGeometryExporter {
 		for (Coord vertex : geometry.vertices()) {
 			coordinates.add(position(toWgs84, vertex, geometry.heightsConsistent()));
 		}
-		// the written coordinates stay as they are; only the count of distinct consecutive points decides
+		// the written coordinates stay as they are; only the count of distinct points over the whole section decides (a
+		// point that repeats anywhere counts once, so A, B, A has two and is kept)
 		long distinct = coordinates.stream().distinct().count();
 		if (distinct < 2) {
 			LOG.warn("cable car section '{}' is left out of {}: it has one point after deduplication", section.id(), FILE);

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">
 <!-- The reference variant of the first cable car line on Sioux Falls (docs/siouxfalls-cablecar-first-line.md, Variants):
      a west tangent that links bus lines 5, 3 and 2, which otherwise meet only near downtown. Every station lies at a
      stop of one of these bus lines. 10-seat cabins at a 12 s headway; the other variants (cablecar-mdg.xml,

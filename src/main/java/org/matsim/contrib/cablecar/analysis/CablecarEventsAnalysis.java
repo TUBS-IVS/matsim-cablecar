@@ -43,6 +43,7 @@ import org.matsim.api.core.v01.events.handler.ActivityStartEventHandler;
 import org.matsim.api.core.v01.events.handler.PersonEntersVehicleEventHandler;
 import org.matsim.api.core.v01.events.handler.TransitDriverStartsEventHandler;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService;
 import org.matsim.contrib.cablecar.evaluation.FlesserLevelOfService.Grade;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures;
@@ -77,7 +78,9 @@ import org.matsim.vehicles.Vehicle;
  *
  * <p>Virtual times can lie before or after the event that reports them (a boarding can start virtually after the reporting call when alighting finished early); the analysis assumes they lie up to one boarding window before it. The change points of the
  * queue curve are therefore buffered per facility in time order and integrated only once they are older than the last
- * event time minus the longest boarding window and one second; {@link #finish} integrates the rest.
+ * event time minus the longest boarding window and one second; {@link #finish} integrates the rest. A change that comes
+ * after the curve has passed its time (from a late event, K7, or a virtual time beyond that assumption) counts from the
+ * time the curve has reached; {@link #lateEvents} and {@link #shiftedChangePoints} count both cases.
  *
  * <p>Below a sample size of 100 % the companions of an agent (§11.2) are persons here like the agent. The analysis
  * learns of them from {@code COMPANIONS_JOINED}, which the first cabin call that sees the agent in the queue reports,
@@ -159,12 +162,15 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	private PassengerRowSink sink = PassengerRowSink.NONE;
 	private double lastEventTime = Double.NEGATIVE_INFINITY;
+	private int checkedEvents;
 	private int lateEvents;
 	private int unmatchedEvents;
 	private final CablecarServiceIndex index;
+	private final AnalysisSettings settings;
 
 	@Inject
-	public CablecarEventsAnalysis(CablecarServiceIndex index) {
+	public CablecarEventsAnalysis(CablecarServiceIndex index, AnalysisSettings settings) {
+		this.settings = settings;
 		this.index = index;
 		this.horizon = index.maxBoardingWindow() + 1;
 		for (RouteTemplate route : index.routes()) {
@@ -188,6 +194,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		tripStarts.clear();
 		drivers.clear();
 		lastEventTime = Double.NEGATIVE_INFINITY;
+		checkedEvents = 0;
 		lateEvents = 0;
 		unmatchedEvents = 0;
 		facilityOrder.forEach(FacilityState::clear);
@@ -200,10 +207,27 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	/**
 	 * Events since {@link #startIteration} whose time lies in a minute that is already closed, that is a minute that
-	 * ends before the last event time minus the longest boarding window and one second. They are dropped.
+	 * ends at or before the last event time minus the longest boarding window and one second (K7). They are still handled like
+	 * any other event, so no episode is left open: their queue entries, services and waits count in their own minutes. Only a
+	 * change of the queue curve that lies before the time the curve is already integrated up to counts from that time, in
+	 * that minute ({@link #shiftedChangePoints}).
 	 */
 	public int lateEvents() {
 		return lateEvents;
+	}
+
+	/** Events since {@link #startIteration} whose time the clock checked: all handled events but the transit driver starts. */
+	public int checkedEvents() {
+		return checkedEvents;
+	}
+
+	/**
+	 * Changes of the queue curve since {@link #startIteration} that lay before the time the curve was already integrated up to,
+	 * and count from that time instead of their own: those of late events, and a virtual service time more than the longest
+	 * boarding window before its event.
+	 */
+	public int shiftedChangePoints() {
+		return facilityOrder.stream().mapToInt(f -> f.shifted).sum();
 	}
 
 	/**
@@ -227,9 +251,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	@Override
 	public void handleEvent(AgentWaitingForPtEvent event) {
-		if (advanceClock(event.getTime())) {
-			return;
-		}
+		advanceClock(event.getTime());
 		FacilityState f = facilities.get(event.getWaitingAtStopId());
 		if (f == null) {
 			return;
@@ -249,9 +271,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	@Override
 	public void handleEvent(CablecarPassengerServiceEvent event) {
-		if (advanceClock(event.getTime())) {
-			return;
-		}
+		advanceClock(event.getTime());
 		FacilityState f = facilities.get(event.getStopId());
 		if (f == null) {
 			return;
@@ -349,9 +369,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	@Override
 	public void handleEvent(PersonEntersVehicleEvent event) {
-		if (advanceClock(event.getTime())) {
-			return;
-		}
+		advanceClock(event.getTime());
 		Episode e = queued.get(event.getPersonId());
 		if (e == null || !event.getVehicleId().equals(e.vehicle)) {
 			if (index.isCablecarVehicle(event.getVehicleId()) && !drivers.contains(event.getPersonId())) {
@@ -368,9 +386,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	@Override
 	public void handleEvent(VehicleDepartsAtFacilityEvent event) {
-		if (advanceClock(event.getTime())) {
-			return;
-		}
+		advanceClock(event.getTime());
 		List<Episode> onBoard = awaitingDeparture.remove(new Visit(event.getVehicleId(), event.getFacilityId()));
 		if (onBoard != null) {
 			for (Episode e : onBoard) {
@@ -385,9 +401,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	@Override
 	public void handleEvent(CablecarStopVisitClosedEvent event) {
-		if (advanceClock(event.getTime())) {
-			return;
-		}
+		advanceClock(event.getTime());
 		FacilityState f = facilities.get(event.getStopId());
 		if (f == null) {
 			return;
@@ -412,9 +426,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	@Override
 	public void handleEvent(ActivityEndEvent event) {
-		if (advanceClock(event.getTime())) {
-			return;
-		}
+		advanceClock(event.getTime());
 		if (!TripStructureUtils.isStageActivityType(event.getActType())) {
 			tripStarts.put(event.getPersonId(), event.getTime());
 		}
@@ -422,9 +434,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	@Override
 	public void handleEvent(ActivityStartEvent event) {
-		if (advanceClock(event.getTime())) {
-			return;
-		}
+		advanceClock(event.getTime());
 		if (TripStructureUtils.isStageActivityType(event.getActType())) {
 			return;
 		}
@@ -475,7 +485,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			e.facility.censoredMinimumWaits.add(wait);
 			// K8: a censored wait counts in the LOS shares as a lower bound; the 60-minute trip rule needs a closed
 			// trip, so it is skipped
-			Grade grade = FlesserLevelOfService.waitingTime(wait);
+			Grade grade = FlesserLevelOfService.waitingTime(settings, wait);
 			MinuteAccumulator minute = e.facility.minute(minuteOf(e.entry));
 			minute.entriesByGrade[grade.ordinal()]++;
 			minute.maxWait = Math.max(minute.maxWait, wait);
@@ -500,11 +510,14 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 
 	// --- internals ---------------------------------------------------------------------------------------------
 
-	/** Advances the clock; returns true, and counts the event, if {@code time} lies in a minute that is already closed. */
-	private boolean advanceClock(double time) {
+	/**
+	 * Advances the clock and integrates what no later event can precede; counts the event as late if {@code time} lies in a
+	 * minute that is already closed (K7). The caller handles a late event all the same.
+	 */
+	private void advanceClock(double time) {
+		checkedEvents++;
 		if (minuteOf(time) < Math.floor((lastEventTime - horizon) / 60.0)) {
 			lateEvents++;
-			return true;
 		}
 		if (time > lastEventTime) {
 			lastEventTime = time;
@@ -513,7 +526,6 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 				f.integrateBefore(threshold);
 			}
 		}
-		return false;
 	}
 
 	/** A boarded episode whose trip ended; {@code tripDuration} is NaN if the trip is still open or its start unknown. */
@@ -536,7 +548,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		if (Double.isNaN(tripDuration)) {
 			f.waitsOfOpenTrips++;
 		} else if (tripDuration < FlesserLevelOfService.MAX_TRIP_SECONDS) {
-			Grade grade = FlesserLevelOfService.waitingTime(wait);
+			Grade grade = FlesserLevelOfService.waitingTime(settings, wait);
 			m.entriesByGrade[grade.ordinal()]++;
 			los = grade.name();
 		} else {
@@ -641,6 +653,8 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		final List<double[]> curve = new ArrayList<>();
 		int maxOutside;
 		int maxInside;
+		/** Change points that lay before {@link #integrated} when they came. */
+		int shifted;
 
 		/**
 		 * The episodes of agents in the order of their queue entry; the first one whose group is not known yet holds
@@ -677,6 +691,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			curve.clear();
 			maxOutside = 0;
 			maxInside = 0;
+			shifted = 0;
 			pendingGroups.clear();
 			buffer.clear();
 			minutes.clear();
@@ -690,8 +705,17 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			return minutes.computeIfAbsent(m, k -> new MinuteAccumulator());
 		}
 
+		/**
+		 * Buffers a change of the queue curve. A change before the time the curve is already integrated up to cannot go back
+		 * in time: it counts from that time, in that minute, and is counted as shifted (M2).
+		 */
 		void addPoint(double time, int dWaiting, int dInService) {
-			buffer.add(new ChangePoint(time, dWaiting, dInService));
+			double at = time;
+			if (!Double.isNaN(integrated) && time < integrated) {
+				at = integrated;
+				shifted++;
+			}
+			buffer.add(new ChangePoint(at, dWaiting, dInService));
 		}
 
 		/**

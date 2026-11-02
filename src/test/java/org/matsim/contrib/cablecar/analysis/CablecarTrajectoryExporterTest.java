@@ -207,6 +207,39 @@ class CablecarTrajectoryExporterTest {
 		assertThat(write()).isEmpty();
 	}
 
+	/**
+	 * The exports go through MATSim's IOUtils: the trajectories are plain JSON, the animation is gzip chosen by the file
+	 * extension, and both equal what Jackson and {@code GZIPOutputStream} wrote before. The directory has a space, as a
+	 * Windows path can.
+	 */
+	@Test
+	void theExportsThroughIoUtilsEqualTheDirectStreamOutput() throws IOException {
+		run("AC", 0, 100, 112, 340, 352, 600, 612);
+		java.nio.file.Path directory = java.nio.file.Files.createDirectories(
+				java.nio.file.Path.of(utils.getOutputDirectory()).resolve("a directory with spaces"));
+		String trajectories = directory.resolve("cablecar_trajectories.json").toString();
+		String animation = directory.resolve(CablecarVehicleAnimationWriter.FILE).toString();
+
+		exporter.write(trajectories);
+		exporter.writeVehicles(animation);
+
+		ObjectMapper mapper = new ObjectMapper();
+		byte[] plain = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(trajectories));
+		assertThat(plain).isEqualTo(mapper.writeValueAsBytes(mapper.readTree(plain)));
+		byte[] gzipped = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(animation));
+		byte[] json;
+		try (java.util.zip.GZIPInputStream in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(gzipped))) {
+			json = in.readAllBytes();
+		}
+		assertThat(json).isEqualTo(mapper.writeValueAsBytes(mapper.readTree(json)));
+		assertThat(mapper.readTree(json).get("trips")).hasSize(1);
+		java.io.ByteArrayOutputStream old = new java.io.ByteArrayOutputStream();
+		try (java.util.zip.GZIPOutputStream out = new java.util.zip.GZIPOutputStream(old)) {
+			out.write(json);
+		}
+		assertThat(gzipped).as("the file is the gzip stream the old code wrote").isEqualTo(old.toByteArray());
+	}
+
 	// --- helpers -----------------------------------------------------------------------------------------------
 
 	/** One run: arrival and departure times at the three stops in turn. */

@@ -23,10 +23,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow.State;
 import org.matsim.contrib.cablecar.evaluation.WaitBins.WaitBin;
-import org.matsim.contrib.cablecar.io.CablecarReader;
+import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 
 /** The waits per 15 minutes of queue entry, from the passenger rows of the grid scenario. */
@@ -36,12 +37,12 @@ class WaitBinsTest {
 
 	@BeforeEach
 	void setUp() {
-		spec = CablecarReader.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
+		spec = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
 	}
 
 	@Test
 	void binsByQueueEntry() {
-		WaitBins bins = new WaitBins(spec);
+		WaitBins bins = new WaitBins(spec, AnalysisSettings.DEFAULTS);
 		bins.accept(row(21600, 60, State.BOARDED));
 		bins.accept(row(22499, 1300, State.BOARDED));
 		bins.accept(row(22500, 30, State.BOARDED));
@@ -53,8 +54,21 @@ class WaitBinsTest {
 	}
 
 	@Test
+	void theConfiguredBinWidthGroupsTheQueueEntries() {
+		WaitBins bins = new WaitBins(spec, new AnalysisSettings(AnalysisSettings.DEFAULTS.waitBoundsMinutes(), AnalysisSettings.DEFAULTS.areaBoundsSquareMeters(), 30, 30,
+				java.util.Optional.empty(), true, true, true));
+		bins.accept(row(21600, 60, State.BOARDED));
+		bins.accept(row(22499, 1300, State.BOARDED));
+		bins.accept(row(22500, 30, State.BOARDED));
+		bins.accept(row(23400, 500, State.BOARDED));
+
+		assertThat(bins.bins()).extracting(WaitBin::bin, WaitBin::queueEntries).containsExactly(
+				org.assertj.core.groups.Tuple.tuple(12, 3), org.assertj.core.groups.Tuple.tuple(13, 1));
+	}
+
+	@Test
 	void binWithoutBoardingsHasNoWaitStatistics() {
-		WaitBins bins = new WaitBins(spec);
+		WaitBins bins = new WaitBins(spec, AnalysisSettings.DEFAULTS);
 		bins.accept(row(0, 0, State.IN_SERVICE_AT_END));
 
 		assertThat(bins.bins()).containsExactly(
@@ -64,7 +78,7 @@ class WaitBinsTest {
 	/** K8: a censored wait longer than every boarded wait is the bin's waitMax; the other columns stay boarded-only. */
 	@Test
 	void aCensoredWaitEntersWaitMax() {
-		WaitBins bins = new WaitBins(spec);
+		WaitBins bins = new WaitBins(spec, AnalysisSettings.DEFAULTS);
 		bins.accept(row(0, 60, State.BOARDED));
 		bins.accept(row(100, 2400, State.WAITING_AT_END));
 
