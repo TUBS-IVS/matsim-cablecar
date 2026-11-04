@@ -342,6 +342,55 @@ class CablecarRideAnalysisTest {
 		assertThat(analysis.feederOf("x1#c3", "cc_AC_A", 21400)).isEqualTo(Feeder.NONE);
 	}
 
+	/** An accepted join at a stop where the agent did not queue gets no feeder, at neither stop. */
+	@Test
+	void companionsJoiningWhereTheirAgentHasNoQueueEntryGetNoFeeder() {
+		run(concat(drivers(), byBusToA("x1"), new Event[] {arrives(21600, "cc_AC_0", AC_B),
+			CablecarPassengerServiceEvent.companionsJoined(21600, Id.createPersonId("x1"), Id.createVehicleId("cc_AC_0"),
+				AC_B, 1, 0, 3)}));
+
+		assertThat(analysis.unmatchedCompanionEvents()).isZero();
+		assertThat(analysis.feederOf("x1#c1", "cc_AC_B", 21400)).isEqualTo(Feeder.NONE);
+		assertThat(analysis.feederOf("x1#c1", "cc_AC_A", 21400)).isEqualTo(Feeder.NONE);
+	}
+
+	/** A join takes the agent's queue entry of the same trip only, never one of an earlier trip at that stop. */
+	@Test
+	void companionsDoNotTakeTheQueueEntryOfAnEarlierTrip() {
+		run(concat(drivers(), byBusToA("q"), new Event[] {arrives(21600, "cc_AC_0", AC_A), enters(21611, "q", "cc_AC_0"),
+			arrives(21868, "cc_AC_0", AC_B), leaves(21870, "q", "cc_AC_0"), depart(21870, "q", "walk", "pt"),
+			start(22000, "q", "w"), end(30000, "q", "w"), depart(30000, "q", "walk", "pt"), depart(30100, "q", "pt", "pt"),
+			CablecarPassengerServiceEvent.companionsJoined(30200, Id.createPersonId("q"), Id.createVehicleId("cc_AC_1"),
+				AC_A, 1, 0, 3)}));   // no wait in the evening trip
+
+		assertThat(analysis.feederOf("q", "cc_AC_A", 21400).transit()).isTrue();
+		assertThat(analysis.feederOf("q#c1", "cc_AC_A", 21400)).isEqualTo(Feeder.NONE);
+	}
+
+	/** A join that repeats one of a companion still waiting is dropped and copies nothing. */
+	@Test
+	void aDuplicateJoinCopiesNoFeeder() {
+		Feeder bus = new Feeder("feeder", true, Id.createVehicleId("bus_F_0"), 21300);
+		run(concat(drivers(), byBusToA("x1"), new Event[] {arrives(21600, "cc_AC_0", AC_A),
+			CablecarPassengerServiceEvent.companionsJoined(21600, Id.createPersonId("x1"), Id.createVehicleId("cc_AC_0"),
+				AC_A, 1, 0, 3),
+			waits(21700, "x1", AC_A),
+			CablecarPassengerServiceEvent.companionsJoined(21700, Id.createPersonId("x1"), Id.createVehicleId("cc_AC_0"),
+				AC_A, 1, 0, 3)}));
+
+		assertThat(analysis.unmatchedCompanionEvents()).isEqualTo(1);
+		assertThat(analysis.feederOf("x1", "cc_AC_A", 21700)).isEqualTo(bus);
+		assertThat(analysis.feederOf("x1#c1", "cc_AC_A", 21400)).isEqualTo(bus);
+		assertThat(analysis.feederOf("x1#c1", "cc_AC_A", 21700)).isEqualTo(Feeder.NONE);
+	}
+
+	@Test
+	void aWaitOutsideATripRecordsNoFeeder() {
+		run(concat(drivers(), new Event[] {waits(21400, "n", AC_A)}));   // n ended no activity
+
+		assertThat(analysis.feederOf("n", "cc_AC_A", 21400)).isEqualTo(Feeder.NONE);
+	}
+
 	/** Review Focus 3: by bus in the morning, on foot in the evening, at the same stop. */
 	@Test
 	void twoQueueEntriesOfOnePersonKeepTheirOwnFeeders() {

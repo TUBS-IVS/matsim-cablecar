@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.google.inject.Inject;
 import org.apache.commons.csv.CSVFormat;
@@ -108,9 +109,9 @@ import org.matsim.vehicles.Vehicle;
  * so for an entry that boards it is the ride's access category: the transit line of the nearest transit ride before the
  * current leg, with the vehicle entered on it and the time of the person's {@link PersonLeavesVehicleEvent} from that
  * vehicle while that ride was the trip's last leg; else the leg mode directly before; else {@link Feeder#NONE}. A
- * {@code COMPANIONS_JOINED} that is not dropped copies the agent's latest record at that facility to each companion
- * {@code <agent>#c<k>}, under the agent's entry time, which the companion's passenger row carries. The records are
- * cleared by {@link #startIteration} and kept by {@link #finish}.
+ * {@code COMPANIONS_JOINED} that is not dropped copies the agent's latest queue entry of the trip, if it was at that
+ * facility, to each companion {@code <agent>#c<k>} that it accepts, under the agent's entry time, which the companion's
+ * passenger row carries. The records are cleared by {@link #startIteration} and kept by {@link #finish}.
  *
  * <p>The mode of a trip is, in this order: {@link #CABLECAR} with a cable car ride, {@link #PT} with a transit ride,
  * {@code walk} if all its legs are walk legs, else the routing mode of its first leg (its leg mode if that is missing),
@@ -203,7 +204,8 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	 * @param category the transit line id, else the leg mode, else {@link #UNKNOWN}
 	 * @param transit whether {@code category} is a transit line
 	 * @param vehicle the vehicle of the transit line's ride, {@code null} for a mode
-	 * @param left the time the person left that vehicle; {@code NaN} for a mode
+	 * @param left the time the person left that vehicle; {@code NaN} for a mode, and for a transit line whose
+	 *            {@link PersonLeavesVehicleEvent} was not seen
 	 */
 	public record Feeder(String category, boolean transit, Id<Vehicle> vehicle, double left) {
 		/** No record: category UNKNOWN, no vehicle, left NaN. */
@@ -236,13 +238,18 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	/** Closed trips with at least one cable car ride, in the order in which they closed. */
 	private final List<Trip> closedCablecarTrips = new ArrayList<>();
 	private int closedPtTrips;
-	/** The feeder of every queue entry at a cable car facility, companions included. */
-	private final Map<QueueEntry, Feeder> feeders = new HashMap<>();
-	/** The latest queue entry of a person at a cable car facility, which a {@code COMPANIONS_JOINED} copies. */
-	private final Map<PersonAtStop, QueueEntry> latestEntries = new HashMap<>();
-	/** Companions who got their agent's feeder, and those whose agent had no record at the facility. */
+	/**
+	 * The feeder of every queue entry at a cable car facility, companions included. Concurrent, because
+	 * {@link #feederOf} is read from other event handlers, which a parallel events manager may run on other threads.
+	 */
+	private final Map<QueueEntry, Feeder> feeders = new ConcurrentHashMap<>();
+	/** Feeders recorded at the agents' queue entries and copied to companions. */
+	private int agentFeeders;
 	private int companionFeeders;
+	/** Companions of an accepted group whose agent had no queue entry at that stop in the trip: no feeder. */
 	private int companionsWithoutFeeder;
+	/** Waits at a cable car facility outside an open trip, which record no feeder. */
+	private int queueEntriesWithoutTrip;
 	/**
 	 * Mode of every trip of the first iteration, by person and trip index, filled while that iteration runs; or the modes of
 	 * the reference run's trips.
@@ -317,9 +324,10 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		closedCablecarTrips.clear();
 		closedPtTrips = 0;
 		feeders.clear();
-		latestEntries.clear();
+		agentFeeders = 0;
 		companionFeeders = 0;
 		companionsWithoutFeeder = 0;
+		queueEntriesWithoutTrip = 0;
 		linesFromDriverEvents = 0;
 		linesFromSchedule = 0;
 		unmatchedCompanionEvents = 0;
@@ -346,8 +354,9 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		if (unmatchedCompanionEvents > 0) {
 			LOG.warn("{} companion events matched no agent trip or companion and were dropped", unmatchedCompanionEvents);
 		}
-		LOG.info("feeders of {} queue entries recorded: {} companions took their agent's, {} companions found no record "
-				+ "of their agent (feeder {})", feeders.size(), companionFeeders, companionsWithoutFeeder, UNKNOWN);
+		LOG.info("feeders recorded at {} queue entries of agents and copied to {} companions; no feeder ({}) for {} "
+				+ "companions whose agent had no queue entry at that stop in the trip and for {} queue entries outside a "
+				+ "trip", agentFeeders, companionFeeders, UNKNOWN, companionsWithoutFeeder, queueEntriesWithoutTrip);
 		Accumulator acc = new Accumulator();
 		baselineFound = 0;
 		baselineMissing = 0;
@@ -371,6 +380,10 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	/**
 	 * The feeder recorded when the person, a companion included, entered the queue at the stop facility at that time
 	 * since {@link #startIteration}; {@link Feeder#NONE} if none was recorded.
+	 *
+	 * <p>Another event handler may call it during the mobsim for queue entries of earlier sim steps if the events
+	 * manager synchronises its handlers at every sim step, as MATSim's default {@code SimStepParallelEventsManagerImpl}
+	 * does. A reader that needs it under every events manager looks it up after the mobsim.
 	 */
 	public Feeder feederOf(String person, String stopFacility, double queueEntry) {
 		return feeders.getOrDefault(new QueueEntry(person, stopFacility, queueEntry), Feeder.NONE);
@@ -467,14 +480,18 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	public void handleEvent(AgentWaitingForPtEvent event) {
 		Trip trip = tripOf(event.getPersonId());
 		if (trip == null) {
+			if (index.stopFor(event.getWaitingAtStopId()).isPresent()) {
+				queueEntriesWithoutTrip++;
+			}
 			return;
 		}
 		trip.waitingAt = index.stopFor(event.getWaitingAtStopId()).orElse(null);
 		if (trip.waitingAt != null) {
-			QueueEntry entry = new QueueEntry(event.getPersonId().toString(), event.getWaitingAtStopId().toString(),
+			trip.lastEntry = new QueueEntry(event.getPersonId().toString(), event.getWaitingAtStopId().toString(),
 					event.getTime());
-			feeders.put(entry, trip.feeder());
-			latestEntries.put(new PersonAtStop(event.getPersonId(), event.getWaitingAtStopId()), entry);
+			trip.lastFeeder = trip.feeder();
+			feeders.put(trip.lastEntry, trip.lastFeeder);
+			agentFeeders++;
 		}
 	}
 
@@ -542,19 +559,20 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 				return;
 			}
 			trip.companionsByLeg.merge(trip.legs.size() - 1, event.getCount(), Integer::sum);
-			QueueEntry agentEntry = latestEntries.get(new PersonAtStop(event.getPersonId(), event.getStopId()));
+			// the agent's latest queue entry in this trip, if it was at this stop
+			QueueEntry agentEntry = trip.lastEntry != null
+					&& trip.lastEntry.stopFacility().equals(event.getStopId().toString()) ? trip.lastEntry : null;
 			for (int k = 1; k <= event.getCount(); k++) {
 				Id<Person> companion = Companions.companionId(event.getPersonId(), k);
-				if (agentEntry != null) {
-					feeders.put(new QueueEntry(companion.toString(), agentEntry.stopFacility(), agentEntry.time()),
-							feeders.get(agentEntry));
-					companionFeeders++;
-				} else {
-					companionsWithoutFeeder++;
-				}
 				if (companionsWaiting.putIfAbsent(new CompanionAtStop(companion, event.getLeg(), event.getStopId()),
 						new CompanionBoarding(companion, event.getLeg(), trip, stop, trip.legs.size() - 1)) != null) {
 					unmatchedCompanionEvents++;
+				} else if (agentEntry != null) {
+					feeders.put(new QueueEntry(companion.toString(), agentEntry.stopFacility(), agentEntry.time()),
+							trip.lastFeeder);
+					companionFeeders++;
+				} else {
+					companionsWithoutFeeder++;
 				}
 			}
 			return;
@@ -684,9 +702,6 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 	private record QueueEntry(String person, String stopFacility, double time) {
 	}
 
-	private record PersonAtStop(Id<Person> person, Id<TransitStopFacility> stop) {
-	}
-
 	/** A companion between {@code COMPANIONS_JOINED} and the close of the visit in which it boarded. */
 	private static final class CompanionBoarding {
 		final Id<Person> companion;
@@ -763,6 +778,9 @@ public final class CablecarRideAnalysis implements TransitDriverStartsEventHandl
 		final Map<Integer, Integer> companionsByLeg = new HashMap<>();
 		/** The cable car stop of the person's latest wait, {@code null} if it was elsewhere or consumed by an entry. */
 		StopTemplate waitingAt;
+		/** The person's latest queue entry at a cable car stop in this trip and its feeder, {@code null} before one. */
+		QueueEntry lastEntry;
+		Feeder lastFeeder;
 		Ride onBoard;
 		boolean open = true;
 		/** Whether the closed trip is in the list of closed cable car trips. */
