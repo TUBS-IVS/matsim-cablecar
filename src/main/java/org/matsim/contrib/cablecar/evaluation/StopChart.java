@@ -49,6 +49,7 @@ import java.util.stream.IntStream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jfree.chart.JFreeChart;
+import org.jfree.chart.LegendItem;
 import org.jfree.chart.annotations.XYPointerAnnotation;
 import org.jfree.chart.annotations.XYTextAnnotation;
 import org.jfree.chart.annotations.XYTitleAnnotation;
@@ -494,11 +495,38 @@ public final class StopChart {
 		}
 		XYSeriesCollection waits = new XYSeriesCollection(longestSeries);
 		waits.addSeries(meanSeries);
+		XYPlot p = panel(waits, waitRenderer(waits), values("wait [min]"));
+		double top = DoubleStream.of(longest).max().orElse(0);
+		for (int i = 0; i < losMarkers(waitBoundsMinutes, top); i++) {
+			double bound = waitBoundsMinutes.get(i);
+			dashed(p, bound, "LOS " + GRADES[i + 1] + " from " + Csv.number(bound) + " min", true);
+		}
+		legend(p, legendRight(longest));
+		// Decision 8: the label names the center of its bin, cut to the minute
+		pointAtMax(p, longest, i -> points.get(i).centerHours(), "longest %.1f min");
+		return p;
+	}
+
+	/**
+	 * The longest wait in ink and the mean wait in mid gray as 2px lines; a point without neighbours gets a dot, so no bin
+	 * with entries is lost. A series without any value is left out of the legend.
+	 */
+	static XYLineAndShapeRenderer waitRenderer(XYSeriesCollection waits) {
 		XYLineAndShapeRenderer lines = new XYLineAndShapeRenderer(true, false) {
 			@Override
 			public boolean getItemShapeVisible(int series, int item) {
-				// a line needs two neighbouring points; a point alone gets a dot, so no bin with entries is lost
+				// a line needs two neighbouring points; a point alone gets a dot
 				return standalone(waits.getSeries(series), item);
+			}
+
+			@Override
+			public LegendItem getLegendItem(int datasetIndex, int series) {
+				// the super class shows a shape if item 0 has one; both series keep a plain line in the legend
+				LegendItem item = super.getLegendItem(datasetIndex, series);
+				if (item != null) {
+					item.setShapeVisible(false);
+				}
+				return item;
 			}
 		};
 		for (int i = 0; i < waits.getSeriesCount(); i++) {
@@ -509,16 +537,7 @@ public final class StopChart {
 			lines.setSeriesVisibleInLegend(i, IntStream.range(0, series.getItemCount()).anyMatch(k -> hasValue(series, k)));
 		}
 		lines.setDefaultShapesFilled(true);
-		XYPlot p = panel(waits, lines, values("wait [min]"));
-		double top = DoubleStream.of(longest).max().orElse(0);
-		for (int i = 0; i < losMarkers(waitBoundsMinutes, top); i++) {
-			double bound = waitBoundsMinutes.get(i);
-			dashed(p, bound, "LOS " + GRADES[i + 1] + " from " + Csv.number(bound) + " min", true);
-		}
-		legend(p, legendRight(longest));
-		// Decision 8: the label names the center of its bin, cut to the minute
-		pointAtMax(p, longest, i -> points.get(i).centerHours(), "longest %.1f min");
-		return p;
+		return lines;
 	}
 
 	/** The waits of the persons who entered the queue in one 5-min bin; NaN where there is none. */

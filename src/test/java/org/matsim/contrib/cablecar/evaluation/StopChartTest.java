@@ -35,11 +35,15 @@ import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 
 import org.jfree.chart.JFreeChart;
+import org.jfree.chart.LegendItem;
 import org.jfree.chart.LegendItemCollection;
+import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.annotations.XYTitleAnnotation;
 import org.jfree.chart.plot.CombinedDomainXYPlot;
 import org.jfree.chart.plot.XYPlot;
+import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.jfree.data.xy.XYSeries;
+import org.jfree.data.xy.XYSeriesCollection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -210,6 +214,26 @@ class StopChartTest {
 		XYSeries single = new XYSeries("mean wait", true, true);
 		single.add(1.0, 2.0);
 		assertThat(StopChart.standalone(single, 0)).isTrue();
+	}
+
+	@Test
+	void theWaitLegendShowsPlainLinesEvenIfTheFirstPointIsAlone() {
+		XYSeries alone = new XYSeries("longest wait", true, true);
+		alone.add(1.0, 3.0); // the first item, without a neighbour
+		alone.add(2.0, null);
+		XYSeries joined = new XYSeries("mean wait", true, true);
+		joined.add(1.0, 2.0);
+		joined.add(2.0, 2.5);
+		XYSeriesCollection waits = new XYSeriesCollection(alone);
+		waits.addSeries(joined);
+		XYLineAndShapeRenderer renderer = StopChart.waitRenderer(waits);
+		new XYPlot(waits, new NumberAxis(), new NumberAxis(), renderer);
+		assertThat(renderer.getItemShapeVisible(0, 0)).isTrue(); // the chart still draws its dot
+		for (int series = 0; series < 2; series++) {
+			LegendItem item = renderer.getLegendItem(0, series);
+			assertThat(item.isShapeVisible()).isFalse();
+			assertThat(item.isLineVisible()).isTrue();
+		}
 	}
 
 	@Test
