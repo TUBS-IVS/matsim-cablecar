@@ -42,7 +42,7 @@ Worked example used below: station `A`, cabin with 10 seats, one cabin every 120
 | `evaluation/CablecarKpis` | Per line and station KPI records | `compute` |
 | `evaluation/CablecarStatsWriter` | History of KPIs, writes the three over-iteration CSVs | `add`, `write` |
 | `evaluation/CablecarReportWriter` | Stations, queue-per-minute and passengers files | `writeStations`, `writeQueuePerMinute`, `openPassengers` |
-| `evaluation/CablecarDayWriter` | The six day CSVs | `writeBoardings`, `writeWaits`, `writeSectionLoads`, `writeTransfers`, `writeOd`, `writeOperation` |
+| `evaluation/CablecarDayWriter` | The seven day CSVs | `writeBoardings`, `writeWaits`, `writeSectionLoads`, `writeTransfers`, `writeOd`, `writeOperation`, `writeFeederArrivals` |
 | `evaluation/FeederArrivals` | Matches the queue entries to the visits: the feeder arrival rows and the data of the stop charts | `accept`, `finish` |
 | `evaluation/StopChart` | The two stop charts of a boarding stop | `write` |
 | `evaluation/CablecarCharts`, `ChartStyle` | All PNG charts | `writeStatsCharts`, `writeDayCharts`, `ChartStyle#save` |
@@ -75,7 +75,7 @@ At the start of each iteration the analyses wipe their notebooks clean. During t
   5. Costs (`costs.finish`) give the costs of the cable car lines by line id (page 4).
   6. `CablecarKpis.compute`, then `stats.add`, then rewrite `cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv` in the output root. **Every iteration, whatever `writeAnalysisInterval` is.**
   7. If `charts` and the history has >= 2 iterations: `CablecarCharts.writeStatsCharts`.
-  8. If not `writing`: stop. Else write into `ITERS/it.N`: `cablecar_stations.csv`, `cablecar_queue_per_minute.csv`, trajectories (if `writeTrajectories`), vehicle animation (if `writeVehicleAnimation`), the six day CSVs, the two cost files; then, if `charts`, `writeDayCharts`.
+  8. If not `writing`: stop. Else write into `ITERS/it.N`: `cablecar_stations.csv`, `cablecar_queue_per_minute.csv`, trajectories (if `writeTrajectories`), vehicle animation (if `writeVehicleAnimation`), the seven day CSVs, the two cost files; then, if `charts`, `writeDayCharts` and the stop charts (`StopChart.write`).
 - *Inputs and outputs*: config `cablecar.analysis`, `writeAnalysisInterval` (default 1, `DEFAULT_WRITE_ANALYSIS_INTERVAL`), `writePassengerFile`, `writeTrajectories`, `writeVehicleAnimation` (all default true), `controller.createGraphsInterval`, `controller.firstIteration`, `global.defaultDelimiter`. File names come from `OutputDirectoryHierarchy` (so a `controller.runId` prefixes them).
 - *Pinned by*: `OutputGatesTest#analysisIterationsAreFirstLastAndMultiples`, `#chartsFollowCreateGraphsInterval`; `GridAnalysisTest#filesAreWrittenInFirstLastAndEveryNthIteration`, `#theLiveEndIsTheMobsimEndNotTheLastEvent`, `#analysisFalseWritesNoCablecarAnalysisFiles`; `GridKpiTest#writeAnalysisIntervalZeroWritesTheHistoryButNoAnalysisFiles` (despite the name it sets `writeAnalysisInterval` 0: history files exist, no per-iteration files), `#graphsOffWritesCsvsButNoCharts`, `#earlyEndThroughTheTerminationCriterion`, `#commaDelimiterReachesEveryFile`.
 - *Limits*: a chart that fails to draw is logged and never stops the run.
@@ -321,7 +321,7 @@ All CSVs use `Csv.printer` (delimiter `global.defaultDelimiter`, record separato
 
 *`cablecar_queue_per_minute.csv`*: one row per facility and minute of `MinuteStats`. Columns: `station, route, minute, queueEntries, servicesStarted, rho, meanWaiting, maxWaiting, waitingAtEnd, meanInService, meanWait, maxWait, waitsAtLeast20Min, losA..F (counts), waitingInside, waitingOutside`. `rho = queueEntries / nominalMu`.
 
-*`cablecar_passengers.csv.gz`* (`PassengerFile`, written row by row as they complete; gzip because of the `.gz` suffix): `person, station, route, stopFacility, vehicle, queueEntry, serviceStart, serviceEnd, boarded, cabinDeparture, wait, tripDuration, los, state, censored, feeder, feederVehicle, feederLeft` (the feeder columns are in [analysis.md](../analysis.md#cablecar_passengerscsvgz); the rows are kept and written when the file is closed after the mobsim). `censored` is true for `WAITING_AT_END` and `IN_SERVICE_AT_END`.
+*`cablecar_passengers.csv.gz`* (`PassengerFile`, gzip because of the `.gz` suffix): `person, station, route, stopFacility, vehicle, queueEntry, serviceStart, serviceEnd, boarded, cabinDeparture, wait, tripDuration, los, state, censored, feeder, feederVehicle, feederLeft` (the feeder columns are in [analysis.md](../analysis.md#cablecar_passengerscsvgz); the rows are kept and written when the file is closed after the mobsim). `censored` is true for `WAITING_AT_END` and `IN_SERVICE_AT_END`.
 
 *Pinned by* `CablecarStatsWriterTest#historyIsRewrittenWithEveryIteration`, `#newColumnsComeLastAndOldColumnsKeepTheirOrder`, `#stationFileHasItsColumnsAndFacilityIds`, `#modeShiftListsEveryModeOfTheLineHistoryInOrder`; `CsvTest#numbersAndTimes`, `#timeIgnoresTheProcessGlobalFormat`, `#reportWriterUsesTheGivenDelimiter`; `GridKpiTest#overIterationAndDayOutputs`, `#outputSwitchesLeaveTheirFilesOut`.
 
