@@ -1,0 +1,203 @@
+/* *********************************************************************** *
+ * project: org.matsim.*
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ * copyright       : (C) 2026 by the members listed in the COPYING,        *
+ *                   LICENSE and WARRANTY file.                            *
+ * email           : info at matsim dot org                                *
+ *                                                                         *
+ * *********************************************************************** *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *   See also COPYING, LICENSE and WARRANTY file                           *
+ *                                                                         *
+ * *********************************************************************** */
+
+package org.matsim.contrib.cablecar.evaluation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+
+import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.Scenario;
+import org.matsim.contrib.cablecar.analysis.FeederStops;
+import org.matsim.contrib.cablecar.analysis.FeederStops.BoardingStop;
+import org.matsim.contrib.cablecar.config.AnalysisSettings;
+import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
+import org.matsim.contrib.cablecar.evaluation.FeederArrivals.QueueEntry;
+import org.matsim.contrib.cablecar.evaluation.FeederArrivals.StopDay;
+import org.matsim.contrib.cablecar.evaluation.FeederArrivals.StripTick;
+import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
+import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
+import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.testcases.MatsimTestUtils;
+
+/** The stop chart (design sections 6.1 and 8): its style, its texts and the two PNGs per boarding stop, headless. */
+class StopChartTest {
+
+	@RegisterExtension
+	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	private CablecarSpecification spec;
+	private FeederStops stops;
+	/** cc_AC_A: rows [feeder, direct]. */
+	private StopDay a;
+	private List<StopDay> days;
+	private List<StationEvaluation> evaluations;
+	private String dir;
+
+	@BeforeEach
+	void grid() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(
+				CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml"));
+		spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		CablecarServiceIndex index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
+		stops = FeederStops.find(scenario.getTransitSchedule(), index, 200);
+		dir = utils.getOutputDirectory();
+
+		List<QueueEntry> entriesA = new ArrayList<>();
+		for (int i = 0; i < 7; i++) {
+			double entry = 27300 + 5 * i;
+			entriesA.add(new QueueEntry(entry, "feeder", entry + 40 + 30 * i, true, 40 + 30 * i));
+		}
+		entriesA.add(new QueueEntry(27400, "walk", 27500, true, 100));
+		entriesA.add(new QueueEntry(27450, "walk", 27600, true, 150));
+		entriesA.add(new QueueEntry(27500, "walk", Double.NaN, false, 900)); // WAITING_AT_END: a censored minimum
+		a = new StopDay(boardingStop("cc_AC_A"), List.of("feeder", "direct"),
+				List.of(new StripTick(27000, 1, 0), new StripTick(27210, 0, 7)), List.of("feeder", "direct", "walk"), entriesA);
+		StopDay b = new StopDay(boardingStop("cc_AC_B"), List.of(), List.of(), List.of(), List.of());
+		StopDay c = new StopDay(boardingStop("cc_CA_C"), List.of(), List.of(), List.of("walk"),
+				List.of(new QueueEntry(27100, "walk", 27160, true, 60), new QueueEntry(27200, "walk", 27500, true, 300)));
+		days = List.of(a, b, c);
+		evaluations = CablecarEvaluator.evaluate(List.of(
+				measures("A", "AC", new double[] { 40, 70, 100, 130, 160, 190, 220, 100, 150 }, 6,
+						IntStream.rangeClosed(450, 470).toArray()),
+				measures("B", "AC", new double[] {}, 0),
+				measures("C", "CA", new double[] { 60, 300 }, 1, IntStream.rangeClosed(450, 470).toArray())),
+				spec, AnalysisSettings.DEFAULTS);
+	}
+
+	@Test
+	void paletteAndChrome() {
+		assertThat(Arrays.stream(ChartStyle.PALETTE).map(StopChartTest::hex)).containsExactly("#2a78d6", "#eb6834", "#1baf7a",
+				"#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948");
+		assertThat(Stream.of(ChartStyle.SURFACE, ChartStyle.INK, ChartStyle.INK_SECONDARY, ChartStyle.GRIDLINE, ChartStyle.AXIS,
+				ChartStyle.LIGHT_GRAY, ChartStyle.MID_GRAY, ChartStyle.BAND).map(StopChartTest::hex))
+				.containsExactly("#fcfcfb", "#0b0b0b", "#52514e", "#e1e0d9", "#c3c2b7", "#c3c2b7", "#a8a69e", "#f0efea");
+	}
+
+	@Test
+	void clock() { // Review Focus 5
+		assertThat(ChartStyle.clock().format(7 + 37 / 60.0)).isEqualTo("07:37");
+		assertThat(ChartStyle.clock().format(482.5 / 60)).isEqualTo("08:02");
+		assertThat(ChartStyle.clock().format(8.0)).isEqualTo("08:00");
+		assertThat(ChartStyle.clock().format(25.5)).isEqualTo("25:30");
+	}
+
+	@Test
+	void spansTitleAndSubtitle() {
+		// specRoute("AC") is the grid spec's Route AC; boardingStops().getFirst() is cc_AC_A, whose template is route AC
+		assertThat(StopChart.daySpanHours(specRoute("AC"), stops.boardingStops().getFirst().route()))
+				.containsExactly(6.0, 11.0); // 06:00 to 10:00 plus the ride to C
+		assertThat(StopChart.peakSpanHours(457, 60)).containsExactly(437 / 60.0, 537 / 60.0);
+		assertThat(StopChart.peakSpanHours(457, 45)).containsExactly(442 / 60.0, 517 / 60.0);
+		assertThat(StopChart.title(100, "L1", "Middle", "South", "M", "NS", false))
+				.isEqualTo("Cable car L1: Middle towards South (M, NS), pt arrivals, demand, queue and wait, it.100");
+		assertThat(StopChart.title(100, "L1", "Middle", "South", "M", "NS", true))
+				.isEqualTo("Cable car L1: Middle towards South (M, NS), pt arrivals, demand, queue and wait, peak hour, it.100");
+		assertThat(StopChart.subtitle(690, 143.30747788757333, 945, 32, 2, 60)).isEqualTo(
+				"690 boardings  ·  mean wait 2.4 min  ·  longest 15.8 min  ·  up to 32 waiting  ·  cabins of 2 places every 60 s");
+		assertThat(StopChart.subtitle(0, Double.NaN, Double.NaN, 0, 10, 12)).isEqualTo(
+				"0 boardings  ·  mean wait n/a  ·  longest n/a  ·  up to 0 waiting  ·  cabins of 10 places every 12 s");
+		assertThat(StopChart.dayFile("L1", "NS", "M")).isEqualTo("cablecar_stop_L1_NS_M.png");
+		assertThat(StopChart.peakFile("L1", "NS", "M")).isEqualTo("cablecar_stop_peak_L1_NS_M.png");
+	}
+
+	@Test
+	void directLabelsMarkersCapacityAndLegendSide() {
+		List<StripTick> ticks = List.of(new StripTick(25000, 0, 8), new StripTick(25300, 0, 5), new StripTick(25600, 0, 3),
+				new StripTick(25900, 0, 2), new StripTick(26200, 1, 4), new StripTick(26500, 1, 4), new StripTick(26800, 1, 1),
+				new StripTick(27100, 2, 2));
+		assertThat(StopChart.labelled(ticks, false, 6, 21)).extracting(StripTick::arrival)
+				.containsExactlyInAnyOrder(25000.0, 25300.0, 26200.0, 26500.0); // day: the two largest of a row, at least 3
+		assertThat(StopChart.labelled(ticks, true, 25200 / 3600.0, 27200 / 3600.0)).extracting(StripTick::arrival)
+				.containsExactlyInAnyOrder(25300.0, 25600.0, 25900.0, 26200.0, 26500.0, 27100.0); // peak: every tick in view with at least 2
+		List<Double> bounds = List.of(5.0, 10.0, 15.0, 20.0, 30.0);
+		assertThat(StopChart.losMarkers(bounds, 15.75)).isEqualTo(3);
+		assertThat(StopChart.losMarkers(bounds, 4.9)).isZero();
+		assertThat(StopChart.losMarkers(bounds, 30.0)).isEqualTo(5);
+		assertThat(StopChart.capacityPerBin(2, 60, 5)).isEqualTo(10.0);
+		assertThat(StopChart.capacityPerBin(2, 60, 1)).isEqualTo(2.0);
+		assertThat(StopChart.capacityLabel(10, 5)).isEqualTo("capacity 10 places per 5 min");
+		assertThat(StopChart.capacityLabel(2, 1)).isEqualTo("capacity 2 places per min");
+		assertThat(StopChart.capacityLabel(40 / 3.0, 5)).isEqualTo("capacity 13.3 places per 5 min");
+		assertThat(StopChart.legendRight(new double[] { 9, 0, 0, 0, 0, 0, 0, 0, 0, 1 })).isTrue();
+		assertThat(StopChart.legendRight(new double[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 7 })).isFalse();
+		// a StopDay with rows [feeder, direct] (§11: walk only gives "on foot")
+		assertThat(Stream.of("feeder", "other lines", "walk", "bike").map(o -> StopChart.legendLabel(o, a)))
+				.containsExactly("from feeder", "from other lines", "on foot", "bike");
+	}
+
+	@Test
+	void dayAndPeakViewsAreDrawnHeadless() throws IOException {
+		StopChart.write(3, spec, stops, days, evaluations, AnalysisSettings.DEFAULTS, name -> dir + "3." + name);
+		for (String file : List.of("cablecar_stop_L1_AC_A", "cablecar_stop_peak_L1_AC_A", "cablecar_stop_L1_AC_B",
+				"cablecar_stop_L1_CA_C", "cablecar_stop_peak_L1_CA_C")) {
+			BufferedImage png = ImageIO.read(new File(dir + "3." + file + ".png"));
+			assertThat(png.getWidth()).isEqualTo(1024);
+			assertThat(png.getHeight()).isEqualTo(1120);
+		}
+		assertThat(new File(dir + "3.cablecar_stop_peak_L1_AC_B.png")).doesNotExist(); // no queue entries, on purpose
+	}
+
+	@Test
+	void aStopWithoutItsEvaluationIsSkippedWithAWarning() {
+		StopChart.write(4, spec, stops, days, List.of(), AnalysisSettings.DEFAULTS, name -> dir + "4." + name); // no exception
+		assertThat(new File(dir + "4.cablecar_stop_L1_AC_A.png")).doesNotExist();
+	}
+
+	private static String hex(Color c) {
+		return String.format(Locale.ROOT, "#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
+	}
+
+	private Route specRoute(String id) {
+		return spec.lines().stream().flatMap(l -> l.routes().stream()).filter(r -> r.id().equals(id)).findFirst().orElseThrow();
+	}
+
+	private BoardingStop boardingStop(String facility) {
+		return stops.boardingStops().stream().filter(s -> s.stop().facilityId().toString().equals(facility)).findFirst()
+				.orElseThrow();
+	}
+
+	/** As {@code CablecarChartsTest.measures}: two queue entries per minute, {@code maxWaiting} waiting in each. */
+	private static StationMeasures measures(String station, String route, double[] waits, int maxWaiting, int... minutes) {
+		List<Double> w = Arrays.stream(waits).boxed().toList();
+		List<MinuteStats> stats = Arrays.stream(minutes)
+				.mapToObj(m -> new MinuteStats(m, 2, 1, 1.0, maxWaiting, 1, 0.0, 60.0, 90.0, 0, new int[] { 2, 0, 0, 0, 0, 0 }))
+				.toList();
+		return new StationMeasures(station, route, Id.create("cc_" + route + "_" + station, TransitStopFacility.class),
+				w.size(), 0, w, w, w, maxWaiting, 0, 0, 0, 0, 3.0, List.of(), stats);
+	}
+}
