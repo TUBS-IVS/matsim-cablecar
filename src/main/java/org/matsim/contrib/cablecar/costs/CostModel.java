@@ -54,6 +54,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Station;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
 import org.matsim.contrib.cablecar.supply.CablecarIds;
+import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
 import org.matsim.contrib.cablecar.supply.ValidationProblem;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
@@ -255,6 +256,11 @@ public final class CostModel {
 							+ "its costs and energy are left out of cablecar_costs.csv and cablecar_energy.csv", line.id(),
 							line.routes().stream().map(r -> "route " + r.id() + " " + r.headwaySeconds() + " s").toList());
 					continue;
+				}
+				for (ValidationProblem p : CablecarScenarioValidator.travelTimeProblems(spec, line)) {
+					// a reanalysis builds the model without the validator; a new run refuses the line
+					LOG.warn("cable car line {}: {}; a new run refuses this (validation code TRAVEL_TIME), the costs take the rope speed of the technology",
+							line.id(), p.message());
 				}
 				String technology = costTechnology(line);
 				if (technology == null) {
@@ -563,18 +569,8 @@ public final class CostModel {
 
 	/** The rope speed of the technology chain, else the distance over the travel time of the line's sections. */
 	private OptionalSpeed ropeSpeed(CablecarSpecification spec, Line line) {
-		Optional<String> technology = line.technology();
-		for (int depth = 0; technology.isPresent() && depth < 20; depth++) {
-			Optional<Technology> t = technologyDefinition(technology.get());
-			if (t.isEmpty()) {
-				break;
-			}
-			if (t.get().ropeSpeedMps().isPresent()) {
-				return new OptionalSpeed(t.get().ropeSpeedMps().getAsDouble(), true);
-			}
-			technology = t.get().basedOn();
-		}
-		return new OptionalSpeed(Double.NaN, false);
+		return CablecarPresets.ropeSpeedMps(spec, line).stream().mapToObj(v -> new OptionalSpeed(v, true)).findFirst()
+				.orElse(new OptionalSpeed(Double.NaN, false));
 	}
 
 	private CablecarLine build(CablecarSpecification spec, Line line, String technology, OptionalSpeed speed, Network network,

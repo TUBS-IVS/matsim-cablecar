@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -53,6 +54,8 @@ import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
 import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis.LineOperation;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
@@ -604,6 +607,28 @@ class CostModelTest {
 		assertThat(up.energy()).singleElement().satisfies(r -> assertThat(r.hour().pGravKw()).isCloseTo(expected, within(1e-9)));
 		assertThat(down.energy()).singleElement().satisfies(r -> assertThat(r.hour().pGravKw()).isCloseTo(-expected, within(1e-9)));
 		assertThat(flat.energy()).singleElement().satisfies(r -> assertThat(r.hour().pGravKw()).isZero());
+	}
+
+	/** A reanalysis does not run the validator: a contradicting time is a warning, and the energy takes the technology's rope speed. */
+	@Test
+	void aTravelTimeThatContradictsTheTechnologyIsAWarningInTheCostModel() throws IOException {
+		Scenario scenario = fixtureScenario("contradiction", false);
+		CablecarSpecification spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		Line l = spec.lines().get(0);
+		CablecarSpecification mdg = new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(),
+				spec.sharingRules(), spec.stations(),
+				List.of(new Line(l.id(), l.cabinTypeId(), Optional.of("MDG"), l.sections(), l.routes())), spec.technologies());
+		assertThat(CablecarScenarioValidator.travelTimeProblems(mdg, mdg.lines().get(0))).isNotEmpty();
+
+		CostModel model = new CostModel(CostParametersReader.readDefaults(), mdg, scenario.getNetwork(),
+				scenario.getTransitSchedule(), scenario.getTransitVehicles(), 1.0);
+		HourEnergy h = model.compute(List.of(new LineOperation("cablecar", "cc_L1", 1, 1, 99, 0, 0)), Map.of(), List.of(),
+				Map.of()).energy().getFirst().hour();
+
+		double lengthM = scenario.getNetwork().getLinks().get(Id.createLinkId("cc_AB_1")).getLength();
+		EnergyInputs atSixMps = new EnergyInputs(lengthM, 2, 2 * 68 / 12.0, 6.0, List.of(), Map.of(), 0, 0);
+		HourEnergy e = CablecarEnergyModel.perHour(atSixMps, EnergyParameters.of(CostParametersReader.readDefaults(), "MDG")).getFirst();
+		assertThat(h.pRollKw()).isCloseTo(e.pRollKw(), within(1e-9));
 	}
 
 	private static SectionHour hour(String from, String to, int passengers) {

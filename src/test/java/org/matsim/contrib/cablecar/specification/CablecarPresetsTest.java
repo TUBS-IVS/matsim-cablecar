@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.specification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.File;
 import java.io.IOException;
@@ -50,6 +51,7 @@ import org.matsim.contrib.cablecar.io.RawCablecarFile;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
@@ -402,6 +404,34 @@ class CablecarPresetsTest {
 	void theDistanceFallsBackToTheBeeline() throws IOException {
 		assertThat(fallbackLine().lines().get(0).sections().get(1).travelTimeSeconds())
 				.isEqualTo(Math.ceil((3847 - 1606) / 6.0));
+	}
+
+	/** Spec part 2: the rope speed of a line is the first on its technology chain, resolved as the expansion resolves it. */
+	@Test
+	void theRopeSpeedOfALineIsTheFirstOnItsTechnologyChain() throws IOException {
+		CablecarSpecification builtIn = mdg();
+		assertThat(CablecarPresets.ropeSpeedMps(builtIn, builtIn.lines().get(0))).hasValue(6.0);
+		CablecarSpecification slow = CablecarPresets.expand(raw("slow.xml",
+				"<technology id=\"slow\" basedOn=\"MDG\" ropeSpeedMps=\"4\"/>\n", line("technology=\"slow\"", "")));
+		assertThat(CablecarPresets.ropeSpeedMps(slow, slow.lines().get(0))).hasValue(4.0);
+		// review focus 3: a file MDG based on MDG continues with the built-in MDG
+		CablecarSpecification self = CablecarPresets.expand(raw("self-speed.xml",
+				"<technology id=\"MDG\" basedOn=\"MDG\" capacity=\"6\"/>\n", line("technology=\"MDG\"", "")));
+		assertThat(CablecarPresets.ropeSpeedMps(self, self.lines().get(0))).hasValue(6.0);
+	}
+
+	/** The length that a computed travel time uses: distanceMeters, else the geometry, else the beeline. */
+	@Test
+	void theSectionLengthIsItsDistanceElseItsGeometryElseTheBeeline() throws IOException {
+		CablecarSpecification fallback = fallbackLine();
+		List<Section> sections = fallback.lines().get(0).sections();
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, sections.get(0)))
+				.isCloseTo(Math.hypot(300, 400) + 600 + Math.hypot(300, 1606 - 1000), within(1e-9));
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, sections.get(1))).isCloseTo(3847 - 1606, within(1e-9));
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, new Section("X", "S", "M", 100, OptionalDouble.of(1234), Optional.empty())))
+				.isEqualTo(1234.0);
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, new Section("Y", "S", "nowhere", 100, OptionalDouble.empty(), Optional.empty())))
+				.isNaN();
 	}
 
 	@Test

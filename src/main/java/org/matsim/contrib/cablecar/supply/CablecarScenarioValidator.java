@@ -22,6 +22,7 @@ package org.matsim.contrib.cablecar.supply;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -30,6 +31,7 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup.FareParameterSet;
 import org.matsim.contrib.cablecar.geometry.CablecarGeometryExporter;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
+import org.matsim.contrib.cablecar.specification.CablecarPresets;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
@@ -461,6 +463,7 @@ public final class CablecarScenarioValidator {
 				problems.add(new ValidationProblem(Code.WHOLE_SECONDS, where, "travelTimeSeconds must be a whole second, but is " + time));
 			}
 		}
+		problems.addAll(travelTimeProblems(spec, line));
 		Optional<CabinType> cabin = spec.cabinTypes().stream().filter(c -> c.id().equals(line.cabinTypeId())).findFirst();
 		if (cabin.isEmpty()) {
 			problems.add(new ValidationProblem(Code.MISSING_REFERENCE, "line " + line.id(),
@@ -471,6 +474,34 @@ public final class CablecarScenarioValidator {
 		}
 		checkOneHeadway(line, problems);
 		checkOneRoutePerDirection(line, problems);
+	}
+
+	/**
+	 * One rope speed for the timetable and the energy (spec part 2): if the technology chain of the line gives a rope speed
+	 * v, a section time t must satisfy {@code |t - length / v| <= 1} s (inclusive), with the length of
+	 * {@link CablecarPresets#sectionLengthMeters}. A line without a rope speed is not checked; a section whose time is not
+	 * positive (reported by the caller) or whose length is not finite and positive is skipped. Also used by the cost model,
+	 * which logs the problems on a reanalysis.
+	 */
+	public static List<ValidationProblem> travelTimeProblems(CablecarSpecification spec, Line line) {
+		OptionalDouble ropeSpeed = CablecarPresets.ropeSpeedMps(spec, line);
+		List<ValidationProblem> problems = new ArrayList<>();
+		if (ropeSpeed.isEmpty()) {
+			return problems;
+		}
+		double v = ropeSpeed.getAsDouble();
+		for (Section section : line.sections()) {
+			double t = section.travelTimeSeconds();
+			double length = CablecarPresets.sectionLengthMeters(spec, section);
+			if (!(t > 0) || !Double.isFinite(length) || !(length > 0) || Math.abs(t - length / v) <= 1) {
+				continue;
+			}
+			problems.add(new ValidationProblem(Code.TRAVEL_TIME, "line " + line.id() + ", section " + section.id(),
+					String.format(Locale.ROOT, "travelTimeSeconds %.0f does not fit the rope speed %s m/s of technology '%s': %.0f m take %.0f s; "
+							+ "give travelTimeSeconds=\"%.0f\", leave it out, or change ropeSpeedMps", t, v, line.technology().get(), length,
+							Math.ceil(length / v), Math.ceil(length / v))));
+		}
+		return problems;
 	}
 
 	/**
