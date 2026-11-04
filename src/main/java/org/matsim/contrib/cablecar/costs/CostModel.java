@@ -73,7 +73,10 @@ import org.matsim.vehicles.Vehicles;
  *
  * <p><b>Cable car line.</b> Capital is the sum over the three components of share x capex x AF(i, n) / days, with the capex
  * the all-in capex per km times the line length. Staff is operating hours x stations x staff on duty x cost per hour. Maintenance and
- * insurance are their share of the capex per year over the days. Energy is the signed kWh of the day (a negative hour is net
+ * insurance are their share of the capex per year over the days. The capex holds a typical fleet, so capital, maintenance
+ * and insurance each add a signed cabin term: the cabin price times the installed cabins (cabins in service x (1 + spare
+ * ratio)) less the reference cabins per km times the length, at the cabin lifetime, the cabin maintenance rate and the
+ * insurance share. Energy is the signed kWh of the day (a negative hour is net
  * feed-in and a credit) times the electricity price. Overhead is its share of staff, maintenance, insurance and energy. The
  * operating hours are those of the specification: the first departure of the first route to the last departure plus the
  * travel time, over all routes of the line. The hours of the energy model are the clock hours of that span, each over its
@@ -115,9 +118,11 @@ public final class CostModel {
 	 * @param kWh the electric energy of the day, signed; {@code NaN} for a line that burns fuel
 	 * @param fareRevenue the line's share of the fares, {@code 0} without a fare
 	 * @param unsourcedShare the share of the positive components that rests on unsourced parameters, see the class comment
+	 * @param fleet the installed vehicles, not rounded: for a cable car line the cabins in service x (1 + cabin spare ratio),
+	 *            for a bus line the peak vehicles x (1 + spare ratio)
 	 */
 	public record LineCosts(String mode, String lineId, double capital, double staff, double maintenance, double insurance,
-			double energy, double overhead, double total, double kWh, double fareRevenue, double unsourcedShare) {
+			double energy, double overhead, double total, double kWh, double fareRevenue, double unsourcedShare, double fleet) {
 	}
 
 	/** One line with its operation and its costs, as {@link CostWriter} writes it. */
@@ -321,17 +326,24 @@ public final class CostModel {
 	}
 
 	/**
-	 * The costs and the hourly energy of one cable car line for one day. The capital is the capex per km of the line, cabins
-	 * included, so the fleet does not enter; the energy takes the cabins in service of the line, round trip over headway.
+	 * The costs and the hourly energy of one cable car line for one day. The capital, maintenance and insurance take the
+	 * capex per km of the line plus a signed cabin term, the installed cabins priced against the typical fleet that the capex
+	 * holds (see the class comment). The energy takes the cabins in service of the line, round trip over headway.
 	 */
 	public CablecarResult cablecar(CablecarInputs in, double fareRevenue) {
 		CablecarCosts c = costs.cablecar(in.technology());
 		double days = costs.finance().daysPerYear();
+		double interestRate = costs.finance().interestRate();
 		double capex = c.capexPerKmAllIn().value() * in.lineLengthM() / 1000.0;
-		double capital = blendedAnnuityFactor(c, costs.finance().interestRate()) * capex / days;
+		double fleet = in.cabinsInService() * (1 + c.cabinSpareRatio().value());
+		double referenceFleet = c.referenceCabinsPerKm().value() * in.lineLengthM() / 1000.0;
+		double cabinCapex = c.cabinPrice().value() * (fleet - referenceFleet);
+		double capital = (blendedAnnuityFactor(c, interestRate) * capex
+				+ annuityFactor(interestRate, c.cabinLifetimeYears().value()) * cabinCapex) / days;
 		double staff = in.operatingHours() * in.stations() * c.stationStaffOnDuty().value() * c.staffCostPerHour().value();
-		double maintenance = c.maintenanceShareOfCapexPerYear().value() * capex / days;
-		double insurance = c.insuranceShareOfCapexPerYear().value() * capex / days;
+		double maintenance = (c.maintenanceShareOfCapexPerYear().value() * capex
+				+ c.cabinMaintenanceShareOfPricePerYear().value() * cabinCapex) / days;
+		double insurance = c.insuranceShareOfCapexPerYear().value() * (capex + cabinCapex) / days;
 
 		EnergyParameters energyParameters = EnergyParameters.of(costs, in.technology());
 		// an hour that the operation covers only partly gets the powers of its operating part, and the energy of that time
@@ -348,10 +360,13 @@ public final class CostModel {
 
 		boolean capitalUnsourced = unsourced(costs.finance().status(), c.capexPerKmAllIn(), c.structuresShare(),
 				c.electromechanicalShare(), c.vehiclesAndRopesShare(), c.structuresLifetimeYears(),
-				c.electromechanicalLifetimeYears(), c.vehiclesAndRopesLifetimeYears());
+				c.electromechanicalLifetimeYears(), c.vehiclesAndRopesLifetimeYears(), c.cabinPrice(), c.referenceCabinsPerKm(),
+				c.cabinSpareRatio(), c.cabinLifetimeYears());
 		boolean staffUnsourced = unsourced(c.stationStaffOnDuty(), c.staffCostPerHour());
-		boolean maintenanceUnsourced = unsourced(c.capexPerKmAllIn(), c.maintenanceShareOfCapexPerYear());
-		boolean insuranceUnsourced = unsourced(c.capexPerKmAllIn(), c.insuranceShareOfCapexPerYear());
+		boolean maintenanceUnsourced = unsourced(c.capexPerKmAllIn(), c.maintenanceShareOfCapexPerYear(), c.cabinPrice(),
+				c.referenceCabinsPerKm(), c.cabinSpareRatio(), c.cabinMaintenanceShareOfPricePerYear());
+		boolean insuranceUnsourced = unsourced(c.capexPerKmAllIn(), c.insuranceShareOfCapexPerYear(), c.cabinPrice(),
+				c.referenceCabinsPerKm(), c.cabinSpareRatio());
 		List<Param> energyParams = new ArrayList<>(List.of(c.electricityPricePerKWh()));
 		c.energyParameters().forEach(name -> energyParams.add(c.param(name)));
 		boolean energyUnsourced = unsourced(energyParams);
@@ -364,7 +379,7 @@ public final class CostModel {
 		double positiveTotal = positive(capital) + positive(staff) + positive(maintenance) + positive(insurance)
 				+ positive(energy) + positive(overhead);
 		return new CablecarResult(new LineCosts(CABLECAR_MODE, in.lineId(), capital, staff, maintenance, insurance, energy, overhead,
-				total, kWh, fareRevenue, share(unsourcedAmount, positiveTotal)), hours);
+				total, kWh, fareRevenue, share(unsourcedAmount, positiveTotal), fleet), hours);
 	}
 
 	/** The costs of one bus line (or any other transit line) and day. */
@@ -428,7 +443,7 @@ public final class CostModel {
 		double positiveTotal = positive(capital) + positive(operations) + positive(maintenance) + positive(energy)
 				+ positive(overhead);
 		return new LineCosts(op.mode(), op.lineId(), capital, operations, maintenance, 0, energy, overhead, total, kWh,
-				fareRevenue, share(unsourcedAmount, positiveTotal));
+				fareRevenue, share(unsourcedAmount, positiveTotal), fleet);
 	}
 
 	private static boolean unsourced(Status financeStatus, Param... params) {

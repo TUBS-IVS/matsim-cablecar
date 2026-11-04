@@ -122,7 +122,7 @@ The contrib knows two price worlds for a cable car: `EU` (European project costs
 
 ### In plain words
 
-A cable car line costs money every day, even when nobody rides. The building is paid off over its lifetime like a mortgage (capital). Each station needs staff for every hour the line runs. Maintenance and insurance are a fixed share of the building cost per year. Electricity comes from the energy model (section 5). Overhead is an extra share of the running costs. The total is the sum.
+A cable car line costs money every day, even when nobody rides. The building is paid off over its lifetime like a mortgage (capital). Each station needs staff for every hour the line runs. Maintenance and insurance are a fixed share of the building cost per year. The building cost assumes a typical number of cabins: a line with more (for example a slower rope at the same headway) pays for the extra ones in all three, a line with fewer pays less. Electricity comes from the energy model (section 5). Overhead is an extra share of the running costs. The total is the sum.
 
 ### Under the hood
 
@@ -134,25 +134,27 @@ A cable car line costs money every day, even when nobody rides. The building is 
 |---|---|---|
 | AF(i, n) | i / (1 - (1 + i)^(-n)); 1 / n if i = 0; n must be > 0 | The yearly payment per unit invested, over n years |
 | blended AF | sum over structures, electromechanics, cabinsAndRopes of share x AF(i, lifetime) | One factor for the mix of components |
-| capex | `capexPerKmAllIn` x L / 1000 | Building cost of the line, cabins included |
-| capital | blended AF x capex / days | Daily share of the yearly payment |
+| capex | `capexPerKmAllIn` x L / 1000 | Building cost of the line, with a typical fleet of cabins |
+| fleet | `CablecarInputs#cabinsInService` x (1 + `cabinSpareRatio`) | Installed cabins, not rounded; 0 without a positive headway |
+| cabinCapex | `cabinPrice` x (fleet - `referenceCabinsPerKm` x L / 1000) | The cabin term: signed, negative below the typical density |
+| capital | (blended AF x capex + AF(i, `cabinLifetimeYears`) x cabinCapex) / days | Daily share of the yearly payment |
 | staff | T x S x `stationStaffOnDuty` x `staffCostPerHour` | Persons on duty per station and hour times wage |
-| maintenance | `maintenanceShareOfCapexPerYear` x capex / days | |
-| insurance | `insuranceShareOfCapexPerYear` x capex / days | |
+| maintenance | (`maintenanceShareOfCapexPerYear` x capex + `cabinMaintenanceShareOfPricePerYear` x cabinCapex) / days | |
+| insurance | `insuranceShareOfCapexPerYear` x (capex + cabinCapex) / days | |
 | kWh | sum of the signed kWh of all clock hours (section 5) | Net electricity of the day |
 | energy | kWh x `electricityPricePerKWh` | Negative when the day is a net feed-in (a credit) |
 | overhead | `overheadShareOfDirectCosts` x (staff + maintenance + insurance + energy) | Capital is not charged overhead |
 | total | capital + staff + maintenance + insurance + energy + overhead | |
 
-The fleet does not enter: the cabins are part of the capex per km. With the default shares and 1.7 %: AF(50) = 0.02985, AF(25) = 0.04944, AF(15) = 0.07604, blended = 0.6 x 0.02985 + 0.25 x 0.04944 + 0.15 x 0.07604 = 0.04168 per year.
+The values of the cabin parameters and the case of a file with a project's own capex are in [costs](../costs.md#cable-car-parameters-that-depend-on-the-technology). With the default shares and 1.7 %: AF(50) = 0.02985, AF(25) = 0.04944, AF(15) = 0.07604, blended = 0.6 x 0.02985 + 0.25 x 0.04944 + 0.15 x 0.07604 = 0.04168 per year.
 
-*Worked example (illustrative).* MDG, US level, L = 3,000 m, S = 4, T = 14 h. capex = 50,000,000 x 3 = 150 M. capital = 0.04168 x 150 M / 365 = about 17,130. staff = 14 x 4 x 4 x 33.3 = 7,459. maintenance = 0.012 x 150 M / 365 = 4,932. insurance = 0.0012 x 150 M / 365 = 493.
+*Worked example (illustrative).* MDG, US level, L = 3,000 m, S = 4, T = 14 h, a fleet at the typical density (cabinCapex 0). capex = 50,000,000 x 3 = 150 M. capital = 0.04168 x 150 M / 365 = about 17,130. staff = 14 x 4 x 4 x 33.3 = 7,459. maintenance = 0.012 x 150 M / 365 = 4,932. insurance = 0.0012 x 150 M / 365 = 493.
 
-*Inputs and outputs.* Inputs: `CablecarInputs` (section 4), parameters, revenue. Output: `LineCosts(mode="cablecar", lineId, capital, staff, maintenance, insurance, energy, overhead, total, kWh, fareRevenue, unsourcedShare)` plus the list of `HourEnergy`.
+*Inputs and outputs.* Inputs: `CablecarInputs` (section 4), parameters, revenue. Output: `LineCosts(mode="cablecar", lineId, capital, staff, maintenance, insurance, energy, overhead, total, kWh, fareRevenue, unsourcedShare, fleet)` plus the list of `HourEnergy`.
 
 *When it runs.* Inside `CostModel#compute`, once per cable car line at the end of each iteration (section 9).
 
-*Pinned by.* `CostModelTest`: `bonnCheck`, `genericMdgCapexOnALineOfBonnsSize`, `blendedAnnuityFactor`, `theRopeTheCabinsTheStationsAndTheStaffRunThroughTheSpan`.
+*Pinned by.* `CostModelTest`: `bonnCheck`, `genericMdgCapexOnALineOfBonnsSize`, `blendedAnnuityFactor`, `theRopeTheCabinsTheStationsAndTheStaffRunThroughTheSpan`, `aSlowerRopeAtTheSameHeadwayPaysItsExtraCabinsAtTheCabinRates`, `theCabinTermIsTheFleetAgainstTheReferenceDensity`, `aLineWithoutCabinsKeepsPositiveCapitalMaintenanceAndInsurance`, `anUnsourcedCabinPriceMakesCapitalMaintenanceAndInsuranceUnsourced`.
 
 *Limits.* Staff counts every station for the whole span. Capital does not depend on how many cabins ran. See [limitations](../limitations.md#costs-and-energy).
 
@@ -299,10 +301,10 @@ Every cost item rests on some numbers. If any of those numbers is marked "unsour
 
 | Component | Parameters |
 |---|---|
-| cable car capital | finance status; capex, three shares, three lifetimes |
+| cable car capital | finance status; capex, three shares, three lifetimes; `cabinPrice`, `referenceCabinsPerKm`, `cabinSpareRatio`, `cabinLifetimeYears` |
 | cable car staff | `stationStaffOnDuty`, `staffCostPerHour` |
-| cable car maintenance | `capexPerKmAllIn`, maintenance share |
-| cable car insurance | `capexPerKmAllIn`, insurance share |
+| cable car maintenance | `capexPerKmAllIn`, maintenance share; `cabinPrice`, `referenceCabinsPerKm`, `cabinSpareRatio`, `cabinMaintenanceShareOfPricePerYear` |
+| cable car insurance | `capexPerKmAllIn`, insurance share; `cabinPrice`, `referenceCabinsPerKm`, `cabinSpareRatio` |
 | cable car energy | electricity price + the inputs of the block's mode (`CablecarCosts#energyParameters`, section 1) |
 | cable car overhead | own share, or any of staff, maintenance, insurance, energy unsourced |
 | bus capital | finance status; price, lifetime, spare ratio, charging infrastructure (if present) |
@@ -317,7 +319,7 @@ A credit (a negative amount, the energy of a net feed-in) is in neither sum: the
 
 *When it runs.* With each line's costs.
 
-*Pinned by.* `CostModelTest#unsourcedShareCountsUnsourcedParameters`, `#theUnsourcedShareStaysInTheUnitIntervalWithAnEnergyCredit`.
+*Pinned by.* `CostModelTest#unsourcedShareCountsUnsourcedParameters`, `#theUnsourcedShareStaysInTheUnitIntervalWithAnEnergyCredit`, `#anUnsourcedCabinPriceMakesCapitalMaintenanceAndInsuranceUnsourced`.
 
 *Limits.* Status is a label, not an uncertainty range.
 
@@ -408,6 +410,7 @@ Two tables per day: one row per line with all cost items and some ratios, and on
 | `kWhPerPassengerKm` | kWh / passenger-km; empty if passenger-km is 0 or kWh is empty |
 | `fareRevenue` | the line's revenue (scaled, section 9) |
 | `unsourcedShare` | section 7; empty if the sum of the positive components is 0 |
+| `fleet` | `LineCosts#fleet`: the cable car fleet of section 3, the bus fleet of section 6; not rounded |
 
 `cablecar_energy.csv` (`CostWriter.ENERGY_FILE`): `line, hour, P_roll, P_grav, P_aux, P_el, regenerated, kWh` (kW and kWh of `HourEnergy`). The header orders are fixed by the arrays `COSTS_COLUMNS` and `ENERGY_COLUMNS`.
 
