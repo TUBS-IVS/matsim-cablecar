@@ -28,6 +28,8 @@ import java.util.Objects;
 import java.util.TreeSet;
 import java.util.function.Function;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
@@ -47,10 +49,15 @@ import org.matsim.vehicles.Vehicle;
  *
  * <p>The persons transferring from a visit to a boarding stop are that stop's queue entries, boarded or not, whose
  * transit feeder is the visit's vehicle and who left it within the visit (arrival to departure, both inclusive; from the
- * arrival on for an open visit). A visit at a stop that feeds two boarding stops is counted for each with its own
- * entries. The shown lines of a boarding stop are the lines visiting its feeder stops, by number of visits, most first,
- * then line id; after {@link #MAX_NAMED_LINES} they fold into {@link StopDay#OTHER_LINES}, as does a feeder line without
- * a visit there. Alightings are scaled by 1 / sample size and not rounded; the transferring persons are counted from the
+ * arrival on for an open visit). Each leave goes to one visit at most: the vehicle's latest visit at the stop's feeder
+ * stops that arrived at or before it, if the leave lies within that visit. So a vehicle that departs one feeder stop and
+ * arrives at the next in the same second counts a person leaving in that second once, at the later visit. A visit at a
+ * stop that feeds two boarding stops is counted for each with its own entries. {@link #finish} logs how many
+ * transit-fed entries matched no visit.
+ *
+ * <p>The shown lines of a boarding stop are the lines visiting its feeder stops, by number of visits, most first, then
+ * line id; after {@link #MAX_NAMED_LINES} they fold into {@link StopDay#OTHER_LINES}, as does a feeder line without a
+ * visit there. Alightings are scaled by 1 / sample size and not rounded; the transferring persons are counted from the
  * passenger rows, companions included.
  *
  * <p>{@link #accept} only keeps the row; the feeder function is applied in {@link #finish}, once per kept row of a
@@ -59,6 +66,8 @@ import org.matsim.vehicles.Vehicle;
  * events manager mode.
  */
 public final class FeederArrivals implements PassengerRowSink {
+
+	private static final Logger LOG = LogManager.getLogger(FeederArrivals.class);
 
 	/** The lines shown by name per boarding stop; more fold into {@link StopDay#OTHER_LINES}. */
 	public static final int MAX_NAMED_LINES = 6;
@@ -102,15 +111,18 @@ public final class FeederArrivals implements PassengerRowSink {
 		}
 		List<ArrivalRow> rows = new ArrayList<>();
 		List<StopDay> days = new ArrayList<>();
+		Tally tally = new Tally();
 		for (BoardingStop stop : stops.boardingStops()) {
-			days.add(day(stop, visitsByStop, sampleSize, rows));
+			days.add(day(stop, visitsByStop, sampleSize, rows, tally));
 		}
+		LOG.info("Feeder arrivals: {} of {} transit-fed queue entries matched no pt visit at a feeder stop",
+				tally.unmatched, tally.transitFed);
 		return new Result(List.copyOf(rows), List.copyOf(days));
 	}
 
-	/** The day of one boarding stop; adds its arrival rows to {@code rows}. */
+	/** The day of one boarding stop; adds its arrival rows to {@code rows} and its transit-fed entries to {@code tally}. */
 	private StopDay day(BoardingStop stop, Map<Id<TransitStopFacility>, List<Visit>> visitsByStop, double sampleSize,
-			List<ArrivalRow> rows) {
+			List<ArrivalRow> rows, Tally tally) {
 		List<Located> located = new ArrayList<>();
 		for (FeederStop feederStop : stop.feederStops()) {
 			for (Visit visit : visitsByStop.getOrDefault(feederStop.facilityId(), List.of())) {
@@ -122,27 +134,36 @@ public final class FeederArrivals implements PassengerRowSink {
 		List<String> stripRows = shownLines(located);
 		int otherLinesRow = stripRows.indexOf(StopDay.OTHER_LINES);
 
+		Map<Id<Vehicle>, List<Integer>> visitsOfVehicle = new HashMap<>();
+		for (int i = 0; i < located.size(); i++) {
+			visitsOfVehicle.computeIfAbsent(located.get(i).visit().vehicle(), v -> new ArrayList<>()).add(i);
+		}
 		List<PassengerRow> passengers = rowsByFacility.getOrDefault(stop.stop().facilityId().toString(), List.of());
 		List<Feeder> feederOfEntry = new ArrayList<>(passengers.size());
-		Map<Id<Vehicle>, List<Double>> leftByVehicle = new HashMap<>();
+		int[] transferring = new int[located.size()];
 		for (PassengerRow passenger : passengers) {
 			Feeder feeder = feeders.apply(passenger);
 			feederOfEntry.add(feeder);
 			if (feeder.transit()) {
-				leftByVehicle.computeIfAbsent(feeder.vehicle(), v -> new ArrayList<>()).add(feeder.left());
+				tally.transitFed++;
+				int visit = visitOfLeave(located, visitsOfVehicle.getOrDefault(feeder.vehicle(), List.of()), feeder.left());
+				if (visit >= 0) {
+					transferring[visit]++;
+				} else {
+					tally.unmatched++;
+				}
 			}
 		}
 
 		List<StripTick> ticks = new ArrayList<>(located.size());
-		for (Located l : located) {
-			Visit visit = l.visit();
-			int transferring = transferring(visit, leftByVehicle.getOrDefault(visit.vehicle(), List.of()));
+		for (int i = 0; i < located.size(); i++) {
+			Visit visit = located.get(i).visit();
 			rows.add(new ArrivalRow(stop.route().lineId(), stop.route().routeId(), stop.stop().stationId(),
-					stop.stop().facilityId().toString(), visit.stop().toString(), l.feederStop().distance(),
+					stop.stop().facilityId().toString(), visit.stop().toString(), located.get(i).feederStop().distance(),
 					visit.line().toString(), visit.route().toString(), visit.vehicle().toString(), visit.arrival(),
-					visit.departure(), visit.alighting() / sampleSize, transferring));
+					visit.departure(), visit.alighting() / sampleSize, transferring[i]));
 			int row = stripRows.indexOf(visit.line().toString());
-			ticks.add(new StripTick(visit.arrival(), row >= 0 ? row : otherLinesRow, transferring));
+			ticks.add(new StripTick(visit.arrival(), row >= 0 ? row : otherLinesRow, transferring[i]));
 		}
 
 		List<String> namedLines = stripRows.subList(0, Math.min(stripRows.size(), MAX_NAMED_LINES));
@@ -190,16 +211,20 @@ public final class FeederArrivals implements PassengerRowSink {
 		return List.copyOf(shown);
 	}
 
-	/** The leaving times within the visit: arrival to departure, inclusive; from the arrival on if the visit is open. */
-	private static int transferring(Visit visit, List<Double> leftTimes) {
-		boolean open = Double.isNaN(visit.departure());
-		int count = 0;
-		for (double left : leftTimes) {
-			if (left >= visit.arrival() && (open || left <= visit.departure())) {
-				count++;
+	/**
+	 * The visit a leave goes to: the vehicle's latest visit that arrived at or before it, if the leave is not after its
+	 * departure (an open visit takes every later leave); -1 if there is none, or the leave time is NaN.
+	 *
+	 * @param visitsOfVehicle the vehicle's indexes into {@code located}, ascending, so by arrival
+	 */
+	private static int visitOfLeave(List<Located> located, List<Integer> visitsOfVehicle, double left) {
+		for (int k = visitsOfVehicle.size() - 1; k >= 0; k--) {
+			Visit visit = located.get(visitsOfVehicle.get(k)).visit();
+			if (visit.arrival() <= left) {
+				return Double.isNaN(visit.departure()) || left <= visit.departure() ? visitsOfVehicle.get(k) : -1;
 			}
 		}
-		return count;
+		return -1;
 	}
 
 	private static int modeRank(String mode) {
@@ -211,6 +236,12 @@ public final class FeederArrivals implements PassengerRowSink {
 
 	/** A visit at one feeder stop of the boarding stop at hand. */
 	private record Located(Visit visit, FeederStop feederStop) {
+	}
+
+	/** The queue entries of all boarding stops with a transit feeder, and those whose leave went to no visit. */
+	private static final class Tally {
+		private int transitFed;
+		private int unmatched;
 	}
 
 	/** The arrival rows of all boarding stops and one {@link StopDay} per boarding stop, as {@link #finish} orders them. */

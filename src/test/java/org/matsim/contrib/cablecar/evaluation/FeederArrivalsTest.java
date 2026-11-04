@@ -29,6 +29,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.LoggerConfig;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -192,6 +199,56 @@ class FeederArrivalsTest {
 		assertThat(day(r, "cc_AC_A").entries()).extracting(QueueEntry::origin).containsExactly("feeder");
 	}
 
+	@Test
+	void anOpenVisitTakesTheLeavesFromItsArrivalOn() {
+		feeders.put("p1", new Feeder("direct", true, Id.createVehicleId("bus_D_9"), 30700));
+		feeders.put("p2", new Feeder("direct", true, Id.createVehicleId("bus_D_9"), 30500)); // before the arrival
+		arrivals.accept(row("p1", "cc_CA_C", 30800, BOARDED));
+		arrivals.accept(row("p2", "cc_CA_C", 30810, WAITING_AT_END));
+		Result r = arrivals.finish(List.of(visit("DC", "bus_D_9", "direct", "D", 30600, Double.NaN, 2)), 1.0);
+		assertThat(r.rows()).extracting(ArrivalRow::feederStop, ArrivalRow::transferring).containsExactly(tuple("DC", 1));
+	}
+
+	/** Departing DA and arriving at FA in the same second: a person leaving then counts once, at the later visit. */
+	@Test
+	void aLeaveCountsAtOneVisitOnly() {
+		feeders.put("p1", new Feeder("direct", true, Id.createVehicleId("bus_X"), 130));
+		arrivals.accept(row("p1", "cc_AC_A", 200, BOARDED));
+		Result r = arrivals.finish(List.of(visit("DA", "bus_X", "direct", "D", 100, 130, 0),
+				visit("FA", "bus_X", "direct", "D", 130, 160, 1)), 1.0);
+		assertThat(r.rows()).extracting(ArrivalRow::feederStop, ArrivalRow::transferring)
+				.containsExactly(tuple("DA", 0), tuple("FA", 1));
+	}
+
+	@Test
+	void twoVisitsOfOneVehicleAtOneStopTakeTheirOwnLeaves() {
+		bus("p1", "bus_F_18", 27240); // the first visit's departure
+		bus("p2", "bus_F_18", 27300); // between the visits
+		bus("p3", "bus_F_18", 27510); // the second visit's arrival
+		bus("p4", "bus_F_18", 27520);
+		List.of("p1", "p2", "p3", "p4").forEach(p -> arrivals.accept(row(p, "cc_AC_A", 27600, BOARDED)));
+		Result r = arrivals.finish(List.of(visit("FA", "bus_F_18", "feeder", "F", 27510, 27540, 2),
+				visit("FA", "bus_F_18", "feeder", "F", 27210, 27240, 1)), 1.0);
+		assertThat(r.rows()).extracting(ArrivalRow::arrival, ArrivalRow::transferring)
+				.containsExactly(tuple(27210.0, 1), tuple(27510.0, 2));
+	}
+
+	@Test
+	void transitFedEntriesWithoutAVisitAreLoggedInOneLine() {
+		bus("p1", "bus_F_18", 27215); // matched
+		bus("p2", "bus_F_18", 27250); // after the departure
+		feeders.put("p3", new Feeder("direct", true, Id.createVehicleId("bus_D_9"), 30000)); // before the arrival, at C
+		walk("p4");
+		arrivals.accept(row("p1", "cc_AC_A", 27300, BOARDED));
+		arrivals.accept(row("p2", "cc_AC_A", 27310, BOARDED));
+		arrivals.accept(row("p3", "cc_CA_C", 30700, BOARDED));
+		arrivals.accept(row("p4", "cc_AC_A", 27320, BOARDED));
+		List<Visit> visits = List.of(visit("FA", "bus_F_18", "feeder", "F", 27210, 27240, 2),
+				visit("DC", "bus_D_9", "direct", "D", 30600, Double.NaN, 0));
+		assertThat(infoLines(() -> arrivals.finish(visits, 1.0)))
+				.containsExactly("Feeder arrivals: 2 of 3 transit-fed queue entries matched no pt visit at a feeder stop");
+	}
+
 	// --- helpers -------------------------------------------------------------------------------------------------
 
 	/** A row at {@code cc_<route>_<station>}: service 60 s after the entry for 2 s, none if waiting at the end; wait 60 s. */
@@ -228,6 +285,31 @@ class FeederArrivalsTest {
 
 	private void walk(String person) {
 		feeders.put(person, new Feeder("walk", false, null, Double.NaN));
+	}
+
+	/** The INFO lines of {@link FeederArrivals} while {@code action} runs. */
+	private static List<String> infoLines(Runnable action) {
+		String loggerName = FeederArrivals.class.getName();
+		List<String> lines = new ArrayList<>();
+		LoggerConfig loggerConfig = ((LoggerContext) LogManager.getContext(false)).getConfiguration()
+				.getLoggerConfig(loggerName);
+		AbstractAppender appender = new AbstractAppender("feederArrivalsTest", null, null, true, Property.EMPTY_ARRAY) {
+			@Override
+			public void append(LogEvent event) {
+				if (event.getLoggerName().equals(loggerName)) {
+					lines.add(event.getMessage().getFormattedMessage());
+				}
+			}
+		};
+		appender.start();
+		loggerConfig.addAppender(appender, Level.INFO, null);
+		try {
+			action.run();
+		} finally {
+			loggerConfig.removeAppender(appender.getName());
+			appender.stop();
+		}
+		return lines;
 	}
 
 	private static StopDay day(Result result, String facility) {
