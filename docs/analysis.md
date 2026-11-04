@@ -350,6 +350,10 @@ The charts are in the same directory, 1024 × 768 px, one per line, with the tit
 
 Every boarding stop gets two charts: `cablecar_stop_<line>_<route>_<station>.png` for the service day and `cablecar_stop_peak_<line>_<route>_<station>.png` for the peak hour with a third of its length before and after it, for example `cablecar_stop_L1_NS_M.png`. Both are 1024 × 1120 px. The peak chart is missing for a stop without a queue entry, because that stop has no peak hour. The title ends in `, it.N`, with `, peak hour` before it in the peak chart. The subtitle gives the boardings, the mean and the longest wait, the most people waiting, and the cabin size and headway.
 
+![Stop chart of boarding stop M, route NS, Sioux Falls stress run](img/stop-chart-siouxfalls-stress.png)
+
+The chart shows stop M, route NS, of the Sioux Falls stress run: line L1, 2-seat cabins every 60 s, iteration 100.
+
 Four panels share one time axis in clock times:
 
 | Panel | Content |
