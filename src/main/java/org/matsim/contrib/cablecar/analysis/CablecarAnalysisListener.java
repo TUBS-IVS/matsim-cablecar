@@ -46,9 +46,9 @@ import org.matsim.core.controler.listener.IterationStartsListener;
  * <li>in the iterations that write outputs, it writes the v1 files (stations, queue per minute, passengers), the cabin
  * trajectories and the seven day CSVs ({@code cablecar_boardings}, {@code _waits}, {@code _section_loads},
  * {@code _transfers}, {@code _od}, {@code _operation}, {@code _feeder_arrivals}) and the two cost files
- * ({@code cablecar_costs.csv},
- * {@code cablecar_energy.csv}, design section 12) into {@code ITERS/it.N}, and, if the charts are active, the six
- * day charts {@code cablecar_*_<line>.png} and the stop charts {@code cablecar_stop_*.png}, {@code cablecar_stop_peak_*.png}.</li>
+ * ({@code cablecar_costs.csv}, {@code cablecar_energy.csv}, design section 12) into {@code ITERS/it.N}, and, if the
+ * charts are active, the six day charts {@code cablecar_*_<line>.png} and the stop charts {@code cablecar_stop_*.png} and
+ * {@code cablecar_stop_peak_*.png}.</li>
  * </ul>
  * An iteration writes outputs if {@code writeAnalysisInterval > 0} and it is the first, the last one (as
  * {@link IterationStartsEvent#isLastIteration()} reports it, which includes an early end by a termination criterion)
@@ -65,7 +65,8 @@ public final class CablecarAnalysisListener implements IterationStartsListener, 
 	@Inject
 	CablecarAnalysisListener(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
 			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, FeederVisitAnalysis visits,
-			CablecarSpecification spec, CostAnalysis costs, OutputDirectoryHierarchy io, Config config, MobsimEndTime mobsimEndTime,
+			CablecarSpecification spec, CostAnalysis costs, OutputDirectoryHierarchy io, Config config,
+			MobsimEndTime mobsimEndTime,
 			AnalysisSettings settings) {
 		this.mobsimEndTime = mobsimEndTime;
 		this.io = io;

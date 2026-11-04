@@ -51,6 +51,8 @@ import org.matsim.testcases.MatsimTestUtils;
  * the output (the content of a gzip file, without its header). Not covered:
  * the PNG charts and {@code output_config.xml}, which lists the new settings and so changes on purpose. It pins that a default
  * setting of the analysis keeps today's outputs.
+ * The grid fingerprint run has no transferring travelers, so the feeder matching and the stop charts are covered by
+ * {@code GridStopChartTest} and the reanalysis test, not by the hashes.
  *
  * <p>A change that alters the outputs on purpose regenerates the file and says why in its commit message:
  * <pre>./mvnw -o -q test -Dtest=AnalysisOutputInvarianceTest -Dcablecar.outputs.update=true</pre>

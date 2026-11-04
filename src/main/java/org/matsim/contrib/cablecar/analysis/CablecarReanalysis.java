@@ -231,7 +231,8 @@ public final class CablecarReanalysis {
 		PtFareHandler fareHandlerUsed = fareHandler;
 		CostAnalysis costs = new CostAnalysis(transit, costModel,
 				fareHandler == null ? FareRevenue.NONE : fareHandlerUsed::revenueByLine);
-		CablecarIterationWriter writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, visits, spec, costs,
+		CablecarIterationWriter writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, visits,
+				spec, costs,
 				config.global().getDefaultDelimiter(), new CablecarIterationWriter.Files() {
 					@Override
 					public String output(String name) {

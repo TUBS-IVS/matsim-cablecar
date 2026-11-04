@@ -209,42 +209,46 @@ public final class CablecarIterationWriter {
 		if (!writing) {
 			return;
 		}
-		CablecarReportWriter.writeStations(evaluations, files.iteration(iteration, CablecarReportWriter.STATIONS_FILE),
-				delimiter);
-		CablecarReportWriter.writeQueuePerMinute(evaluations,
-				files.iteration(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE), delimiter);
-		if (settings.writeTrajectories()) {
-			trajectories.write(files.iteration(iteration, CablecarTrajectoryExporter.FILE));
+		// whatever the files do, the next iteration starts from nothing
+		try {
+			CablecarReportWriter.writeStations(evaluations, files.iteration(iteration, CablecarReportWriter.STATIONS_FILE),
+					delimiter);
+			CablecarReportWriter.writeQueuePerMinute(evaluations,
+					files.iteration(iteration, CablecarReportWriter.QUEUE_PER_MINUTE_FILE), delimiter);
+			if (settings.writeTrajectories()) {
+				trajectories.write(files.iteration(iteration, CablecarTrajectoryExporter.FILE));
+			}
+			if (settings.writeVehicleAnimation()) {
+				trajectories.writeVehicles(files.iteration(iteration, CablecarVehicleAnimationWriter.FILE));
+			}
+			CablecarDayWriter.writeBoardings(rideResult, files.iteration(iteration, CablecarDayWriter.BOARDINGS_FILE),
+					delimiter, settings);
+			CablecarDayWriter.writeWaits(waits.bins(), files.iteration(iteration, CablecarDayWriter.WAITS_FILE), delimiter,
+					settings);
+			CablecarDayWriter.writeSectionLoads(operationResult,
+					files.iteration(iteration, CablecarDayWriter.SECTION_LOADS_FILE), delimiter);
+			CablecarDayWriter.writeTransfers(rideResult, files.iteration(iteration, CablecarDayWriter.TRANSFERS_FILE),
+					delimiter);
+			CablecarDayWriter.writeOd(rideResult, files.iteration(iteration, CablecarDayWriter.OD_FILE), delimiter);
+			CablecarDayWriter.writeOperation(operationResult, files.iteration(iteration, CablecarDayWriter.OPERATION_FILE),
+					delimiter);
+			if (costResult != null) {
+				costWriter.writeCosts(costResult.lines(), files.iteration(iteration, CostWriter.COSTS_FILE));
+				costWriter.writeEnergy(costResult.energy(), files.iteration(iteration, CostWriter.ENERGY_FILE));
+			}
+			// after the mobsim every feeder is recorded, so the rows can be matched to the visits now
+			FeederArrivals.Result feederResult = arrivals.finish(visits.finish(), sampleSize);
+			CablecarDayWriter.writeFeederArrivals(feederResult.rows(),
+					files.iteration(iteration, CablecarDayWriter.FEEDER_ARRIVALS_FILE), delimiter);
+			if (charts) {
+				CablecarCharts.writeDayCharts(iteration, spec, evaluations, rideResult, waits.bins(), operationResult,
+						name -> files.iteration(iteration, name), settings);
+				StopChart.write(iteration, spec, visits.feederStops(), feederResult.stops(), evaluations, settings,
+						name -> files.iteration(iteration, name));
+			}
+		} finally {
+			waits = null;
+			arrivals = null;
 		}
-		if (settings.writeVehicleAnimation()) {
-			trajectories.writeVehicles(files.iteration(iteration, CablecarVehicleAnimationWriter.FILE));
-		}
-		CablecarDayWriter.writeBoardings(rideResult, files.iteration(iteration, CablecarDayWriter.BOARDINGS_FILE),
-				delimiter, settings);
-		CablecarDayWriter.writeWaits(waits.bins(), files.iteration(iteration, CablecarDayWriter.WAITS_FILE), delimiter,
-				settings);
-		CablecarDayWriter.writeSectionLoads(operationResult,
-				files.iteration(iteration, CablecarDayWriter.SECTION_LOADS_FILE), delimiter);
-		CablecarDayWriter.writeTransfers(rideResult, files.iteration(iteration, CablecarDayWriter.TRANSFERS_FILE),
-				delimiter);
-		CablecarDayWriter.writeOd(rideResult, files.iteration(iteration, CablecarDayWriter.OD_FILE), delimiter);
-		CablecarDayWriter.writeOperation(operationResult, files.iteration(iteration, CablecarDayWriter.OPERATION_FILE),
-				delimiter);
-		if (costResult != null) {
-			costWriter.writeCosts(costResult.lines(), files.iteration(iteration, CostWriter.COSTS_FILE));
-			costWriter.writeEnergy(costResult.energy(), files.iteration(iteration, CostWriter.ENERGY_FILE));
-		}
-		// after the mobsim every feeder is recorded, so the rows can be matched to the visits now
-		FeederArrivals.Result feederResult = arrivals.finish(visits.finish(), sampleSize);
-		CablecarDayWriter.writeFeederArrivals(feederResult.rows(),
-				files.iteration(iteration, CablecarDayWriter.FEEDER_ARRIVALS_FILE), delimiter);
-		if (charts) {
-			CablecarCharts.writeDayCharts(iteration, spec, evaluations, rideResult, waits.bins(), operationResult,
-					name -> files.iteration(iteration, name), settings);
-			StopChart.write(iteration, spec, visits.feederStops(), feederResult.stops(), evaluations, settings,
-					name -> files.iteration(iteration, name));
-		}
-		waits = null;
-		arrivals = null;
 	}
 }

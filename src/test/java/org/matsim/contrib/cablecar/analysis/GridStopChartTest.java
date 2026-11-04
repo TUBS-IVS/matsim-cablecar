@@ -58,6 +58,7 @@ class GridStopChartTest {
 	@Test
 	void aBusFeederAtValley() throws IOException {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + "feeder", "grid-cablecar.xml");
+		config.controller().setLastIteration(1); // two iterations, the second one must start clean
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		CreateCablecarGridExample.addRoutedTravelers(scenario, "xfer_", 7, new Coord(1010, 1010), new Coord(3900, 3000),
 			Time.parseTime("07:28:00"), 3);
@@ -93,6 +94,9 @@ class GridStopChartTest {
 			assertThat(png.getWidth()).isEqualTo(1024);
 			assertThat(png.getHeight()).isEqualTo(1120);
 		}
+		// the second iteration of the same run starts clean and finds the same seven transferring persons
+		assertThat(parse(iterationFile("feeder", 1, "cablecar_feeder_arrivals.csv"), ";").stream()
+			.mapToInt(r -> Integer.parseInt(r.get("transferring"))).sum()).isEqualTo(7);
 		assertThat(new File(iterationFile("feeder", 0, "cablecar_stop_peak_L1_AC_A.png"))).exists();
 		for (String stop : List.of("L1_AC_B", "L1_CA_C", "L1_CA_B")) {
 			assertThat(new File(iterationFile("feeder", 0, "cablecar_stop_peak_" + stop + ".png"))).doesNotExist();
