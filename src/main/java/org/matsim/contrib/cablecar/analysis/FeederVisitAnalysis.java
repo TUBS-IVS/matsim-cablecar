@@ -57,7 +57,10 @@ import com.google.inject.Inject;
  * {@link VehicleDepartsAtFacilityEvent} at that stop closes it. Every {@link PersonLeavesVehicleEvent} of a non-driver from
  * the vehicle while the visit is open adds one alighting, unscaled. The line and route of a visit come from the vehicle's
  * latest {@link TransitDriverStartsEvent}, else from the schedule's departures; a visit of a vehicle found in neither is
- * dropped and counted.
+ * dropped and counted. The schedule fallback keeps one line and route per vehicle: for a vehicle whose departures span
+ * more than one line or route it is the last departure in schedule order, and the constructor logs how many vehicles
+ * that concerns. In MATSim a vehicle departs from a stop before it arrives at the next, so a visit left open by an
+ * arrival elsewhere stays open (departure NaN).
  */
 public final class FeederVisitAnalysis implements TransitDriverStartsEventHandler, VehicleArrivesAtFacilityEventHandler,
 		VehicleDepartsAtFacilityEventHandler, PersonLeavesVehicleEventHandler {
@@ -115,17 +118,25 @@ public final class FeederVisitAnalysis implements TransitDriverStartsEventHandle
 	public FeederVisitAnalysis(CablecarServiceIndex index, Scenario scenario) {
 		this.feederStops = FeederStops.find(scenario.getTransitSchedule(), index,
 				scenario.getConfig().transitRouter().getMaxBeelineWalkConnectionDistance());
+		Set<Id<Vehicle>> ambiguous = new HashSet<>();
 		for (TransitLine line : scenario.getTransitSchedule().getTransitLines().values()) {
 			for (TransitRoute route : line.getRoutes().values()) {
 				for (Departure departure : route.getDepartures().values()) {
 					if (departure.getVehicleId() != null) {
-						scheduleLines.put(departure.getVehicleId(), new LineRoute(line.getId(), route.getId()));
+						LineRoute lineRoute = new LineRoute(line.getId(), route.getId());
+						LineRoute before = scheduleLines.put(departure.getVehicleId(), lineRoute);
+						if (before != null && !before.equals(lineRoute)) {
+							ambiguous.add(departure.getVehicleId());
+						}
 					}
 				}
 			}
 		}
+		LOG.info("schedule fallback for the line of a feeder stop visit: {} vehicles, {} of them with departures on more "
+				+ "than one line or route (the last departure is kept)", scheduleLines.size(), ambiguous.size());
 	}
 
+	/** The feeder stops found at construction, with their radius. */
 	public FeederStops feederStops() {
 		return feederStops;
 	}
@@ -186,13 +197,11 @@ public final class FeederVisitAnalysis implements TransitDriverStartsEventHandle
 
 	@Override
 	public void handleEvent(PersonLeavesVehicleEvent event) {
-		if (drivers.contains(event.getPersonId())) {
+		OpenVisit visit = openVisits.get(event.getVehicleId());
+		if (visit == null || drivers.contains(event.getPersonId())) {
 			return;
 		}
-		OpenVisit visit = openVisits.get(event.getVehicleId());
-		if (visit != null) {
-			visit.alighting++;
-		}
+		visit.alighting++;
 	}
 
 	private LineRoute lineRouteOf(Id<Vehicle> vehicle) {

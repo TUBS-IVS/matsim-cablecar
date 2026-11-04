@@ -94,6 +94,37 @@ class FeederVisitAnalysisTest {
 		assertThat(analysis.finish()).isEmpty();
 	}
 
+	@Test
+	void aVisitOfAVehicleWithoutLineIsDropped() {
+		analysis.startIteration(0);
+		process(arrives(24000, "bus_X", "FA"), // no driver event, no scheduled departure
+				leaves(24000, "x6", "bus_X"),
+				departs(24001, "bus_X", "FA"));
+		assertThat(analysis.finish()).isEmpty();
+	}
+
+	@Test
+	void theLatestDriverEventGivesTheLine() {
+		analysis.startIteration(0);
+		process(dayEvents());
+		process(driver(24000, "pt_bus_F_0_b", "bus_F_0", "direct", "D"),
+				arrives(24100, "bus_F_0", "FA"),
+				departs(24101, "bus_F_0", "FA"));
+		assertThat(analysis.finish()).last().isEqualTo(visit("FA", "bus_F_0", "direct", "D", 24100, 24101, 0));
+	}
+
+	@Test
+	void startIterationClearsTheDriversAndTheirLines() {
+		analysis.startIteration(0);
+		process(dayEvents());
+		process(driver(0, "pt_bus_F_1", "bus_F_1", "direct", "D"));
+		analysis.startIteration(1);
+		process(arrives(23000, "bus_F_1", "FA"),
+				leaves(23000, "pt_bus_F_0", "bus_F_1"), // a driver of iteration 0 only
+				departs(23001, "bus_F_1", "FA"));
+		assertThat(analysis.finish()).containsExactly(visit("FA", "bus_F_1", "feeder", "F", 23000, 23001, 1)); // from the schedule
+	}
+
 	// --- helpers -------------------------------------------------------------------------------------------------
 
 	/** The events of the table in the task brief. */
@@ -130,7 +161,11 @@ class FeederVisitAnalysisTest {
 	}
 
 	private static TransitDriverStartsEvent driver(String driver, String vehicle, String line, String route) {
-		return new TransitDriverStartsEvent(0, Id.createPersonId(driver), Id.createVehicleId(vehicle),
+		return driver(0, driver, vehicle, line, route);
+	}
+
+	private static TransitDriverStartsEvent driver(double time, String driver, String vehicle, String line, String route) {
+		return new TransitDriverStartsEvent(time, Id.createPersonId(driver), Id.createVehicleId(vehicle),
 				Id.create(line, TransitLine.class), Id.create(route, TransitRoute.class), Id.create("0", Departure.class));
 	}
 
