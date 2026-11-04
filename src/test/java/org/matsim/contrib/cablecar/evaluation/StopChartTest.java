@@ -34,6 +34,12 @@ import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
+import org.jfree.chart.JFreeChart;
+import org.jfree.chart.LegendItemCollection;
+import org.jfree.chart.annotations.XYTitleAnnotation;
+import org.jfree.chart.plot.CombinedDomainXYPlot;
+import org.jfree.chart.plot.XYPlot;
+import org.jfree.data.xy.XYSeries;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -92,10 +98,10 @@ class StopChartTest {
 				List.of(new QueueEntry(27100, "walk", 27160, true, 60), new QueueEntry(27200, "walk", 27500, true, 300)));
 		days = List.of(a, b, c);
 		evaluations = CablecarEvaluator.evaluate(List.of(
-				measures("A", "AC", new double[] { 40, 70, 100, 130, 160, 190, 220, 100, 150 }, 6,
+				measures("A", "AC", new double[] { 40, 70, 100, 130, 160, 190, 220, 100, 150 }, List.of(900.0), 6,
 						IntStream.rangeClosed(450, 470).toArray()),
-				measures("B", "AC", new double[] {}, 0),
-				measures("C", "CA", new double[] { 60, 300 }, 1, IntStream.rangeClosed(450, 470).toArray())),
+				measures("B", "AC", new double[] {}, List.of(), 0),
+				measures("C", "CA", new double[] { 60, 300 }, List.of(), 1, IntStream.rangeClosed(450, 470).toArray())),
 				spec, AnalysisSettings.DEFAULTS);
 	}
 
@@ -178,6 +184,105 @@ class StopChartTest {
 		assertThat(new File(dir + "4.cablecar_stop_L1_AC_A.png")).doesNotExist();
 	}
 
+	@Test
+	void aFailureAtOneStopDoesNotStopTheOthers() {
+		StopChart.write(5, spec, stops, days, evaluations, AnalysisSettings.DEFAULTS, name -> {
+			if (name.contains("_AC_A")) {
+				throw new IllegalStateException("no file for A");
+			}
+			return dir + "5." + name;
+		});
+		assertThat(new File(dir + "5.cablecar_stop_L1_AC_B.png")).exists();
+		assertThat(new File(dir + "5.cablecar_stop_L1_CA_C.png")).exists();
+	}
+
+	@Test
+	void aWaitPointWithoutNeighboursGetsAShape() {
+		XYSeries s = new XYSeries("longest wait", true, true);
+		s.add(1.0, null);
+		s.add(2.0, 3.0); // alone
+		s.add(3.0, null);
+		s.add(4.0, 4.0);
+		s.add(5.0, 5.0);
+		s.add(6.0, 2.0); // the last item, but its neighbour before has a value
+		assertThat(IntStream.range(0, s.getItemCount()).mapToObj(i -> StopChart.standalone(s, i)))
+				.containsExactly(false, true, false, false, false, false);
+		XYSeries single = new XYSeries("mean wait", true, true);
+		single.add(1.0, 2.0);
+		assertThat(StopChart.standalone(single, 0)).isTrue();
+	}
+
+	@Test
+	void demandSeriesFoldTheModesAfterTheLastSlot() { // Decision 6
+		List<String> lines = List.of("L1", "L2", "L3", "L4", "L5", "L6");
+		List<String> origins = new ArrayList<>(lines);
+		origins.addAll(List.of("walk", "bike", "car", "unknown"));
+		StopDay day = new StopDay(boardingStop("cc_AC_A"), lines, List.of(), origins, List.of());
+		List<StopChart.DemandSeries> series = StopChart.demandSeries(day);
+		assertThat(series).extracting(StopChart.DemandSeries::label).containsExactly("from L1", "from L2", "from L3",
+				"from L4", "from L5", "from L6", "on foot", "bike", "other access");
+		assertThat(series).extracting(d -> hex(d.color())).containsExactly("#2a78d6", "#eb6834", "#1baf7a", "#eda100",
+				"#e87ba4", "#008300", "#6250d6", "#e34948", "#c3c2b7");
+		assertThat(series.getLast().origins()).containsExactly("car", "unknown");
+		// "other lines" is mid gray and takes no slot, so walk stays in the slot after the lines
+		StopDay folded = new StopDay(boardingStop("cc_AC_A"), List.of("L1", "other lines"), List.of(),
+				List.of("L1", "other lines", "walk"), List.of());
+		assertThat(StopChart.demandSeries(folded)).extracting(d -> hex(d.color())).containsExactly("#2a78d6", "#a8a69e",
+				"#eb6834");
+	}
+
+	@Test
+	void theLongestWaitHasTheCensoredEntriesAndTheMeanOnlyTheBoarded() { // Decision 4
+		List<QueueEntry> entries = List.of(new QueueEntry(27000, "walk", 27060, true, 60),
+				new QueueEntry(27100, "walk", 27280, true, 180),
+				new QueueEntry(27200, "walk", Double.NaN, false, 900), // censored: longest, not mean
+				new QueueEntry(28000, "walk", Double.NaN, false, 120)); // a bin of censored entries only
+		List<StopChart.WaitPoint> points = StopChart.waitPoints(entries, 7, 8);
+		StopChart.WaitPoint first = points.stream().filter(p -> p.centerHours() == 452.5 / 60).findFirst().orElseThrow();
+		assertThat(first.longestMinutes()).isEqualTo(15.0);
+		assertThat(first.meanMinutes()).isEqualTo(2.0);
+		StopChart.WaitPoint censored = points.stream().filter(p -> p.centerHours() == 467.5 / 60).findFirst().orElseThrow();
+		assertThat(censored.longestMinutes()).isEqualTo(2.0);
+		assertThat(censored.meanMinutes()).isNaN();
+		assertThat(points.stream().filter(p -> p.centerHours() == 457.5 / 60).findFirst().orElseThrow().longestMinutes())
+				.isNaN(); // nobody entered: a gap
+	}
+
+	@Test
+	void waitPointsStayInsideThePeakView() {
+		double[] span = StopChart.peakSpanHours(457, 60); // 07:17 to 08:57
+		List<StopChart.WaitPoint> points = StopChart.waitPoints(List.of(), span[0], span[1]);
+		assertThat(points).allSatisfy(p -> assertThat(p.centerHours()).isBetween(span[0], span[1]));
+		assertThat(points.getFirst().centerHours()).isEqualTo(437.5 / 60); // 07:15 to 07:20
+		assertThat(points.getLast().centerHours()).isEqualTo(532.5 / 60); // 08:50 to 08:55; 08:55 to 09:00 centres outside
+	}
+
+	@Test
+	void legendsOnlyNameSeriesWithDataInTheView() {
+		StationEvaluation evaluationA = evaluations.getFirst();
+		JFreeChart chart = StopChart.chart(3, spec, 200, a, evaluationA, AnalysisSettings.DEFAULTS, false);
+		List<XYPlot> panels = ((CombinedDomainXYPlot) chart.getPlot()).getSubplots();
+		assertThat(legend(panels.get(0))).containsExactly("no transfer to this stop", "feeder"); // direct: one gray tick
+		assertThat(legend(panels.get(1))).containsExactly("from feeder", "on foot", "boarded"); // nobody came by direct
+		assertThat(legend(panels.get(3))).containsExactly("longest wait", "mean wait");
+		StationEvaluation evaluationB = evaluations.get(1);
+		JFreeChart b = StopChart.chart(3, spec, 200, days.get(1), evaluationB, AnalysisSettings.DEFAULTS, false);
+		List<XYPlot> panelsB = ((CombinedDomainXYPlot) b.getPlot()).getSubplots();
+		for (int panel : new int[] { 0, 1, 3 }) { // the queue panel never has a legend
+			assertThat(legend(panelsB.get(panel))).isEmpty();
+		}
+		assertThat(panelsB).allSatisfy(p -> assertThat(p.getAnnotations()).noneMatch(XYTitleAnnotation.class::isInstance));
+	}
+
+	private static List<String> legend(XYPlot plot) {
+		List<String> labels = new ArrayList<>();
+		LegendItemCollection items = plot.getLegendItems();
+		for (int i = 0; i < items.getItemCount(); i++) {
+			labels.add(items.get(i).getLabel());
+		}
+		return labels;
+	}
+
 	private static String hex(Color c) {
 		return String.format(Locale.ROOT, "#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
 	}
@@ -191,13 +296,14 @@ class StopChartTest {
 				.orElseThrow();
 	}
 
-	/** As {@code CablecarChartsTest.measures}: two queue entries per minute, {@code maxWaiting} waiting in each. */
-	private static StationMeasures measures(String station, String route, double[] waits, int maxWaiting, int... minutes) {
+	/** As {@code CablecarChartsTest.measures}, with the censored minimum waits: two queue entries per minute, {@code maxWaiting} waiting in each. */
+	private static StationMeasures measures(String station, String route, double[] waits, List<Double> censoredMinimumWaits,
+			int maxWaiting, int... minutes) {
 		List<Double> w = Arrays.stream(waits).boxed().toList();
 		List<MinuteStats> stats = Arrays.stream(minutes)
 				.mapToObj(m -> new MinuteStats(m, 2, 1, 1.0, maxWaiting, 1, 0.0, 60.0, 90.0, 0, new int[] { 2, 0, 0, 0, 0, 0 }))
 				.toList();
 		return new StationMeasures(station, route, Id.create("cc_" + route + "_" + station, TransitStopFacility.class),
-				w.size(), 0, w, w, w, maxWaiting, 0, 0, 0, 0, 3.0, List.of(), stats);
+				w.size(), 0, w, w, w, maxWaiting, 0, 0, 0, 0, 3.0, censoredMinimumWaits, stats);
 	}
 }

@@ -32,6 +32,7 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Stroke;
+import java.awt.geom.Ellipse2D;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -43,6 +44,7 @@ import java.util.function.Function;
 import java.util.function.IntToDoubleFunction;
 import java.util.function.Supplier;
 import java.util.stream.DoubleStream;
+import java.util.stream.IntStream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -119,6 +121,8 @@ public final class StopChart {
 	private static final double TICK_BELOW = 0.36, TICK_MIN = 0.14, TICK_GROWTH = 0.58;
 	/** Headroom above the data of a value axis, for the legend and the direct labels. */
 	private static final double UPPER_MARGIN = 0.32;
+	/** The diameter in px of the dot of a wait point without neighbours. */
+	private static final double DOT = 5;
 
 	private static final Stroke HAIR = new BasicStroke(1f);
 	private static final Stroke LINE = new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
@@ -139,23 +143,32 @@ public final class StopChart {
 	public static void write(int iteration, CablecarSpecification spec, FeederStops feederStops, List<StopDay> days,
 			List<StationEvaluation> evaluations, AnalysisSettings settings, Function<String, String> iterationFile) {
 		for (StopDay day : days) {
-			RouteTemplate template = day.stop().route();
-			String lineId = template.lineId();
-			String routeId = template.routeId();
-			String stationId = day.stop().stop().stationId();
-			StationEvaluation evaluation = evaluations.stream()
-					.filter(e -> e.measures().routeId().equals(routeId) && e.measures().stationId().equals(stationId))
-					.findFirst().orElse(null);
-			if (evaluation == null) {
-				LOG.warn("No evaluation of station {} on route {}, so it gets no stop chart", stationId, routeId);
-				continue;
+			try {
+				writeStop(iteration, spec, feederStops, day, evaluations, settings, iterationFile);
+			} catch (RuntimeException | LinkageError | InternalError e) {
+				LOG.warn("Could not draw the stop charts of {}", day.stop().stop().facilityId(), e);
 			}
-			draw(iterationFile.apply(dayFile(lineId, routeId, stationId)),
-					() -> chart(iteration, spec, feederStops.radius(), day, evaluation, settings, false));
-			if (!day.entries().isEmpty()) {
-				draw(iterationFile.apply(peakFile(lineId, routeId, stationId)),
-						() -> chart(iteration, spec, feederStops.radius(), day, evaluation, settings, true));
-			}
+		}
+	}
+
+	private static void writeStop(int iteration, CablecarSpecification spec, FeederStops feederStops, StopDay day,
+			List<StationEvaluation> evaluations, AnalysisSettings settings, Function<String, String> iterationFile) {
+		RouteTemplate template = day.stop().route();
+		String lineId = template.lineId();
+		String routeId = template.routeId();
+		String stationId = day.stop().stop().stationId();
+		StationEvaluation evaluation = evaluations.stream()
+				.filter(e -> e.measures().routeId().equals(routeId) && e.measures().stationId().equals(stationId))
+				.findFirst().orElse(null);
+		if (evaluation == null) {
+			LOG.warn("No evaluation of station {} on route {}, so it gets no stop chart", stationId, routeId);
+			return;
+		}
+		draw(iterationFile.apply(dayFile(lineId, routeId, stationId)),
+				() -> chart(iteration, spec, feederStops.radius(), day, evaluation, settings, false));
+		if (!day.entries().isEmpty()) {
+			draw(iterationFile.apply(peakFile(lineId, routeId, stationId)),
+					() -> chart(iteration, spec, feederStops.radius(), day, evaluation, settings, true));
 		}
 	}
 
@@ -257,7 +270,8 @@ public final class StopChart {
 
 	// --- the chart ---------------------------------------------------------------------------------------
 
-	private static JFreeChart chart(int iteration, CablecarSpecification spec, double radius, StopDay day,
+	/** One view of one stop; package-private for the tests. */
+	static JFreeChart chart(int iteration, CablecarSpecification spec, double radius, StopDay day,
 			StationEvaluation evaluation, AnalysisSettings settings, boolean peak) {
 		RouteTemplate template = day.stop().route();
 		Route route = spec.lines().stream().filter(l -> l.id().equals(template.lineId())).flatMap(l -> l.routes().stream())
@@ -291,6 +305,8 @@ public final class StopChart {
 		sub.setPadding(new RectangleInsets(2, 0, 6, 0));
 		chart.addSubtitle(sub);
 		chart.setBackgroundPaint(SURFACE);
+		// room for the last tick label of the time axis, which is centred on the right edge
+		chart.setPadding(new RectangleInsets(0, 0, 0, 14));
 		return chart;
 	}
 
@@ -323,6 +339,10 @@ public final class StopChart {
 		for (int i = 0; i < rows.size(); i++) {
 			ticks.setSeriesPaint(i + 1, rows.get(i).equals(StopDay.OTHER_LINES) ? MID_GRAY : slot(i));
 		}
+		// the legend names only the series with ticks in the view; the colors stay by row, so they are the same in both views
+		for (int i = 0; i < strip.getSeriesCount(); i++) {
+			ticks.setSeriesVisibleInLegend(i, strip.getSeries(i).getItemCount() > 0);
+		}
 		int height = Math.max(1, rows.size());
 		SymbolAxis axis = new SymbolAxis("pt arrivals", rows.toArray(String[]::new));
 		axis.setGridBandsVisible(false);
@@ -345,9 +365,7 @@ public final class StopChart {
 		note.setPaint(INK_SECONDARY);
 		note.setTextAnchor(TextAnchor.TOP_LEFT);
 		p.addAnnotation(note);
-		if (!rows.isEmpty()) {
-			legend(p, true); // the note takes the top left
-		}
+		legend(p, true); // the note takes the top left
 		return p;
 	}
 
@@ -360,6 +378,7 @@ public final class StopChart {
 		Bins bins = Bins.of(from, to, bin);
 		DefaultTableXYDataset entries = new DefaultTableXYDataset();
 		List<Color> colors = new ArrayList<>();
+		List<Boolean> withData = new ArrayList<>();
 		double[] total = new double[bins.count()];
 		for (DemandSeries series : demandSeries(day)) {
 			double[] v = bins.count(day.entries().stream().filter(e -> series.origins().contains(e.origin()))
@@ -368,13 +387,18 @@ public final class StopChart {
 			bins.addTo(s, v);
 			entries.addSeries(s);
 			colors.add(series.color());
+			withData.add(DoubleStream.of(v).sum() > 0);
 			for (int i = 0; i < total.length; i++) {
 				total[i] += v[i];
 			}
 		}
 		entries.setIntervalWidth(bin / 60.0);
 		NumberAxis axis = values("entering the queue " + per(bin));
-		XYPlot p = panel(entries, bars(colors), axis);
+		XYBarRenderer bars = bars(colors);
+		for (int i = 0; i < withData.size(); i++) {
+			bars.setSeriesVisibleInLegend(i, withData.get(i));
+		}
+		XYPlot p = panel(entries, bars, axis);
 
 		double[] boarded = bins.count(day.entries().stream().filter(QueueEntry::boarded).mapToDouble(QueueEntry::serviceStart));
 		XYSeries s = new XYSeries("boarded", true, false);
@@ -382,6 +406,7 @@ public final class StopChart {
 		XYLineAndShapeRenderer line = new XYLineAndShapeRenderer(true, false);
 		line.setSeriesPaint(0, INK);
 		line.setSeriesStroke(0, LINE);
+		line.setSeriesVisibleInLegend(0, DoubleStream.of(boarded).sum() > 0);
 		// the renderer first: the plot sizes its axis with the renderer of the dataset as soon as the dataset is set
 		p.setRenderer(1, line);
 		p.setDataset(1, new XYSeriesCollection(s));
@@ -397,7 +422,7 @@ public final class StopChart {
 	}
 
 	/** One stacked series of the demand panel: its legend label, color and the origins it counts. */
-	private record DemandSeries(String label, Color color, List<String> origins) {
+	record DemandSeries(String label, Color color, List<String> origins) {
 	}
 
 	/**
@@ -405,7 +430,7 @@ public final class StopChart {
 	 * gray, mode j in slot (shown lines + j) while a slot is left; the modes after the last slot and {@code unknown} fold
 	 * into one light gray "other access" series on top, so no color stands for two things.
 	 */
-	private static List<DemandSeries> demandSeries(StopDay day) {
+	static List<DemandSeries> demandSeries(StopDay day) {
 		List<String> lines = day.origins().stream().filter(o -> !o.equals(StopDay.OTHER_LINES) && day.rows().contains(o))
 				.toList();
 		List<DemandSeries> result = new ArrayList<>();
@@ -453,10 +478,58 @@ public final class StopChart {
 	}
 
 	/**
-	 * 4: the longest wait (all entries, censored minimum waits included) and the mean wait (boarded entries) per 5-min bin
-	 * of queue entry, with gaps where nobody entered, and the LOS markers up to the class of the longest wait.
+	 * 4: the longest and the mean wait per 5-min bin of queue entry ({@link #waitPoints}), with gaps where nobody entered,
+	 * and the LOS markers up to the class of the longest wait.
 	 */
 	private static XYPlot waits(List<QueueEntry> entries, double from, double to, List<Double> waitBoundsMinutes) {
+		List<WaitPoint> points = waitPoints(entries, from, to);
+		XYSeries longestSeries = new XYSeries("longest wait", true, true);
+		XYSeries meanSeries = new XYSeries("mean wait", true, true);
+		double[] longest = new double[points.size()];
+		for (int i = 0; i < points.size(); i++) {
+			WaitPoint point = points.get(i);
+			longestSeries.add(point.centerHours(), Double.isNaN(point.longestMinutes()) ? null : (Number) point.longestMinutes());
+			meanSeries.add(point.centerHours(), Double.isNaN(point.meanMinutes()) ? null : (Number) point.meanMinutes());
+			longest[i] = Double.isNaN(point.longestMinutes()) ? 0 : point.longestMinutes();
+		}
+		XYSeriesCollection waits = new XYSeriesCollection(longestSeries);
+		waits.addSeries(meanSeries);
+		XYLineAndShapeRenderer lines = new XYLineAndShapeRenderer(true, false) {
+			@Override
+			public boolean getItemShapeVisible(int series, int item) {
+				// a line needs two neighbouring points; a point alone gets a dot, so no bin with entries is lost
+				return standalone(waits.getSeries(series), item);
+			}
+		};
+		for (int i = 0; i < waits.getSeriesCount(); i++) {
+			lines.setSeriesPaint(i, i == 0 ? INK : MID_GRAY);
+			lines.setSeriesStroke(i, LINE);
+			lines.setSeriesShape(i, new Ellipse2D.Double(-DOT / 2, -DOT / 2, DOT, DOT));
+			XYSeries series = waits.getSeries(i);
+			lines.setSeriesVisibleInLegend(i, IntStream.range(0, series.getItemCount()).anyMatch(k -> hasValue(series, k)));
+		}
+		lines.setDefaultShapesFilled(true);
+		XYPlot p = panel(waits, lines, values("wait [min]"));
+		double top = DoubleStream.of(longest).max().orElse(0);
+		for (int i = 0; i < losMarkers(waitBoundsMinutes, top); i++) {
+			double bound = waitBoundsMinutes.get(i);
+			dashed(p, bound, "LOS " + GRADES[i + 1] + " from " + Csv.number(bound) + " min", true);
+		}
+		legend(p, legendRight(longest));
+		// Decision 8: the label names the center of its bin, cut to the minute
+		pointAtMax(p, longest, i -> points.get(i).centerHours(), "longest %.1f min");
+		return p;
+	}
+
+	/** The waits of the persons who entered the queue in one 5-min bin; NaN where there is none. */
+	record WaitPoint(double centerHours, double longestMinutes, double meanMinutes) {
+	}
+
+	/**
+	 * The 5-min bins of queue entry whose center lies in the view, in order: the longest wait over all entries, censored
+	 * minimum waits included, and the mean over the boarded entries (Decision 4, the rule of {@link WaitBins}).
+	 */
+	static List<WaitPoint> waitPoints(List<QueueEntry> entries, double from, double to) {
 		Bins bins = Bins.of(from, to, WAIT_BIN_MINUTES);
 		double[] longest = new double[bins.count()];
 		double[] sum = new double[bins.count()];
@@ -474,29 +547,29 @@ public final class StopChart {
 				boarded[b]++;
 			}
 		}
-		XYSeries longestSeries = new XYSeries("longest wait", true, true);
-		XYSeries meanSeries = new XYSeries("mean wait", true, true);
+		List<WaitPoint> points = new ArrayList<>();
 		for (int b = 0; b < bins.count(); b++) {
-			longestSeries.add(bins.center(b), entered[b] == 0 ? null : (Number) longest[b]);
-			meanSeries.add(bins.center(b), boarded[b] == 0 ? null : (Number) (sum[b] / boarded[b]));
+			double center = bins.center(b);
+			// a bin that overhangs the view has its center outside it: its point would be off the chart
+			if (center >= from && center <= to) {
+				points.add(new WaitPoint(center, entered[b] == 0 ? Double.NaN : longest[b],
+						boarded[b] == 0 ? Double.NaN : sum[b] / boarded[b]));
+			}
 		}
-		XYSeriesCollection waits = new XYSeriesCollection(longestSeries);
-		waits.addSeries(meanSeries);
-		XYLineAndShapeRenderer lines = new XYLineAndShapeRenderer(true, false);
-		lines.setSeriesPaint(0, INK);
-		lines.setSeriesPaint(1, MID_GRAY);
-		lines.setSeriesStroke(0, LINE);
-		lines.setSeriesStroke(1, LINE);
-		XYPlot p = panel(waits, lines, values("wait [min]"));
-		double top = DoubleStream.of(longest).max().orElse(0);
-		for (int i = 0; i < losMarkers(waitBoundsMinutes, top); i++) {
-			double bound = waitBoundsMinutes.get(i);
-			dashed(p, bound, "LOS " + GRADES[i + 1] + " from " + Csv.number(bound) + " min", true);
+		return points;
+	}
+
+	/** True if the item has a value and neither neighbour has one, so no line segment reaches it. */
+	static boolean standalone(XYSeries series, int item) {
+		return hasValue(series, item) && !hasValue(series, item - 1) && !hasValue(series, item + 1);
+	}
+
+	private static boolean hasValue(XYSeries series, int item) {
+		if (item < 0 || item >= series.getItemCount()) {
+			return false;
 		}
-		legend(p, legendRight(longest));
-		// Decision 8: the label names the center of its bin, cut to the minute
-		pointAtMax(p, longest, bins::center, "longest %.1f min");
-		return p;
+		Number y = series.getY(item);
+		return y != null && !Double.isNaN(y.doubleValue());
 	}
 
 	/** The peak window as a light band behind every panel, named in the queue panel. */
@@ -578,6 +651,9 @@ public final class StopChart {
 
 	/** The panel's legend inside it, at the top right or left, on a slightly transparent surface. */
 	private static void legend(XYPlot p, boolean right) {
+		if (p.getLegendItems().getItemCount() == 0) {
+			return; // no series with data in the view
+		}
 		LegendTitle l = new LegendTitle(p);
 		l.setItemFont(SMALL);
 		l.setItemPaint(INK_SECONDARY);
