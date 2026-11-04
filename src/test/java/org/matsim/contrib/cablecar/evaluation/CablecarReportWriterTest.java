@@ -105,6 +105,10 @@ class CablecarReportWriterTest {
 		out.accept(row("p1"));
 		assertThatThrownBy(out::close).isInstanceOf(IllegalArgumentException.class).hasMessage("no feeder");
 		assertThatCode(out::close).doesNotThrowAnyException();
+		// the printer was closed: the gzip is complete and holds the header; the failed row was not written
+		assertThat(firstLine(file)).isEqualTo("person,station,route,stopFacility,vehicle,queueEntry,serviceStart,serviceEnd,"
+				+ "boarded,cabinDeparture,wait,tripDuration,los,state,censored,feeder,feederVehicle,feederLeft");
+		assertThat(parse(file, ",")).isEmpty();
 	}
 
 	private static PassengerRow row(String person) {
