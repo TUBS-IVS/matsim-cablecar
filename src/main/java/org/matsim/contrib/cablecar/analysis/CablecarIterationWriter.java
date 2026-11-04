@@ -166,8 +166,9 @@ public final class CablecarIterationWriter {
 		CablecarOperationAnalysis.Result operationResult = operation.finish();
 		if (passengers != null) {
 			// closed before anything that may throw, so that the file is never left truncated
-			passengers.close();
+			PassengerFile file = passengers;
 			passengers = null;
+			file.close();
 		}
 		List<StationEvaluation> evaluations = CablecarEvaluator.evaluate(result.measures(), spec, settings);
 

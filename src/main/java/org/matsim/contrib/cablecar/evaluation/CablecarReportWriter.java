@@ -166,7 +166,9 @@ public final class CablecarReportWriter {
 
 	/**
 	 * A sink that writes {@link PassengerRow}s to {@code cablecar_passengers.csv.gz}. {@link #accept} keeps the row; {@link
-	 * #close} writes all kept rows in the order they were accepted, each with its feeder, and closes the file.
+	 * #close} writes all kept rows in the order they were accepted, each with its feeder, and closes the file. The rows of
+	 * an iteration are kept in memory until {@link #close}, so the memory grows with the passenger rows; this is needed
+	 * because the feeders are only complete after the mobsim.
 	 */
 	public static final class PassengerFile implements PassengerRowSink, AutoCloseable {
 

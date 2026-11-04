@@ -20,6 +20,8 @@
 package org.matsim.contrib.cablecar.evaluation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.BufferedReader;
@@ -74,6 +76,35 @@ class CablecarReportWriterTest {
 		assertThat(parse(file, ",")).extracting(r -> r.get("person"), r -> r.get("feeder"), r -> r.get("feederVehicle"),
 				r -> r.get("feederLeft"))
 				.containsExactly(tuple("p1", "feeder", "bus_F_18", "27215"));
+	}
+
+	@Test
+	void acceptAfterCloseThrows() throws IOException {
+		String file = utils.getOutputDirectory() + CablecarReportWriter.PASSENGERS_FILE;
+		PassengerFile out = CablecarReportWriter.openPassengers(file, ",", row -> Feeder.NONE);
+		out.close();
+		assertThatThrownBy(() -> out.accept(row("late"))).isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void aSecondCloseIsANoOp() throws IOException {
+		String file = utils.getOutputDirectory() + CablecarReportWriter.PASSENGERS_FILE;
+		PassengerFile out = CablecarReportWriter.openPassengers(file, ",", row -> Feeder.NONE);
+		out.accept(row("p1"));
+		out.close();
+		out.close();
+		assertThat(parse(file, ",")).extracting(r -> r.get("person")).containsExactly("p1");
+	}
+
+	@Test
+	void aThrowingFeederFunctionPropagatesAndStillClosesTheFile() throws IOException {
+		String file = utils.getOutputDirectory() + CablecarReportWriter.PASSENGERS_FILE;
+		PassengerFile out = CablecarReportWriter.openPassengers(file, ",", row -> {
+			throw new IllegalArgumentException("no feeder");
+		});
+		out.accept(row("p1"));
+		assertThatThrownBy(out::close).isInstanceOf(IllegalArgumentException.class).hasMessage("no feeder");
+		assertThatCode(out::close).doesNotThrowAnyException();
 	}
 
 	private static PassengerRow row(String person) {
