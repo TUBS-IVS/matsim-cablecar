@@ -77,7 +77,7 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
-		<param name="cabinPrice" value="319173" unit="USD per cabin" status="derived" source="A8a Table 1: Wuppertal vehicles 9,460 kEUR (2016) for 44 cabins = 215,000 EUR a cabin, times 1.4845 (USD 2025 per EUR 2016), without the risk and planning surcharges"/>
+		<param name="cabinPrice" value="319173" unit="USD per cabin" status="derived" source="A8a Table 1: Wuppertal vehicles 9,460 kEUR (2016) for 44 cabins = 215,000 EUR a cabin, times the exact USD 2025 per EUR 2016 factor 1.1067 x 1.3414 (rounded 1.4845), without the risk and planning surcharges"/>
 		<param name="referenceCabinsPerKm" value="16.0" unit="installed cabins per km of line" status="derived" source="R1: median of Toulouse 5.6, Wuppertal 16.0, Koblenz 20.2"/>
 		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
 		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
@@ -205,7 +205,7 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
-		<param name="cabinPrice" value="319173" unit="USD per cabin" status="derived" source="A8a Table 1: Wuppertal vehicles 9,460 kEUR (2016) for 44 cabins = 215,000 EUR a cabin, times 1.4845 (USD 2025 per EUR 2016), without the risk and planning surcharges"/>
+		<param name="cabinPrice" value="319173" unit="USD per cabin" status="derived" source="A8a Table 1: Wuppertal vehicles 9,460 kEUR (2016) for 44 cabins = 215,000 EUR a cabin, times the exact USD 2025 per EUR 2016 factor 1.1067 x 1.3414 (rounded 1.4845), without the risk and planning surcharges"/>
 		<param name="referenceCabinsPerKm" value="16.0" unit="installed cabins per km of line" status="derived" source="R1: median of Toulouse 5.6, Wuppertal 16.0, Koblenz 20.2"/>
 		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
 		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
