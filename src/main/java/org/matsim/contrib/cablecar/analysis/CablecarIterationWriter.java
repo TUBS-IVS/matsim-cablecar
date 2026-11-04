@@ -41,6 +41,8 @@ import org.matsim.contrib.cablecar.evaluation.CablecarKpis.IterationKpis;
 import org.matsim.contrib.cablecar.evaluation.CablecarReportWriter;
 import org.matsim.contrib.cablecar.evaluation.CablecarReportWriter.PassengerFile;
 import org.matsim.contrib.cablecar.evaluation.CablecarStatsWriter;
+import org.matsim.contrib.cablecar.evaluation.FeederArrivals;
+import org.matsim.contrib.cablecar.evaluation.StopChart;
 import org.matsim.contrib.cablecar.evaluation.WaitBins;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 
@@ -52,9 +54,12 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification;
  * <li>in every iteration the KPIs join the history, which starts at the first iteration seen, and the over-iteration
  * files {@code cablecar_stats.csv}, {@code cablecar_station_stats.csv} and {@code cablecar_mode_shift.csv} are
  * rewritten; with {@code charts} on and a history of at least two iterations, the over-iteration charts follow;</li>
- * <li>in an iteration that is {@code writing}, the v1 files, the cabin trajectories, the vehicle animation and the six day CSVs are written,
- * and with {@code charts} on the six day charts.</li>
+ * <li>in an iteration that is {@code writing}, the v1 files, the cabin trajectories, the vehicle animation and the seven day CSVs
+ * (the new one, {@code cablecar_feeder_arrivals.csv}, lists the arrivals of pt vehicles at the feeder stops of the boarding
+ * stops, matched to the queue entries) are written, and with {@code charts} on the six day charts and the stop charts
+ * {@code cablecar_stop_*.png} and {@code cablecar_stop_peak_*.png} of every boarding stop.</li>
  * </ul>
+ * The feeder visits are tracked in every iteration, the matching and the files are made only in a {@code writing} one.
  * The {@link AnalysisSettings} give the bounds, the peak window and the bin of the files, and switch the passenger file, the
  * trajectories and the vehicle animation off one by one ({@code cablecar.writePassengerFile}, {@code writeTrajectories},
  * {@code writeVehicleAnimation}; all on by default).
@@ -84,6 +89,7 @@ public final class CablecarIterationWriter {
 	private final CablecarRideAnalysis rides;
 	private final CablecarOperationAnalysis operation;
 	private final CablecarTrajectoryExporter trajectories;
+	private final FeederVisitAnalysis visits;
 	private final CablecarSpecification spec;
 	private final String delimiter;
 	private final Files files;
@@ -91,19 +97,24 @@ public final class CablecarIterationWriter {
 	private final CostAnalysis costs;
 	private final CostWriter costWriter;
 	private final AnalysisSettings settings;
+	private final double sampleSize;
 
 	private boolean writing;
 	private PassengerFile passengers;
 	private WaitBins waits;
+	private FeederArrivals arrivals;
 
 	public CablecarIterationWriter(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
-			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
-			CostAnalysis costs, String delimiter, Files files, AnalysisSettings settings) {
+			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, FeederVisitAnalysis visits,
+			CablecarSpecification spec, CostAnalysis costs, String delimiter, Files files, AnalysisSettings settings,
+			double sampleSize) {
 		this.analysis = analysis;
 		this.settings = settings;
+		this.sampleSize = sampleSize;
 		this.rides = rides;
 		this.operation = operation;
 		this.trajectories = trajectories;
+		this.visits = visits;
 		this.spec = spec;
 		this.delimiter = delimiter;
 		this.files = files;
@@ -124,11 +135,16 @@ public final class CablecarIterationWriter {
 		if (costs != null) {
 			costs.startIteration(iteration);
 		}
+		// the visits of the pt vehicles at the feeder stops are tracked in every iteration, which is cheap
+		visits.startIteration(iteration);
 		PassengerRowSink sink = PassengerRowSink.NONE;
 		waits = null;
+		arrivals = null;
 		if (writing) {
 			WaitBins bins = new WaitBins(spec, settings);
+			FeederArrivals matcher = new FeederArrivals(visits.feederStops(), rides::feederOf);
 			waits = bins;
+			arrivals = matcher;
 			if (settings.writePassengerFile()) {
 				PassengerFile file = CablecarReportWriter.openPassengers(
 						files.iteration(iteration, CablecarReportWriter.PASSENGERS_FILE), delimiter, rides::feederOf);
@@ -136,9 +152,13 @@ public final class CablecarIterationWriter {
 				sink = row -> {
 					file.accept(row);
 					bins.accept(row);
+					matcher.accept(row);
 				};
 			} else {
-				sink = bins;
+				sink = row -> {
+					bins.accept(row);
+					matcher.accept(row);
+				};
 			}
 		}
 		analysis.startIteration(iteration, sink);
@@ -214,10 +234,17 @@ public final class CablecarIterationWriter {
 			costWriter.writeCosts(costResult.lines(), files.iteration(iteration, CostWriter.COSTS_FILE));
 			costWriter.writeEnergy(costResult.energy(), files.iteration(iteration, CostWriter.ENERGY_FILE));
 		}
+		// after the mobsim every feeder is recorded, so the rows can be matched to the visits now
+		FeederArrivals.Result feederResult = arrivals.finish(visits.finish(), sampleSize);
+		CablecarDayWriter.writeFeederArrivals(feederResult.rows(),
+				files.iteration(iteration, CablecarDayWriter.FEEDER_ARRIVALS_FILE), delimiter);
 		if (charts) {
 			CablecarCharts.writeDayCharts(iteration, spec, evaluations, rideResult, waits.bins(), operationResult,
 					name -> files.iteration(iteration, name), settings);
+			StopChart.write(iteration, spec, visits.feederStops(), feederResult.stops(), evaluations, settings,
+					name -> files.iteration(iteration, name));
 		}
 		waits = null;
+		arrivals = null;
 	}
 }
