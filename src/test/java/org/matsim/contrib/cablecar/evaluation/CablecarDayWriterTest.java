@@ -47,6 +47,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.FacilityRides;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.OdRides;
 import org.matsim.contrib.cablecar.events.CloseReason;
+import org.matsim.contrib.cablecar.evaluation.FeederArrivals.ArrivalRow;
 import org.matsim.contrib.cablecar.evaluation.WaitBins.WaitBin;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
@@ -127,6 +128,22 @@ class CablecarDayWriterTest {
 				+ "queueEmpty;terminus;leftWithFreeSeatsWhileWaiting;meanOccupancyAtDeparture;walkIn");
 		assertThat(parse(ops, ";").getFirst().get("queueEmpty")).isEqualTo("3");
 		assertThat(parse(ops, ";").getFirst().get("walkIn")).isEqualTo("0");
+	}
+
+	@Test
+	void feederArrivalsWithACommaDelimiter() throws IOException {
+		// Review Focus 5: a visit at 90000 s is written as 25:00:00
+		String file = utils.getOutputDirectory() + CablecarDayWriter.FEEDER_ARRIVALS_FILE;
+		CablecarDayWriter.writeFeederArrivals(List.of(
+				new ArrivalRow("L1", "AC", "A", "cc_AC_A", "FA", Math.sqrt(2900), "feeder", "F", "bus_F_18", 27210, 27240,
+						3.0, 3),
+				new ArrivalRow("L1", "CA", "C", "cc_CA_C", "DC", 90, "direct", "D", "bus_D_9", 90000, Double.NaN, 2.5, 0)),
+				file, ",");
+		assertThat(firstLine(file)).isEqualTo("line,route,station,stopFacility,feederStop,distance,transitLine,transitRoute,"
+				+ "vehicle,arrival,departure,alighting,transferring");
+		assertThat(parse(file, ",")).extracting(r -> r.get("distance"), r -> r.get("arrival"), r -> r.get("departure"),
+				r -> r.get("alighting"), r -> r.get("transferring"))
+				.containsExactly(tuple("54", "07:33:30", "07:34:00", "3", "3"), tuple("90", "25:00:00", "", "2.5", "0"));
 	}
 
 	private static FacilityRides facilityRides(String facility, String station, SortedMap<Integer, Integer> boardingsPerBin,

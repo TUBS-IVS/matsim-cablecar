@@ -131,7 +131,7 @@ public final class CablecarIterationWriter {
 			waits = bins;
 			if (settings.writePassengerFile()) {
 				PassengerFile file = CablecarReportWriter.openPassengers(
-						files.iteration(iteration, CablecarReportWriter.PASSENGERS_FILE), delimiter);
+						files.iteration(iteration, CablecarReportWriter.PASSENGERS_FILE), delimiter, rides::feederOf);
 				passengers = file;
 				sink = row -> {
 					file.accept(row);
