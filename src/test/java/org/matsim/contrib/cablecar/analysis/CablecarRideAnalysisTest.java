@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,9 +42,11 @@ import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
 import org.matsim.api.core.v01.events.PersonLeavesVehicleEvent;
 import org.matsim.api.core.v01.events.TransitDriverStartsEvent;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.FacilityRides;
+import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.Feeder;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.LineRides;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.OdRides;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.Result;
+import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
@@ -266,6 +269,99 @@ class CablecarRideAnalysisTest {
 		assertThat(facility(r, "cc_AC_B").egressByCategory()).containsExactly(entry("unknown", 1));
 	}
 
+	@Test
+	void theFeederIsRecordedAtTheQueueEntry() {
+		run(day());
+
+		assertThat(analysis.feederOf("x1", "cc_AC_A", 21400))
+			.isEqualTo(new Feeder("feeder", true, Id.createVehicleId("bus_F_0"), 21300));
+		assertThat(analysis.feederOf("x2", "cc_AC_A", 21400)).isEqualTo(new Feeder("walk", false, null, Double.NaN));
+		assertThat(analysis.feederOf("x1", "cc_AC_A", 21401)).isEqualTo(Feeder.NONE);   // no entry at that time
+		assertThat(analysis.feederOf("x4", "cc_AC_A", 21400)).isEqualTo(Feeder.NONE);   // x4 drove
+	}
+
+	@Test
+	void aPassengerRowFindsTheFeederOfItsQueueEntry() {
+		run(day());
+
+		assertThat(analysis.feederOf(row("x1", 21400)))
+			.isEqualTo(new Feeder("feeder", true, Id.createVehicleId("bus_F_0"), 21300));
+		assertThat(analysis.feederOf(row("x1", 21401))).isEqualTo(Feeder.NONE);
+	}
+
+	@Test
+	void theFeederOfEveryBoardedEntryIsItsAccessCategory() {
+		Result r = run(day());
+
+		assertThat(Stream.of("x1", "x2", "x5", "x6").map(x -> analysis.feederOf(x, "cc_AC_A", 21400).category()))
+			.containsExactlyInAnyOrder("feeder", "walk", "walk", "walk");
+		assertThat(facility(r, "cc_AC_A").accessByCategory()).containsExactly(entry("feeder", 1), entry("walk", 3));
+	}
+
+	/** Review Focus 2: bus, bus, walk, cable car; the second bus is the feeder, with the time z left it. */
+	@Test
+	void theNearestTransitRideIsTheFeeder() {
+		run(driver("pt_bus_F_0", "bus_F_0", "feeder"), driver("pt_bus_F_1", "bus_F_1", "feeder"),
+			end(21000, "z", "h"), depart(21000, "z", "walk", "pt"), depart(21100, "z", "pt", "pt"),
+			enters(21100, "z", "bus_F_0"), leaves(21200, "z", "bus_F_0"), depart(21200, "z", "walk", "pt"),
+			depart(21250, "z", "pt", "pt"), enters(21250, "z", "bus_F_1"), leaves(21350, "z", "bus_F_1"),
+			depart(21350, "z", "walk", "pt"), depart(21400, "z", "pt", "pt"), waits(21400, "z", AC_A));
+
+		assertThat(analysis.feederOf("z", "cc_AC_A", 21400))
+			.isEqualTo(new Feeder("feeder", true, Id.createVehicleId("bus_F_1"), 21350));
+	}
+
+	@Test
+	void anActivityBetweenBusAndCableCarEndsTheTrip() {
+		run(concat(drivers(), new Event[] {end(21000, "y", "h"), depart(21000, "y", "walk", "pt"),
+			depart(21100, "y", "pt", "pt"), enters(21100, "y", "bus_F_0"), leaves(21300, "y", "bus_F_0"),
+			depart(21300, "y", "walk", "pt"), start(21350, "y", "shop"), end(21380, "y", "shop"),
+			depart(21380, "y", "walk", "pt"), depart(21400, "y", "pt", "pt"), waits(21400, "y", AC_A)}));
+
+		assertThat(analysis.feederOf("y", "cc_AC_A", 21400)).isEqualTo(new Feeder("walk", false, null, Double.NaN));
+	}
+
+	@Test
+	void aPersonStillWaitingAtTheEndKeepsTheFeeder() {
+		run(concat(drivers(), byBusToA("x7")));   // no cabin comes
+
+		assertThat(analysis.feederOf("x7", "cc_AC_A", 21400))
+			.isEqualTo(new Feeder("feeder", true, Id.createVehicleId("bus_F_0"), 21300));
+	}
+
+	@Test
+	void companionsTakeTheFeederOfTheirAgent() {
+		run(concat(drivers(), byBusToA("x1"), new Event[] {arrives(21600, "cc_AC_0", AC_A),
+			CablecarPassengerServiceEvent.companionsJoined(21600, Id.createPersonId("x1"), Id.createVehicleId("cc_AC_0"),
+				AC_A, 2, 0, 3)}));
+
+		Feeder x1 = analysis.feederOf("x1", "cc_AC_A", 21400);
+		assertThat(x1).isEqualTo(new Feeder("feeder", true, Id.createVehicleId("bus_F_0"), 21300));
+		assertThat(analysis.feederOf("x1#c1", "cc_AC_A", 21400)).isEqualTo(x1);
+		assertThat(analysis.feederOf("x1#c2", "cc_AC_A", 21400)).isEqualTo(x1);
+		assertThat(analysis.feederOf("x1#c3", "cc_AC_A", 21400)).isEqualTo(Feeder.NONE);
+	}
+
+	/** Review Focus 3: by bus in the morning, on foot in the evening, at the same stop. */
+	@Test
+	void twoQueueEntriesOfOnePersonKeepTheirOwnFeeders() {
+		run(concat(drivers(), byBusToA("q"), new Event[] {arrives(21600, "cc_AC_0", AC_A), enters(21611, "q", "cc_AC_0"),
+			arrives(21868, "cc_AC_0", AC_B), leaves(21870, "q", "cc_AC_0"), depart(21870, "q", "walk", "pt"),
+			start(22000, "q", "w"), end(30000, "q", "w"), depart(30000, "q", "walk", "pt"), depart(30100, "q", "pt", "pt"),
+			waits(30100, "q", AC_A)}));
+
+		assertThat(analysis.feederOf("q", "cc_AC_A", 21400).vehicle()).isEqualTo(Id.createVehicleId("bus_F_0"));
+		assertThat(analysis.feederOf("q", "cc_AC_A", 30100)).isEqualTo(new Feeder("walk", false, null, Double.NaN));
+	}
+
+	@Test
+	void startIterationClearsTheFeeders() {
+		run(day());
+
+		analysis.startIteration(1);
+		assertThat(analysis.feederOf("x1", "cc_AC_A", 21400)).isEqualTo(Feeder.NONE);
+	}
+
 	// --- helpers -----------------------------------------------------------------------------------------------
 
 	/** The events of the brief's table in time order. */
@@ -339,11 +435,24 @@ class CablecarRideAnalysisTest {
 			start(t + 500, p, "w")};
 	}
 
+	/** As x1 of {@link #day()} up to the wait: by bus_F_0 (left at 21300), on foot to cc_AC_A, queued from 21400. */
+	private static Event[] byBusToA(String p) {
+		return new Event[] {end(21000, p, "h"), depart(21000, p, "walk", "pt"), depart(21100, p, "pt", "pt"),
+			enters(21100, p, "bus_F_0"), leaves(21300, p, "bus_F_0"), depart(21300, p, "walk", "pt"),
+			depart(21400, p, "pt", "pt"), waits(21400, p, AC_A)};
+	}
+
 	private static Event[] cablecarTrip(String p, double t) {
 		return new Event[] {end(t, p, "h"), depart(t, p, "walk", "pt"), depart(t + 100, p, "pt", "pt"),
 			waits(t + 100, p, AC_A), arrives(t + 200, "cc_AC_0", AC_A), enters(t + 211, p, "cc_AC_0"),
 			arrives(t + 468, "cc_AC_0", AC_B), leaves(t + 470, p, "cc_AC_0"), depart(t + 470, p, "walk", "pt"),
 			start(t + 600, p, "w")};
+	}
+
+	/** A boarded passenger row of the person at cc_AC_A with that queue entry; the other fields do not matter here. */
+	private static CablecarEventsAnalysis.PassengerRow row(String person, double queueEntry) {
+		return new CablecarEventsAnalysis.PassengerRow(person, "A", "AC", "cc_AC_A", "cc_AC_0", queueEntry, Double.NaN,
+			Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, null, CablecarEventsAnalysis.PassengerRow.State.BOARDED);
 	}
 
 	/** Starts iteration 0, sends the events and finishes. */
