@@ -211,7 +211,7 @@ These rules come from §5 and §9:
   - their `CoordUtils.calcEuclideanDistance` from the boarding stop's own facility coordinate (the station coordinate) is at most `radius`, inclusive.
 - **The scan:** one linear pass over the schedule's lines, routes and route stops, as in `StationTransferTimes.servedFacilities`.
 
-- [ ] **Step 1: Write the failing tests.** `schedule` is `scenario.getTransitSchedule()` of the grid fixture. `feeders(stops, "cc_AC_A")` is a test helper. It returns `tuple(facilityId.toString(), distance)` for each feeder stop of that boarding stop.
+- [x] **Step 1: Write the failing tests.** `schedule` is `scenario.getTransitSchedule()` of the grid fixture. `feeders(stops, "cc_AC_A")` is a test helper. It returns `tuple(facilityId.toString(), distance)` for each feeder stop of that boarding stop.
 
 ```java
 @Test void boardingStopsAndTheirFeederStopsInTheGrid() {
@@ -243,10 +243,10 @@ These rules come from §5 and §9:
 
 `addLine` uses `schedule.getFactory()` to add one facility, one route with that single route stop and mode `cablecar`, and one line. The route needs no network route, so pass `null`.
 
-- [ ] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=FeederStopsTest`. Expected: compilation fails, because `FeederStops` does not exist.
-- [ ] **Step 3: Implement `FeederStops`** following the rules above.
-- [ ] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=FeederStopsTest`. Expected: PASS.
-- [ ] **Step 5: Commit** with the message `analysis: find the feeder stops of every boarding stop`.
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=FeederStopsTest`. Expected: compilation fails, because `FeederStops` does not exist.
+- [x] **Step 3: Implement `FeederStops`** following the rules above.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=FeederStopsTest`. Expected: PASS.
+- [x] **Step 5: Commit** with the message `analysis: find the feeder stops of every boarding stop`.
 
 ---
 
@@ -286,7 +286,7 @@ These rules come from §5 and §9:
   - Arrivals at other stops are ignored.
 - **Alightings.** Every `PersonLeavesVehicleEvent` of a non-driver from a vehicle with an open visit adds 1 to that visit. No scaling is done here; Task 4 scales.
 
-- [ ] **Step 1: Write the failing tests.** The setup is the grid and `new FeederVisitAnalysis(index, scenario)`. The helpers build the events of the table and `visit(stop, vehicle, line, route, arrival, departure, alighting)` records.
+- [x] **Step 1: Write the failing tests.** The setup is the grid and `new FeederVisitAnalysis(index, scenario)`. The helpers build the events of the table and `visit(stop, vehicle, line, route, arrival, departure, alighting)` records.
 
 | Time | Events |
 |---|---|
@@ -330,10 +330,10 @@ These rules come from §5 and §9:
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=FeederVisitAnalysisTest`. Expected: compilation fails.
-- [ ] **Step 3: Implement `FeederVisitAnalysis`** following the rules above.
-- [ ] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=FeederVisitAnalysisTest`. Expected: PASS.
-- [ ] **Step 5: Commit** with the message `analysis: track the pt visits at the feeder stops`.
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=FeederVisitAnalysisTest`. Expected: compilation fails.
+- [x] **Step 3: Implement `FeederVisitAnalysis`** following the rules above.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=FeederVisitAnalysisTest`. Expected: PASS.
+- [x] **Step 5: Commit** with the message `analysis: track the pt visits at the feeder stops`.
 
 ---
 
@@ -371,7 +371,7 @@ These rules come from §5 and §9:
 - **Companions.** A `COMPANIONS_JOINED` that the analysis accepts copies the agent's latest record at that facility. Each companion id `Companions.companionId(agent, k)`, k = 1…count, gets the agent's entry time.
 - **Lifetime.** `startIteration` clears the records; `finish` keeps them.
 
-- [ ] **Step 1: Write the failing tests.** The event lists are given in the comments.
+- [x] **Step 1: Write the failing tests.** The event lists are given in the comments.
 
 ```java
 @Test void theFeederIsRecordedAtTheQueueEntry() {
@@ -422,10 +422,10 @@ These rules come from §5 and §9:
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=CablecarRideAnalysisTest`. Expected: compilation fails, because `Feeder` and `feederOf` do not exist.
-- [ ] **Step 3: Implement** the leg fields, the recording, the companion copy and `feederOf`. Document the feeder in the class comment.
-- [ ] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=CablecarRideAnalysisTest+CompanionAnalysisTest`. Expected: PASS, the existing tests included.
-- [ ] **Step 5: Commit** with the message `analysis: record the feeder of every queue entry`.
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=CablecarRideAnalysisTest`. Expected: compilation fails, because `Feeder` and `feederOf` do not exist.
+- [x] **Step 3: Implement** the leg fields, the recording, the companion copy and `feederOf`. Document the feeder in the class comment.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=CablecarRideAnalysisTest+CompanionAnalysisTest`. Expected: PASS, the existing tests included.
+- [x] **Step 5: Commit** with the message `analysis: record the feeder of every queue entry`.
 
 ---
 
@@ -481,7 +481,7 @@ These rules come from §5 and §9, per boarding stop B:
 - **`origins`.** All lines of `rows` except `OTHER_LINES`, then `OTHER_LINES` if an entry has it, then the modes found: `walk` first, the others alphabetically, `unknown` last.
 - **`entries`.** In the order they were accepted. `boarded` is `state == BOARDED`, and `wait` is `row.waitTime()`.
 
-- [ ] **Step 1: Write the failing tests.** The setup:
+- [x] **Step 1: Write the failing tests.** The setup:
   - `stops` is the grid's `FeederStops.find(schedule, index, 200)`;
   - `feeders` is a `Map<String, Feeder>`;
   - `arrivals` is `new FeederArrivals(stops, row -> feeders.getOrDefault(row.person(), Feeder.NONE))`.
@@ -553,10 +553,10 @@ These rules come from §5 and §9, per boarding stop B:
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=FeederArrivalsTest`. Expected: compilation fails.
-- [ ] **Step 3: Implement `FeederArrivals`** following the rules above. To count `transferring` cheaply, index B's transit entries by vehicle.
-- [ ] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=FeederArrivalsTest`. Expected: PASS.
-- [ ] **Step 5: Commit** with the message `evaluation: match the queue entries to the pt visits`.
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=FeederArrivalsTest`. Expected: compilation fails.
+- [x] **Step 3: Implement `FeederArrivals`** following the rules above. To count `transferring` cheaply, index B's transit entries by vehicle.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=FeederArrivalsTest`. Expected: PASS.
+- [x] **Step 5: Commit** with the message `evaluation: match the queue entries to the pt visits`.
 
 ---
 
@@ -587,7 +587,7 @@ These rules come from §5 and §9, per boarding stop B:
     - `feederVehicle`: the vehicle, or empty;
     - `feederLeft`: `Csv.number(left)`, so empty for NaN.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```java
 // CablecarDayWriterTest
@@ -621,14 +621,14 @@ These rules come from §5 and §9, per boarding stop B:
 
 `firstLine` and `parse` read through `IOUtils.getBufferedReader`, which unpacks `.gz`.
 
-- [ ] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=CablecarDayWriterTest+CablecarReportWriterTest`. Expected: compilation fails.
-- [ ] **Step 3: Implement both writers.** In `CablecarIterationWriter.startIteration`, open the passengers file with `rides::feederOf`.
-- [ ] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=CablecarDayWriterTest+CablecarReportWriterTest+GridAnalysisTest`. Expected: PASS.
-- [ ] **Step 5: Regenerate the fingerprints on purpose (§6.4)**
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=CablecarDayWriterTest+CablecarReportWriterTest`. Expected: compilation fails.
+- [x] **Step 3: Implement both writers.** In `CablecarIterationWriter.startIteration`, open the passengers file with `rides::feederOf`.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=CablecarDayWriterTest+CablecarReportWriterTest+GridAnalysisTest`. Expected: PASS.
+- [x] **Step 5: Regenerate the fingerprints on purpose (§6.4)**
   1. Run `./mvnw -o -q test -Dtest=AnalysisOutputInvarianceTest -Dcablecar.outputs.update=true`. It fails on purpose.
   2. Run `./mvnw -o -q test -Dtest=AnalysisOutputInvarianceTest`. Expected: PASS.
   3. Check `git diff src/test/resources/cablecar/grid-analysis-outputs.txt`. Exactly two lines change: the hashes of `ITERS/it.0/0.cablecar_passengers.csv.gz` and `ITERS/it.1/1.cablecar_passengers.csv.gz`.
-- [ ] **Step 6: Commit** with the message `evaluation: write the feeder arrivals and the feeder columns of the passengers file`. The body says that the passengers fingerprint changes because three columns are appended.
+- [x] **Step 6: Commit** with the message `evaluation: write the feeder arrivals and the feeder columns of the passengers file`. The body says that the passengers fingerprint changes because three columns are appended.
 
 ---
 
@@ -718,7 +718,7 @@ Where the spec differs from the spike, follow the spec:
   - the label "longest y min at HH:MM" (Decision 8).
 - **Title and subtitle** come from `title` and `subtitle` with the evaluation's values. A missing evaluation for a stop logs a warning and skips that stop.
 
-- [ ] **Step 1: Write the failing tests.** `hex(Color)` gives `#rrggbb`.
+- [x] **Step 1: Write the failing tests.** `hex(Color)` gives `#rrggbb`.
 
 ```java
 @Test void paletteAndChrome() {
@@ -797,10 +797,10 @@ Where the spec differs from the spike, follow the spec:
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=StopChartTest`. Expected: compilation fails.
-- [ ] **Step 3: Implement `ChartStyle`'s additions and `StopChart`** following the port described above.
-- [ ] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=StopChartTest+CablecarChartsTest`. Expected: PASS.
-- [ ] **Step 5: Look at the PNGs.** Open `3.cablecar_stop_L1_AC_A.png` and `3.cablecar_stop_peak_L1_AC_A.png` next to the mockups. Check:
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=StopChartTest`. Expected: compilation fails.
+- [x] **Step 3: Implement `ChartStyle`'s additions and `StopChart`** following the port described above.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=StopChartTest+CablecarChartsTest`. Expected: PASS.
+- [x] **Step 5: Look at the PNGs.** Open `3.cablecar_stop_L1_AC_A.png` and `3.cablecar_stop_peak_L1_AC_A.png` next to the mockups. Check:
   - the layout and the panel weights 2/3/3/2;
   - the colors by role;
   - one legend per panel, and none in the queue panel;
@@ -808,7 +808,7 @@ Where the spec differs from the spike, follow the spec:
   - the dashed capacity and LOS markers;
   - the peak band behind every panel;
   - the logo.
-- [ ] **Step 6: Commit** with the message `evaluation: draw the stop chart`.
+- [x] **Step 6: Commit** with the message `evaluation: draw the stop chart`.
 
 ---
 
@@ -845,7 +845,7 @@ The wiring follows §7 and §9:
    - if `charts`, `StopChart.write(...)` right after `CablecarCharts.writeDayCharts`.
 6. **Javadoc:** the class comments of the writer, the listener and the module name the new CSV and the stop charts. The day files are now seven.
 
-- [ ] **Step 1: Write the failing tests.** The helpers `parse`, `iterationFile`, `sum` and `sumColumn` are those of `GridKpiTest`; copy them into the new class. `accessRides(file, facility, category)` sums `rides` over the `access` rows of `cablecar_transfers.csv`. `queueEntries(file, station, route)` sums `queueEntries` of `cablecar_queue_per_minute.csv`.
+- [x] **Step 1: Write the failing tests.** The helpers `parse`, `iterationFile`, `sum` and `sumColumn` are those of `GridKpiTest`; copy them into the new class. `accessRides(file, facility, category)` sums `rides` over the `access` rows of `cablecar_transfers.csv`. `queueEntries(file, station, route)` sums `queueEntries` of `cablecar_queue_per_minute.csv`.
 
 ```java
 // GridStopChartTest: createConfig(utils.getOutputDirectory() + "feeder", "grid-cablecar.xml"), createScenario, the t14
@@ -900,11 +900,11 @@ The wiring follows §7 and §9:
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=GridStopChartTest+CablecarReanalysisTest`. Expected: FAIL, because the files are missing.
-- [ ] **Step 3: Implement the wiring.**
-- [ ] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=GridStopChartTest+GridKpiTest+CablecarReanalysisTest+GridAnalysisTest`. Expected: PASS. `graphsOffWritesCsvsButNoCharts` and `writeAnalysisIntervalZeroWritesTheHistoryButNoAnalysisFiles` stay green unchanged, and they now cover the stop charts and the CSV as well.
-- [ ] **Step 5: Regenerate the fingerprints on purpose.** Run the two commands of Task 5 Step 5. The diff adds exactly two lines, `ITERS/it.0/0.cablecar_feeder_arrivals.csv` and `ITERS/it.1/1.cablecar_feeder_arrivals.csv`, and changes nothing else.
-- [ ] **Step 6: Commit** with the message `analysis: write the feeder arrivals and the stop charts in every analysis iteration`. The body explains the fingerprint lines.
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=GridStopChartTest+CablecarReanalysisTest`. Expected: FAIL, because the files are missing.
+- [x] **Step 3: Implement the wiring.**
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=GridStopChartTest+GridKpiTest+CablecarReanalysisTest+GridAnalysisTest`. Expected: PASS. `graphsOffWritesCsvsButNoCharts` and `writeAnalysisIntervalZeroWritesTheHistoryButNoAnalysisFiles` stay green unchanged, and they now cover the stop charts and the CSV as well.
+- [x] **Step 5: Regenerate the fingerprints on purpose.** Run the two commands of Task 5 Step 5. The diff adds exactly two lines, `ITERS/it.0/0.cablecar_feeder_arrivals.csv` and `ITERS/it.1/1.cablecar_feeder_arrivals.csv`, and changes nothing else.
+- [x] **Step 6: Commit** with the message `analysis: write the feeder arrivals and the stop charts in every analysis iteration`. The body explains the fingerprint lines.
 
 ---
 
@@ -942,10 +942,10 @@ The wiring follows §7 and §9:
 
 The docs follow the style of the existing pages: plain English, one claim per sentence, tables for columns, and no marketing words.
 
-- [ ] **Step 1: Write the sections.**
-- [ ] **Step 2: Check the names against the code.** Every file, column and label in the new text must appear in `CablecarDayWriter`, `CablecarReportWriter`, `FeederArrivals` or `StopChart`. Check this with `grep`.
-- [ ] **Step 3: Run the docs test.** Run `./mvnw -o -q test -Dtest=ConfigurationDocsTest`. Expected: PASS, since no parameter was added.
-- [ ] **Step 4: Commit** with the message `docs: describe the stop chart and the feeder arrivals`.
+- [x] **Step 1: Write the sections.**
+- [x] **Step 2: Check the names against the code.** Every file, column and label in the new text must appear in `CablecarDayWriter`, `CablecarReportWriter`, `FeederArrivals` or `StopChart`. Check this with `grep`.
+- [x] **Step 3: Run the docs test.** Run `./mvnw -o -q test -Dtest=ConfigurationDocsTest`. Expected: PASS, since no parameter was added.
+- [x] **Step 4: Commit** with the message `docs: describe the stop chart and the feeder arrivals`.
 
 ---
 
@@ -955,8 +955,8 @@ The docs follow the style of the existing pages: plain English, one claim per se
 
 This checks §11, "Acceptance on the stress run". The run is read only; every output goes to `target/acceptance/`.
 
-- [ ] **Step 1: Build the runner jar.** Run `./mvnw -o -q -Prunner -DskipTests package`. Expected: `target/cablecar-2.0.0-SNAPSHOT-runner.jar` exists.
-- [ ] **Step 2: Re-analyse iteration 100.** Run in the background; it reads a 120 MB events file:
+- [x] **Step 1: Build the runner jar.** Run `./mvnw -o -q -Prunner -DskipTests package`. Expected: `target/cablecar-2.0.0-SNAPSHOT-runner.jar` exists.
+- [x] **Step 2: Re-analyse iteration 100.** Run in the background; it reads a 120 MB events file:
 
 ```bash
 "$JAVA_HOME/bin/java" -Xmx8g -cp target/cablecar-2.0.0-SNAPSHOT-runner.jar \
@@ -970,7 +970,7 @@ Expected: the log ends with `iteration 100 re-analysed`, and `target/acceptance/
 - `mdg-stress.100.cablecar_stop_L1_NS_M.png`;
 - `mdg-stress.100.cablecar_stop_peak_L1_NS_M.png`.
 
-- [ ] **Step 3: Check the contrib's own evaluation of stop M, route NS. These must match exactly.**
+- [x] **Step 3: Check the contrib's own evaluation of stop M, route NS. These must match exactly.**
   - Row `M;NS` of `mdg-stress.100.cablecar_stations.csv`:
     - `boardings` 690;
     - `maxWaiting` 32;
@@ -979,12 +979,12 @@ Expected: the log ends with `iteration 100 re-analysed`, and `target/acceptance/
   - `cablecar_queue_per_minute.csv`: minute 482 (08:02) is the first with `maxWaiting` 32.
   - The day chart's subtitle reads `690 boardings  ·  mean wait 2.4 min  ·  longest 15.8 min  ·  up to 32 waiting  ·  cabins of 2 places every 60 s`.
   - The queue label reads `32 waiting at 08:02`, and the band label `peak hour 07:37 to 08:37`.
-- [ ] **Step 4: Check the transfers.** Look at the rows with `stopFacility` `cc_NS_M` in the new CSV:
+- [x] **Step 4: Check the transfers.** Look at the rows with `stopFacility` `cc_NS_M` in the new CSV:
   - **Spike's matching (±3 min):** the `Line3` visits arriving at 07:38, 07:43 and 07:49 show `transferring` 5, 6 and 8. A small difference is possible because the new code matches by the visit's own arrival and departure. Explain any difference in the PR.
   - **Consistency (§9):** the feeder stops are the two bus stops 3 to 16 m away (`distance`). Σ `transferring` is 398 (`Line3` 279, `Line3_r` 119). These are the `access` rides of `cc_NS_M` with a transit line in the run's own `ITERS/it.100/mdg-stress.100.cablecar_transfers.csv`; nobody was censored (`censored` 0). A different sum means that a transfer came from outside the 300 m radius; name its stop in the PR.
   - **Passengers file:** in `mdg-stress.100.cablecar_passengers.csv.gz`, the rows of `cc_NS_M` have `feeder` `Line3` 279 times, `Line3_r` 119 times and `walk` 292 times.
-- [ ] **Step 5: Compare the PNGs with the mockups.** Put the two PNGs next to `docs/superpowers/specs/img/2026-11-03-stop-chart-day.png` and `docs/superpowers/specs/img/2026-11-03-stop-chart-peak.png`. They must agree in layout, colors, labels and numbers. The only differences allowed are those that the spec or the Decisions above prescribe, such as the subtitle without the rope speed. Note every value and every difference for the PR description (Task 10).
-- [ ] **Step 6: Add the day chart to the docs (designer's call, §12).**
+- [x] **Step 5: Compare the PNGs with the mockups.** Put the two PNGs next to `docs/superpowers/specs/img/2026-11-03-stop-chart-day.png` and `docs/superpowers/specs/img/2026-11-03-stop-chart-peak.png`. They must agree in layout, colors, labels and numbers. The only differences allowed are those that the spec or the Decisions above prescribe, such as the subtitle without the rope speed. Note every value and every difference for the PR description (Task 10).
+- [x] **Step 6: Add the day chart to the docs (designer's call, §12).**
   - Copy `mdg-stress.100.cablecar_stop_L1_NS_M.png` to `docs/img/stop-chart-siouxfalls-stress.png`.
   - Show it in the "The stop chart" section of `docs/analysis.md`, with one sentence naming the run: Sioux Falls, line L1, 2-seat cabins every 60 s, iteration 100.
   - Commit with the message `docs: add the stop chart of the Sioux Falls stress run`.
