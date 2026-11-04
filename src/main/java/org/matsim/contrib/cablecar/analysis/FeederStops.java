@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.matsim.api.core.v01.Id;
@@ -89,6 +90,7 @@ public final class FeederStops {
 					continue;
 				}
 				TransitStopFacility station = schedule.getFacilities().get(stop.facilityId());
+				Objects.requireNonNull(station, () -> "boarding stop facility " + stop.facilityId() + " is not in the transit schedule");
 				List<FeederStop> feeders = new ArrayList<>();
 				for (Map.Entry<TransitStopFacility, Set<Id<TransitLine>>> served : servedBy.entrySet()) {
 					Set<Id<TransitLine>> lines = served.getValue();
@@ -107,6 +109,7 @@ public final class FeederStops {
 		return new FeederStops(radius, result);
 	}
 
+	/** The transfer radius in metres, inclusive. */
 	public double radius() {
 		return radius;
 	}

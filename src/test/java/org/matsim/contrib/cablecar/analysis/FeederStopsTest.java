@@ -91,6 +91,29 @@ class FeederStopsTest {
 		assertThat(feeders(FeederStops.find(schedule, index, 200), "cc_AC_A")).first().isEqualTo(tuple("cc_XY_A", 0.0));
 	}
 
+	/** A facility that the own line and another line both serve is a feeder stop. */
+	@Test
+	void aFacilityOfTheOwnLineThatAnotherLineAlsoServesIsAFeederStop() {
+		TransitStopFacility shared = schedule.getFacilities().get(Id.create("cc_CA_A", TransitStopFacility.class));
+		TransitScheduleFactory factory = schedule.getFactory();
+		TransitRoute route = factory.createTransitRoute(Id.create("shared", TransitRoute.class), null,
+				List.of(factory.createTransitRouteStop(shared, 0, 0)), "bus");
+		TransitLine line = factory.createTransitLine(Id.create("other", TransitLine.class));
+		line.addRoute(route);
+		schedule.addTransitLine(line);
+		FeederStops stops = FeederStops.find(schedule, index, 200);
+		assertThat(feeders(stops, "cc_AC_A")).first().isEqualTo(tuple("cc_CA_A", 0.0));
+		assertThat(stops.isFeederStop(shared.getId())).isTrue();
+	}
+
+	@Test
+	void feederStopsAtEqualDistanceAreOrderedById() {
+		addLine(schedule, "lz", "rz", "ZZ", new Coord(1050, 2100));
+		addLine(schedule, "lb", "rb", "BB", new Coord(1050, 1900));
+		assertThat(feeders(FeederStops.find(schedule, index, 200), "cc_AC_A")).containsExactly(tuple("DA", 40.0),
+				tuple("FA", Math.sqrt(2900)), tuple("BB", 100.0), tuple("ZZ", 100.0));
+	}
+
 	private static List<Tuple> feeders(FeederStops stops, String boardingFacility) {
 		return stops.boardingStops().stream().filter(b -> b.stop().facilityId().toString().equals(boardingFacility))
 				.flatMap(b -> b.feederStops().stream()).map(f -> tuple(f.facilityId().toString(), f.distance())).toList();
