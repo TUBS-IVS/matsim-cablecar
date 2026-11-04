@@ -49,8 +49,8 @@ import org.matsim.vehicles.Vehicle;
  *
  * <p>The persons transferring from a visit to a boarding stop are that stop's queue entries, boarded or not, whose
  * transit feeder is the visit's vehicle and who left it within the visit (arrival to departure, both inclusive; from the
- * arrival on for an open visit). Each leave goes to one visit at most: the vehicle's latest visit at the stop's feeder
- * stops that arrived at or before it, if the leave lies within that visit. So a vehicle that departs one feeder stop and
+ * arrival on for an open visit). Each leave goes to one visit at most: of the vehicle's visits at the stop's feeder stops
+ * with the latest arrival at or before it, one that holds the leave. So a vehicle that departs one feeder stop and
  * arrives at the next in the same second counts a person leaving in that second once, at the later visit. A visit at a
  * stop that feeds two boarding stops is counted for each with its own entries. {@link #finish} logs how many
  * transit-fed entries matched no visit.
@@ -212,16 +212,28 @@ public final class FeederArrivals implements PassengerRowSink {
 	}
 
 	/**
-	 * The visit a leave goes to: the vehicle's latest visit that arrived at or before it, if the leave is not after its
-	 * departure (an open visit takes every later leave); -1 if there is none, or the leave time is NaN.
+	 * The visit a leave goes to: of the vehicle's visits with the latest arrival at or before it, the last in visit order
+	 * whose departure is not before the leave (an open visit takes every later leave). So a zero-dwell visit that shares
+	 * its arrival second with another does not hide it. -1 if there is none, or the leave time is NaN.
 	 *
 	 * @param visitsOfVehicle the vehicle's indexes into {@code located}, ascending, so by arrival
 	 */
 	private static int visitOfLeave(List<Located> located, List<Integer> visitsOfVehicle, double left) {
-		for (int k = visitsOfVehicle.size() - 1; k >= 0; k--) {
+		int k = visitsOfVehicle.size() - 1;
+		while (k >= 0 && !(located.get(visitsOfVehicle.get(k)).visit().arrival() <= left)) {
+			k--; // arrives after the leave; every visit if the leave time is NaN
+		}
+		if (k < 0) {
+			return -1;
+		}
+		double latestArrival = located.get(visitsOfVehicle.get(k)).visit().arrival();
+		for (; k >= 0; k--) {
 			Visit visit = located.get(visitsOfVehicle.get(k)).visit();
-			if (visit.arrival() <= left) {
-				return Double.isNaN(visit.departure()) || left <= visit.departure() ? visitsOfVehicle.get(k) : -1;
+			if (visit.arrival() != latestArrival) {
+				return -1;
+			}
+			if (Double.isNaN(visit.departure()) || left <= visit.departure()) {
+				return visitsOfVehicle.get(k);
 			}
 		}
 		return -1;

@@ -220,6 +220,17 @@ class FeederArrivalsTest {
 				.containsExactly(tuple("DA", 0), tuple("FA", 1));
 	}
 
+	/** Two visits in one arrival second, the zero-dwell one (FA) after the other (DA) by stop id: DA holds the leave. */
+	@Test
+	void aLeaveIsMatchedPastAZeroDwellVisitOfTheSameSecond() {
+		feeders.put("p1", new Feeder("direct", true, Id.createVehicleId("bus_X"), 120));
+		arrivals.accept(row("p1", "cc_AC_A", 200, BOARDED));
+		Result r = arrivals.finish(List.of(visit("FA", "bus_X", "direct", "D", 100, 100, 0),
+				visit("DA", "bus_X", "direct", "D", 100, 130, 1)), 1.0);
+		assertThat(r.rows()).extracting(ArrivalRow::feederStop, ArrivalRow::transferring)
+				.containsExactly(tuple("DA", 1), tuple("FA", 0));
+	}
+
 	@Test
 	void twoVisitsOfOneVehicleAtOneStopTakeTheirOwnLeaves() {
 		bus("p1", "bus_F_18", 27240); // the first visit's departure
