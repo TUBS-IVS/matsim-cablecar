@@ -1,7 +1,7 @@
 # Cable car stop chart: Design
 
 - **Date:** 2026-11-03
-- **Status:** draft for the owner's review; builder check done
+- **Status:** approved by the owner on 2026-11-03; builder check done
 - **Builds on:** [KPI writers design](2026-10-29-cablecar-kpi-writers-design.md) (§5 definitions, §7 gates, §8 charts, §9 computation) and the [v1 design](2026-10-28-cablecar-v1-design.md) §7 (analysis)
 - **Mockups:** [day view](img/2026-11-03-stop-chart-day.png) and [peak view](img/2026-11-03-stop-chart-peak.png), drawn with JFreeChart from a Sioux Falls stress run (line L1 on 2-seat cabins every 60 s at 4.0 m/s, 100 iterations from the MDG run's plans, iteration 100), stop Middle towards South (`M`, route `NS`). The owner chose this layout ("V2") from three on 2026-11-03.
 - **Spike code:** [`spike-2026-11-03/Spike2.java`](spike-2026-11-03/Spike2.java), the throwaway program that drew the mockups (method `v2`). It reads CSVs that a Python script prepared from the run, so only its drawing code is worth porting. It is a reference, not a specification: where it and this document differ, this document wins.
