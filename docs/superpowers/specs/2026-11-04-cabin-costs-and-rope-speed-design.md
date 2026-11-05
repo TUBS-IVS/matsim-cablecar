@@ -123,3 +123,5 @@ step of its own.
    cabins against 28.8 x 3.85 = 110.9 typical ones, 14.2 cabins x 47,545 USD, about 58,000 USD a year in capital,
    maintenance and insurance, against a line total of roughly 5.5 M USD a year at the EU MDG defaults (about 1 %); at the
    US level, the scenario's, the same 58,000 USD stand against roughly 12 M USD (about 0.5 %).
+8. Wuppertal's 44 cabins are read as the ordered fleet (A8a: the vehicle cost covers 44 cabins), so they count as
+   installed and the TDG density stays 16.0 (44 / 2.75); the TDG calibration runs all 44.
