@@ -115,3 +115,11 @@ step of its own.
    BDG 183,359 (about 180,000); `referenceCabinsPerKm` MDG 28.8 (29), BDG 22.4 (22).
 3. The parameter names of the table.
 4. The check sits in the validator, not in the expansion, so that a reanalysis of an older run warns instead of failing.
+5. The `referenceCabinsPerKm` source writes "Creteil Cable 1" where the table says "Cable C1": `C1` is the register id
+   of the NTD Sioux Area Metro data in `docs/costs.md`, and the register test would read it as that source.
+6. Bonn's 95 cabins are read as cabins in service, as the energy calibration and the Bonn check do, so the density list
+   carries Bonn as 26.5 (95 x 1.06 / 3.8), not 25.0; the MDG median stays 28.8 and the range 11 to 44.
+7. The Sioux Falls reference line moves by about 1 % at the EU level, not "well under 1 %": 118 x 1.06 = 125.1 installed
+   cabins against 28.8 x 3.85 = 110.9 typical ones, 14.2 cabins x 47,545 USD, about 58,000 USD a year in capital,
+   maintenance and insurance, against a line total of roughly 5.5 M USD a year at the EU MDG defaults (about 1 %); at the
+   US level, the scenario's, the same 58,000 USD stand against roughly 12 M USD (about 0.5 %).
