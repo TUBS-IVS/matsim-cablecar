@@ -59,6 +59,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.StationVertex;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Truncation;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
@@ -560,7 +561,9 @@ class CablecarScenarioValidatorTest {
 	@Test
 	void aTravelTimeThatContradictsTheRopeSpeedOfTheTechnologyFails() throws Exception {
 		init();
-		assertThat(CablecarPresets.ropeSpeedMps(spec, spec.lines().get(0))).isEmpty(); // the grid line names no technology
+		// the grid line names no technology, so it is not checked
+		assertThat(CablecarPresets.ropeSpeedMps(spec, spec.lines().get(0))).isEmpty();
+		assertThat(CablecarScenarioValidator.travelTimeProblems(spec, spec.lines().get(0))).isEmpty();
 		// AB: 240 s for 1540 m, at 6 m/s 257 s; BC: 240 s for the beeline of 1486.6 m, at 6 m/s 248 s
 		spec = withTechnology(spec, "MDG");
 		assertOnly(Code.TRAVEL_TIME, "line L1, section AB");
@@ -584,6 +587,31 @@ class CablecarScenarioValidatorTest {
 				s -> new Section(s.id(), s.fromStation(), s.toStation(), 258, s.distanceMeters(), s.geometry()));
 		assertThat(CablecarScenarioValidator.validateSpecification(off)).extracting(ValidationProblem::location)
 				.containsExactly("line L1, section AB");
+		// the tolerance is inclusive: 1500 m at 6 m/s are 250 s, and 249 s and 251 s are exactly 1 s off
+		for (double exactlyOneOff : List.of(249.0, 251.0)) {
+			CablecarSpecification edge = mapSection(spec, "AB",
+					s -> new Section(s.id(), s.fromStation(), s.toStation(), exactlyOneOff, OptionalDouble.of(1500), s.geometry()));
+			assertThat(CablecarScenarioValidator.validateSpecification(edge)).as("%s s", exactlyOneOff).noneMatch(p -> p.code() == Code.TRAVEL_TIME);
+		}
+		for (double beyond : List.of(248.0, 252.0)) {
+			CablecarSpecification edge = mapSection(spec, "AB",
+					s -> new Section(s.id(), s.fromStation(), s.toStation(), beyond, OptionalDouble.of(1500), s.geometry()));
+			assertThat(CablecarScenarioValidator.validateSpecification(edge)).as("%s s", beyond).extracting(ValidationProblem::location)
+					.containsExactly("line L1, section AB");
+		}
+	}
+
+	/** A technology rope speed that is not above 0 is the expansion's problem (TECHNOLOGY); the rule does not divide by it. */
+	@Test
+	void aRopeSpeedThatIsNotPositiveGivesNoTravelTimeProblem() throws Exception {
+		init();
+		Technology stopped = new Technology("stopped", Optional.empty(), OptionalInt.of(8), OptionalDouble.of(8), OptionalDouble.of(0),
+				Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		CablecarSpecification onIt = withTechnology(spec, "stopped");
+		CablecarSpecification withStopped = new CablecarSpecification(onIt.geoAnchor(), onIt.cabinTypes(), onIt.profiles(),
+				onIt.sharingRules(), onIt.stations(), onIt.lines(), List.of(stopped));
+		assertThat(CablecarPresets.ropeSpeedMps(withStopped, withStopped.lines().get(0))).hasValue(0.0);
+		assertThat(CablecarScenarioValidator.travelTimeProblems(withStopped, withStopped.lines().get(0))).isEmpty();
 	}
 
 	/** Review focus 4: a section without distanceMeters is measured along its geometry, as the expansion measures it. */

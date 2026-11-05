@@ -156,7 +156,7 @@ The values of the cabin parameters and the case of a file with a project's own c
 
 *Pinned by.* `CostModelTest`: `bonnCheck`, `genericMdgCapexOnALineOfBonnsSize`, `blendedAnnuityFactor`, `theRopeTheCabinsTheStationsAndTheStaffRunThroughTheSpan`, `aSlowerRopeAtTheSameHeadwayPaysItsExtraCabinsAtTheCabinRates`, `theCabinTermIsTheFleetAgainstTheReferenceDensity`, `aLineWithoutCabinsKeepsPositiveCapitalMaintenanceAndInsurance`, `anUnsourcedCabinPriceMakesCapitalMaintenanceAndInsuranceUnsourced`.
 
-*Limits.* Staff counts every station for the whole span. Capital does not depend on how many cabins ran. See [limitations](../limitations.md#costs-and-energy).
+*Limits.* Staff counts every station for the whole span. The cabin term counts the installed cabins of the line (round trip over headway, plus spares), not how many cabins ran in an hour. See [limitations](../limitations.md#costs-and-energy).
 
 ## 4. Line data for the cost model (length, hours, cabins, rope speed, heights)
 

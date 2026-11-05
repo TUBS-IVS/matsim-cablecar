@@ -479,14 +479,15 @@ public final class CablecarScenarioValidator {
 	/**
 	 * One rope speed for the timetable and the energy (spec part 2): if the technology chain of the line gives a rope speed
 	 * v, a section time t must satisfy {@code |t - length / v| <= 1} s (inclusive), with the length of
-	 * {@link CablecarPresets#sectionLengthMeters}. A line without a rope speed is not checked; a section whose time is not
-	 * positive (reported by the caller) or whose length is not finite and positive is skipped. Also used by the cost model,
-	 * which logs the problems on a reanalysis.
+	 * {@link CablecarPresets#sectionLengthMeters}. A line without a rope speed, or with one that is not above 0 (the
+	 * expansion refuses it, {@link Code#TECHNOLOGY}), is not checked; a section whose time is not positive (reported by the
+	 * caller) or whose length is not finite and positive is skipped. Also used by the cost model, which logs the problems on
+	 * a reanalysis.
 	 */
 	public static List<ValidationProblem> travelTimeProblems(CablecarSpecification spec, Line line) {
 		OptionalDouble ropeSpeed = CablecarPresets.ropeSpeedMps(spec, line);
 		List<ValidationProblem> problems = new ArrayList<>();
-		if (ropeSpeed.isEmpty()) {
+		if (ropeSpeed.isEmpty() || !(ropeSpeed.getAsDouble() > 0)) {
 			return problems;
 		}
 		double v = ropeSpeed.getAsDouble();

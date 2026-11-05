@@ -259,8 +259,8 @@ public final class CostModel {
 				}
 				for (ValidationProblem p : CablecarScenarioValidator.travelTimeProblems(spec, line)) {
 					// a reanalysis builds the model without the validator; a new run refuses the line
-					LOG.warn("cable car line {}: {}; a new run refuses this (validation code TRAVEL_TIME), the costs take the rope speed of the technology",
-							line.id(), p.message());
+					LOG.warn("cable car {}: {}; a new run refuses this (validation code TRAVEL_TIME), the costs take the rope speed of the technology",
+							p.location(), p.message());
 				}
 				String technology = costTechnology(line);
 				if (technology == null) {
