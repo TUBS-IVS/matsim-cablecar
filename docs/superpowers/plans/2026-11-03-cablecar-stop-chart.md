@@ -995,9 +995,9 @@ Expected: the log ends with `iteration 100 re-analysed`, and `target/acceptance/
 
 **Model:** Haiku · **Effort:** `low`
 
-- [ ] **Step 1: Ask the owner** whether to push `feat/feeder-chart` and open the PR against `main`. Wait for an explicit yes. Without it, stop here.
-- [ ] **Step 2: Push.** Run `git push -u origin feat/feeder-chart`.
-- [ ] **Step 3: Open the PR.** Write the body to a scratch file and run:
+- [x] **Step 1: Ask the owner** whether to push `feat/feeder-chart` and open the PR against `main`. Wait for an explicit yes. Without it, stop here.
+- [x] **Step 2: Push.** Run `git push -u origin feat/feeder-chart`.
+- [x] **Step 3: Open the PR.** Write the body to a scratch file and run:
 
 ```bash
 gh pr create --repo TUBS-IVS/matsim-cablecar --base main --head feat/feeder-chart \
@@ -1011,8 +1011,8 @@ The body holds:
 
 It ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
-- [ ] **Step 4: Switch Auto-fix on.** Call `mcp__ccd_pr__set_monitor` with the PR URL and `auto_fix` and `address_comments` true. If the app refuses, say so in one sentence and do not ask again.
-- [ ] **Step 5: Let CI decide.** CI on the PR is the verify gate. Fix every failure in the branch and push.
+- [x] **Step 4: Switch Auto-fix on.** Call `mcp__ccd_pr__set_monitor` with the PR URL and `auto_fix` and `address_comments` true. If the app refuses, say so in one sentence and do not ask again.
+- [x] **Step 5: Let CI decide.** CI on the PR is the verify gate. Fix every failure in the branch and push.
 
 ---
 
@@ -1020,11 +1020,11 @@ It ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
 
 **Model:** Fable · **Effort:** `xhigh`
 
-- [ ] **Step 1: Review the whole branch on Fable.** The review covers:
+- [x] **Step 1: Review the whole branch on Fable.** The review covers:
   - `git diff main...feat/feeder-chart` against the spec and this plan;
   - correctness of the matching and the scaling;
   - the tests of the Review Focus;
   - the anti-goals of §2.3;
   - the acceptance PNGs against the mockups.
-- [ ] **Step 2: Fix every finding in the branch, minor ones too.** Run the affected tests with `./mvnw -o -q test -Dtest=...`, push, and let CI decide. Answer review comments with `Fixed in <sha>:` or `Rejected: <reason>`.
-- [ ] **Step 3: Give the owner the merge command,** for example `gh pr merge <number> --repo TUBS-IVS/matsim-cablecar --merge`. Merging is the owner's action.
+- [x] **Step 2: Fix every finding in the branch, minor ones too.** Run the affected tests with `./mvnw -o -q test -Dtest=...`, push, and let CI decide. Answer review comments with `Fixed in <sha>:` or `Rejected: <reason>`.
+- [x] **Step 3: Give the owner the merge command,** for example `gh pr merge <number> --repo TUBS-IVS/matsim-cablecar --merge`. Merging is the owner's action.
