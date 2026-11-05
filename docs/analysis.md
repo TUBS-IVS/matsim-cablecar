@@ -115,7 +115,7 @@ One row per completed or censored boarding (not written with `cablecar.writePass
 | `los` | Flesser grade of the wait; for boarded passengers of trips under 60 min and for censored people. |
 | `state` | `BOARDED`, `WAITING_AT_END` or `IN_SERVICE_AT_END`. |
 | `censored` | `true` for `WAITING_AT_END` and `IN_SERVICE_AT_END` (the wait is a minimum), else `false`. |
-| `feeder` | How the person came to the queue: the transit line of the nearest transit ride before it in the same trip, otherwise the mode of the leg directly before it (normally `walk`). `unknown` if the queue entry has no open trip. For a boarded passenger this is the access category of the ride. |
+| `feeder` | How the person came to the queue: the transit line of the nearest transit ride before it in the same trip, otherwise the mode of the leg directly before it (normally `walk`). `unknown` if the queue entry has no open trip, if the trip has no leg before the cable car leg, or, for a companion, if the agent had no queue entry at that stop in the trip. For a boarded passenger this is the access category of the ride. |
 | `feederVehicle` | The transit vehicle of that ride; empty unless `feeder` is a transit line. |
 | `feederLeft` | Time the person left that vehicle, in seconds; empty unless `feeder` is a transit line. |
 
@@ -297,7 +297,7 @@ The daily costs and the hourly energy of the lines (design section 12). `cableca
 
 ### `cablecar_feeder_arrivals.csv`
 
-One row per boarding stop and pt visit at one of its feeder stops, ordered by line, route, station and arrival. It is the table behind the timetable strip of [the stop chart](#the-stop-chart). A boarding stop is a stop of a cable car route with a boarding window.
+One row per boarding stop and pt visit at one of its feeder stops, in the order of the specification's routes and their boarding stops, then by arrival, feeder stop and vehicle. It is the table behind the timetable strip of [the stop chart](#the-stop-chart). A boarding stop is a stop of a cable car route with a boarding window.
 
 | Column | Meaning |
 |---|---|
@@ -313,7 +313,7 @@ One row per boarding stop and pt visit at one of its feeder stops, ordered by li
 
 **Visits.** A visit starts with the arrival of a transit vehicle at a feeder stop and ends with its departure from there. A vehicle that arrives twice has two visits. The line and route come from the vehicle's latest `TransitDriverStartsEvent`; a vehicle without one takes them from the schedule, and the log counts both.
 
-**Transferring.** A person transfers at a visit if the person entered the queue of the boarding stop (boarded or not), the `feeder` is a transit line, the `feederVehicle` is the visiting vehicle, and `feederLeft` lies within the visit, from arrival to departure inclusive. A leave counts at one visit at most: the vehicle's latest visit at a feeder stop of this boarding stop that arrived at or before the leave, if the leave lies inside it. An open visit holds every leave from its arrival on, so a person still waiting at the end counts. A visit at a stop that feeds two boarding stops has its own count for each. Each analysed iteration logs one INFO line with the number of transit-fed queue entries that matched no visit, for example after a transfer from a stop outside the radius.
+**Transferring.** A person transfers at a visit if the person entered the queue of the boarding stop (boarded or not), the `feeder` is a transit line, the `feederVehicle` is the visiting vehicle, and `feederLeft` lies within the visit, from arrival to departure inclusive. A leave counts at one visit at most: the vehicle's latest visit at a feeder stop of this boarding stop that arrived at or before the leave, if the leave lies inside it. An open visit holds every leave from its arrival on. Entries still waiting or in service at the end count too. A visit at a stop that feeds two boarding stops has its own count for each. Each analysed iteration logs one INFO line with the number of transit-fed queue entries that matched no visit, for example after a transfer from a stop outside the radius.
 
 **Sample scaling.** Below `cablecar.sampleSize` 1 the counts are those of the full population. `alighting` is the simulated count times 1 / `cablecar.sampleSize` and is not rounded. `transferring` counts companions with their agent's feeder. In a sample `transferring` can therefore exceed `alighting`.
 
@@ -329,7 +329,7 @@ One row per boarding stop and pt visit at one of its feeder stops, ordered by li
 
 - A ride still on board at the end has the alighting station `unknown` in `cablecar_od.csv`, and no passenger-km.
 - A ride that alighted but whose trip had not ended has the egress category `unknown`.
-- A queue entry without an open trip has the feeder `unknown` in `cablecar_passengers.csv.gz`.
+- A queue entry has the feeder `unknown` in `cablecar_passengers.csv.gz` if it has no open trip, if its trip has no leg before the cable car leg, or, for a companion, if the agent had no queue entry at that stop in the trip.
 - A ride with no leg before it has the access category `unknown`, and one with no leg after it has the egress category `unknown`.
 - The mode before is `unknown` if the trip did not exist in the baseline (the first iteration, or the reference run's trips).
 

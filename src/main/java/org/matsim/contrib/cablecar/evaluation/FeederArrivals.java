@@ -115,8 +115,8 @@ public final class FeederArrivals implements PassengerRowSink {
 		for (BoardingStop stop : stops.boardingStops()) {
 			days.add(day(stop, visitsByStop, sampleSize, rows, tally));
 		}
-		LOG.info("Feeder arrivals: {} of {} transit-fed queue entries matched no pt visit at a feeder stop",
-				tally.unmatched, tally.transitFed);
+		LOG.info("Feeder arrivals: {} transit-fed queue entries, {} of them without a pt visit at a feeder stop",
+				tally.transitFed, tally.unmatched);
 		return new Result(List.copyOf(rows), List.copyOf(days));
 	}
 

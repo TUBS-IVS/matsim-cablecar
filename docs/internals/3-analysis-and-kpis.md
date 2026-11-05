@@ -45,7 +45,7 @@ Worked example used below: station `A`, cabin with 10 seats, one cabin every 120
 | `evaluation/CablecarDayWriter` | The seven day CSVs | `writeBoardings`, `writeWaits`, `writeSectionLoads`, `writeTransfers`, `writeOd`, `writeOperation`, `writeFeederArrivals` |
 | `evaluation/FeederArrivals` | Matches the queue entries to the visits: the feeder arrival rows and the data of the stop charts | `accept`, `finish` |
 | `evaluation/StopChart` | The two stop charts of a boarding stop | `write` |
-| `evaluation/CablecarCharts`, `ChartStyle` | All PNG charts | `writeStatsCharts`, `writeDayCharts`, `ChartStyle#save` |
+| `evaluation/CablecarCharts`, `ChartStyle` | All PNG charts | `writeStatsCharts`, `writeDayCharts`, `ChartStyle#save`, `ChartStyle#clock`, `ChartStyle#saveWithLogo` |
 | `evaluation/Csv` | CSV printer, number and time formats | `printer`, `number`, `time` |
 | `config/AnalysisSettings` | Immutable settings record read from the config | `of`, `DEFAULTS`, `checkBounds`, `checkBin` |
 | `events/CablecarEventsReaders` | Events reader that knows the two cablecar events | `createEventsReader` |
@@ -342,7 +342,7 @@ Seven tables describe one day: boardings and alightings every 15 minutes, waits 
 | `cablecar_section_loads.csv` | section and direction x hour | `line, route, section, fromStation, toStation, time, passengers, cabinRuns, seats, capacity, loadRatio` | per line first to last hour with a visit; gap rows: 0 passengers, the route's capacity, loadRatio 0; `loadRatio = passengers / capacity`, NaN if capacity 0 |
 | `cablecar_transfers.csv` | facility, side, category with rides > 0 | `line, route, station, stopFacility, side, category, rides` | per facility (in the order of the ride analysis): its `access` rows, then its `egress` rows, categories alphabetical |
 | `cablecar_od.csv` | route, from, to | `line, route, fromStation, toStation, rides, passengerKm` | order of the ride analysis |
-| `cablecar_feeder_arrivals.csv` | boarding stop x pt visit at one of its feeder stops | `line, route, station, stopFacility, feederStop, distance, transitLine, transitRoute, vehicle, arrival, departure, alighting, transferring` | by line, route, station, arrival; the rules and the consistency checks are in [analysis.md](../analysis.md#cablecar_feeder_arrivalscsv) |
+| `cablecar_feeder_arrivals.csv` | boarding stop x pt visit at one of its feeder stops | `line, route, station, stopFacility, feederStop, distance, transitLine, transitRoute, vehicle, arrival, departure, alighting, transferring` | in the order of the specification's routes and their boarding stops, then by arrival, feeder stop and vehicle; the rules and the consistency checks are in [analysis.md](../analysis.md#cablecar_feeder_arrivalscsv) |
 | `cablecar_operation.csv` | facility | `line, route, station, stopFacility, visits, full, headDidNotFit, sharingLimit, queueEmpty, terminus, leftWithFreeSeatsWhileWaiting, meanOccupancyAtDeparture, walkIn` | `walkIn` (reason `WALK_IN`) comes last so that the v1 columns keep their order |
 
 The section load ratio uses the nominal hourly capacity, not the seats of the visits, so a late hour with a single cabin cannot fake a peak.

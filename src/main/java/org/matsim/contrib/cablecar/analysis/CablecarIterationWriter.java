@@ -55,7 +55,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification;
  * files {@code cablecar_stats.csv}, {@code cablecar_station_stats.csv} and {@code cablecar_mode_shift.csv} are
  * rewritten; with {@code charts} on and a history of at least two iterations, the over-iteration charts follow;</li>
  * <li>in an iteration that is {@code writing}, the v1 files, the cabin trajectories, the vehicle animation and the seven day CSVs
- * (the new one, {@code cablecar_feeder_arrivals.csv}, lists the arrivals of pt vehicles at the feeder stops of the boarding
+ * (among them {@code cablecar_feeder_arrivals.csv}, which lists the arrivals of pt vehicles at the feeder stops of the boarding
  * stops, matched to the queue entries) are written, and with {@code charts} on the six day charts and the stop charts
  * {@code cablecar_stop_*.png} and {@code cablecar_stop_peak_*.png} of every boarding stop.</li>
  * </ul>

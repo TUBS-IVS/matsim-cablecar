@@ -424,7 +424,7 @@ These rules come from §5 and §9:
 
 - [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=CablecarRideAnalysisTest`. Expected: compilation fails, because `Feeder` and `feederOf` do not exist.
 - [x] **Step 3: Implement** the leg fields, the recording, the companion copy and `feederOf`. Document the feeder in the class comment.
-- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=CablecarRideAnalysisTest+CompanionAnalysisTest`. Expected: PASS, the existing tests included.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=CablecarRideAnalysisTest,CompanionAnalysisTest`. Expected: PASS, the existing tests included.
 - [x] **Step 5: Commit** with the message `analysis: record the feeder of every queue entry`.
 
 ---
@@ -621,9 +621,9 @@ These rules come from §5 and §9, per boarding stop B:
 
 `firstLine` and `parse` read through `IOUtils.getBufferedReader`, which unpacks `.gz`.
 
-- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=CablecarDayWriterTest+CablecarReportWriterTest`. Expected: compilation fails.
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=CablecarDayWriterTest,CablecarReportWriterTest`. Expected: compilation fails.
 - [x] **Step 3: Implement both writers.** In `CablecarIterationWriter.startIteration`, open the passengers file with `rides::feederOf`.
-- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=CablecarDayWriterTest+CablecarReportWriterTest+GridAnalysisTest`. Expected: PASS.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=CablecarDayWriterTest,CablecarReportWriterTest,GridAnalysisTest`. Expected: PASS.
 - [x] **Step 5: Regenerate the fingerprints on purpose (§6.4)**
   1. Run `./mvnw -o -q test -Dtest=AnalysisOutputInvarianceTest -Dcablecar.outputs.update=true`. It fails on purpose.
   2. Run `./mvnw -o -q test -Dtest=AnalysisOutputInvarianceTest`. Expected: PASS.
@@ -799,7 +799,7 @@ Where the spec differs from the spike, follow the spec:
 
 - [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=StopChartTest`. Expected: compilation fails.
 - [x] **Step 3: Implement `ChartStyle`'s additions and `StopChart`** following the port described above.
-- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=StopChartTest+CablecarChartsTest`. Expected: PASS.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=StopChartTest,CablecarChartsTest`. Expected: PASS.
 - [x] **Step 5: Look at the PNGs.** Open `3.cablecar_stop_L1_AC_A.png` and `3.cablecar_stop_peak_L1_AC_A.png` next to the mockups. Check:
   - the layout and the panel weights 2/3/3/2;
   - the colors by role;
@@ -900,9 +900,9 @@ The wiring follows §7 and §9:
 }
 ```
 
-- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=GridStopChartTest+CablecarReanalysisTest`. Expected: FAIL, because the files are missing.
+- [x] **Step 2: Run them and see them fail.** Run `./mvnw -o -q test -Dtest=GridStopChartTest,CablecarReanalysisTest`. Expected: FAIL, because the files are missing.
 - [x] **Step 3: Implement the wiring.**
-- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=GridStopChartTest+GridKpiTest+CablecarReanalysisTest+GridAnalysisTest`. Expected: PASS. `graphsOffWritesCsvsButNoCharts` and `writeAnalysisIntervalZeroWritesTheHistoryButNoAnalysisFiles` stay green unchanged, and they now cover the stop charts and the CSV as well.
+- [x] **Step 4: Run them and see them pass.** Run `./mvnw -o -q test -Dtest=GridStopChartTest,GridKpiTest,CablecarReanalysisTest,GridAnalysisTest`. Expected: PASS. `graphsOffWritesCsvsButNoCharts` and `writeAnalysisIntervalZeroWritesTheHistoryButNoAnalysisFiles` stay green unchanged, and they now cover the stop charts and the CSV as well.
 - [x] **Step 5: Regenerate the fingerprints on purpose.** Run the two commands of Task 5 Step 5. The diff adds exactly two lines, `ITERS/it.0/0.cablecar_feeder_arrivals.csv` and `ITERS/it.1/1.cablecar_feeder_arrivals.csv`, and changes nothing else.
 - [x] **Step 6: Commit** with the message `analysis: write the feeder arrivals and the stop charts in every analysis iteration`. The body explains the fingerprint lines.
 

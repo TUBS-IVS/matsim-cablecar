@@ -257,7 +257,7 @@ class FeederArrivalsTest {
 		List<Visit> visits = List.of(visit("FA", "bus_F_18", "feeder", "F", 27210, 27240, 2),
 				visit("DC", "bus_D_9", "direct", "D", 30600, Double.NaN, 0));
 		assertThat(infoLines(() -> arrivals.finish(visits, 1.0)))
-				.containsExactly("Feeder arrivals: 2 of 3 transit-fed queue entries matched no pt visit at a feeder stop");
+				.containsExactly("Feeder arrivals: 3 transit-fed queue entries, 2 of them without a pt visit at a feeder stop");
 	}
 
 	// --- helpers -------------------------------------------------------------------------------------------------

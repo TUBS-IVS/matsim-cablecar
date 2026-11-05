@@ -155,7 +155,8 @@ public final class FeederVisitAnalysis implements TransitDriverStartsEventHandle
 	/** The visits since startIteration, open ones included, by arrival, then stop id, then vehicle id; does not change the state. */
 	public List<Visit> finish() {
 		LOG.info("transit line of the {} feeder stop visits: {} from driver events, {} from the schedule (fallback); "
-				+ "{} dropped", visits.size(), linesFromDriverEvents, linesFromSchedule, droppedVisits);
+				+ "{} dropped, {} still open", visits.size(), linesFromDriverEvents, linesFromSchedule, droppedVisits,
+				openVisits.size());
 		if (droppedVisits > 0) {
 			LOG.warn("{} visits at feeder stops by vehicles without a driver event or a scheduled departure were dropped",
 					droppedVisits);
