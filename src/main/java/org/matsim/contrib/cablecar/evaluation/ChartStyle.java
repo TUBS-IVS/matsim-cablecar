@@ -21,6 +21,9 @@ package org.matsim.contrib.cablecar.evaluation;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.text.FieldPosition;
+import java.text.NumberFormat;
+import java.text.ParsePosition;
 import java.util.Locale;
 
 import org.apache.logging.log4j.LogManager;
@@ -47,7 +50,51 @@ public final class ChartStyle {
 	private static final Color[] LOS = { new Color(0, 128, 0), new Color(140, 200, 60), new Color(240, 210, 0),
 			new Color(250, 150, 30), new Color(220, 40, 30), new Color(130, 0, 20) };
 
+	/**
+	 * The categorical palette of the stop chart in fixed order (design 2026-11-03 section 8): blue, orange, aqua, yellow,
+	 * magenta, green, violet and red. The shown lines take the slots in order, then the access modes the next ones.
+	 */
+	static final Color[] PALETTE = { new Color(0x2a78d6), new Color(0xeb6834), new Color(0x1baf7a), new Color(0xeda100),
+			new Color(0xe87ba4), new Color(0x008300), new Color(0x6250d6), new Color(0xe34948) };
+
+	/** The chrome of the stop chart: background, text, gridlines and axis lines. */
+	static final Color SURFACE = new Color(0xfcfcfb), INK = new Color(0x0b0b0b), INK_SECONDARY = new Color(0x52514e),
+			GRIDLINE = new Color(0xe1e0d9), AXIS = new Color(0xc3c2b7);
+	/** Ticks without transfers and folded access modes (light), "other lines" and the mean wait (mid), the peak band. */
+	static final Color LIGHT_GRAY = new Color(0xc3c2b7), MID_GRAY = new Color(0xa8a69e), BAND = new Color(0xf0efea);
+
 	private ChartStyle() {
+	}
+
+	/**
+	 * Hours as a clock time {@code HH:MM}, cut to the minute (8.0425 h reads 08:02); hours above 24 stay, so 25.5 h reads
+	 * 25:30. A new instance per call, because {@link NumberFormat} is not thread-safe.
+	 */
+	static NumberFormat clock() {
+		return new Clock();
+	}
+
+	/**
+	 * Adds the MATSim logo and writes the drawn chart as a PNG, without changing its axes or colors. A chart that cannot
+	 * be drawn only logs a warning.
+	 */
+	static void saveWithLogo(JFreeChart drawn, String file, int width, int height) {
+		try {
+			ChartUtil util = new ChartUtil(drawn.getTitle() == null ? "" : drawn.getTitle().getText(), "", "") {
+				{
+					this.chart = drawn;
+				}
+
+				@Override
+				public JFreeChart getChart() {
+					return chart;
+				}
+			};
+			util.addMatsimLogo();
+			util.saveAsPng(file, width, height);
+		} catch (RuntimeException | LinkageError | InternalError e) {
+			LOG.warn("Could not draw the chart {}", file, e);
+		}
 	}
 
 	/** The color of the level of service {@code grade} (0 for A to 5 for F) as {@code #RRGGBB}, for views outside the charts, such as the dashboard. */
@@ -128,6 +175,26 @@ public final class ChartStyle {
 			chart.saveAsPng(file, width, height);
 		} catch (RuntimeException | LinkageError | InternalError e) {
 			LOG.warn("Could not draw the chart {}", file, e);
+		}
+	}
+
+	private static final class Clock extends NumberFormat {
+
+		@Override
+		public StringBuffer format(double hours, StringBuffer buffer, FieldPosition position) {
+			// the epsilon keeps 7 + 37 / 60.0 h, which is a hair below 457 min, at 07:37
+			long minutes = (long) Math.floor(hours * 60 + 1e-9);
+			return buffer.append(String.format(Locale.ROOT, "%02d:%02d", Math.floorDiv(minutes, 60), Math.floorMod(minutes, 60)));
+		}
+
+		@Override
+		public StringBuffer format(long hours, StringBuffer buffer, FieldPosition position) {
+			return format((double) hours, buffer, position);
+		}
+
+		@Override
+		public Number parse(String source, ParsePosition position) {
+			throw new UnsupportedOperationException("a clock time is only written");
 		}
 	}
 }

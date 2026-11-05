@@ -8,7 +8,7 @@ An events analysis measures the queue of every station and direction during the 
 
 `CablecarModule` also installs an events analysis. It reads the live event stream of every iteration and only observes, so it never changes boarding. It writes three groups of output:
 
-- **Per-iteration files** (the three v1 files, the cabin trajectories, the six day files and the two cost files of [One day in detail](#one-day-in-detail)) go into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. They are written in the first iteration, in the last iteration and in every `writeAnalysisInterval`-th iteration. `cablecar.writePassengerFile`, `writeTrajectories` and `writeVehicleAnimation` leave out the passenger file, the trajectories and the cabin animation one by one. The last iteration is the one the controller reports as last, so an early end by a termination criterion counts. `writeAnalysisInterval` 0 switches them off.
+- **Per-iteration files** (the three v1 files, the cabin trajectories, the seven day files and the two cost files of [One day in detail](#one-day-in-detail)) go into the iteration directory, for example `ITERS/it.0/0.cablecar_stations.csv`. They are written in the first iteration, in the last iteration and in every `writeAnalysisInterval`-th iteration. `cablecar.writePassengerFile`, `writeTrajectories` and `writeVehicleAnimation` leave out the passenger file, the trajectories and the cabin animation one by one. The last iteration is the one the controller reports as last, so an early end by a termination criterion counts. `writeAnalysisInterval` 0 switches them off.
 - **Over-iteration files** (`cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv`, see [Over the iterations](#over-the-iterations)) go into the output directory. They are written in every iteration, whatever `writeAnalysisInterval` is, and rewritten from the history of the run.
 - **Charts** follow `controller.createGraphsInterval`: they are drawn in the last iteration and in every n-th iteration, and 0 switches them off. The per-iteration charts are also drawn only in iterations that write per-iteration files.
 
@@ -114,7 +114,12 @@ One row per completed or censored boarding (not written with `cablecar.writePass
 | `tripDuration` | Duration of the trip; empty if the trip was still open at the end. |
 | `los` | Flesser grade of the wait; for boarded passengers of trips under 60 min and for censored people. |
 | `state` | `BOARDED`, `WAITING_AT_END` or `IN_SERVICE_AT_END`. |
-| `censored` | `true` for `WAITING_AT_END` and `IN_SERVICE_AT_END` (the wait is a minimum), else `false`. Last column. |
+| `censored` | `true` for `WAITING_AT_END` and `IN_SERVICE_AT_END` (the wait is a minimum), else `false`. |
+| `feeder` | How the person came to the queue: the transit line of the nearest transit ride before it in the same trip, otherwise the mode of the leg directly before it (normally `walk`). `unknown` if the queue entry has no open trip, if the trip has no leg before the cable car leg, or, for a companion, if the agent had no queue entry at that stop in the trip. For a boarded passenger this is the access category of the ride. |
+| `feederVehicle` | The transit vehicle of that ride; empty unless `feeder` is a transit line. |
+| `feederLeft` | Time the person left that vehicle, in seconds; empty unless `feeder` is a transit line. |
+
+A companion has the feeder of its agent. A person who still waits or is in service at the end has a feeder too. The three feeder columns come last, so a reader that selects columns by name is not affected. The file keeps the rows of the iteration in memory and writes them when it is closed after the mobsim, so the feeder columns are complete.
 
 ## Over the iterations
 
@@ -209,7 +214,7 @@ The charts are in the output directory, 800 × 600 px, one per line. `<line>` is
 
 ## One day in detail
 
-Six files and six charts describe the day of one iteration. They are in `ITERS/it.N/` with the prefix `N.`, for example `ITERS/it.0/0.cablecar_boardings.csv`, in the iterations of `writeAnalysisInterval`. The charts also need `controller.createGraphsInterval`.
+Seven files, six line charts and two charts per boarding stop describe the day of one iteration. They are in `ITERS/it.N/` with the prefix `N.`, for example `ITERS/it.0/0.cablecar_boardings.csv`, in the iterations of `writeAnalysisInterval`. The charts also need `controller.createGraphsInterval`.
 
 Charts over the iterations leave a gap where a value is empty (NaN): the line breaks instead of joining the neighbours. Time columns are `HH:MM:SS` and give the start of the bin. Boardings and waits use bins of `cablecar.evaluation.binMinutes` (15 min by default), section loads use bins of 1 h. For each line, the rows run without gaps over the line's range of bins; a bin without events has zero counts and empty waits. The range differs by file:
 
@@ -290,12 +295,41 @@ One row per facility. It has no chart.
 
 The daily costs and the hourly energy of the lines (design section 12). `cablecar_costs.csv` has one row per cable car line and per other transit line that ran, with the cost components, vehicle-km, vehicle-hours, passengers, cost per passenger and per passenger-km, kWh, fare revenue and the share of the total that rests on unsourced parameters; `cablecar_energy.csv` has one row per cable car line and clock hour. Every column, formula and default is on the [Costs](costs.md#output-files) page. Both files are written in the same iterations as the other day files, and not at all with `cablecar.analysis` off. A run without a cable car writes `cablecar_costs.csv` for its buses.
 
+### `cablecar_feeder_arrivals.csv`
+
+One row per boarding stop and pt visit at one of its feeder stops, in the order of the specification's routes and their boarding stops, then by arrival, feeder stop and vehicle. It is the table behind the timetable strip of [the stop chart](#the-stop-chart). A boarding stop is a stop of a cable car route with a boarding window.
+
+| Column | Meaning |
+|---|---|
+| `line`, `route`, `station`, `stopFacility` | The cable car boarding stop. |
+| `feederStop` | The transit stop facility of the visit. |
+| `distance` | Beeline from the station to the feeder stop, in whole metres. |
+| `transitLine`, `transitRoute`, `vehicle` | The visiting vehicle and its line and route. |
+| `arrival`, `departure` | `HH:MM:SS`; hours can exceed 24. A visit still open at the end of the iteration has an empty `departure`. |
+| `alighting` | Persons who left the vehicle during the visit, drivers excluded. |
+| `transferring` | Persons of the visit who entered the queue of this boarding stop. |
+
+**Feeder stops.** A feeder stop of a boarding stop is a transit stop facility that another transit line than the stop's own serves and that lies within `transitRouter.maxBeelineWalkConnectionDistance` of the station, beeline and inclusive. This is the distance within which the router lets people transfer, so every transfer it can produce starts at a feeder stop. Stops of other cable car lines count like bus stops. There is no extra parameter, see [Other MATSim settings](configuration.md#other-matsim-settings).
+
+**Visits.** A visit starts with the arrival of a transit vehicle at a feeder stop and ends with its departure from there. A vehicle that arrives twice has two visits. The line and route come from the vehicle's latest `TransitDriverStartsEvent`; a vehicle without one takes them from the schedule, and the log counts both. Visits of the boarding stop's own line are left out.
+
+**Transferring.** A person transfers at a visit if the person entered the queue of the boarding stop (boarded or not), the `feeder` is a transit line, the `feederVehicle` is the visiting vehicle, and `feederLeft` lies within the visit, from arrival to departure inclusive. A leave counts at one visit at most: the vehicle's latest visit at a feeder stop of this boarding stop that arrived at or before the leave, if the leave lies inside it. An open visit holds every leave from its arrival on. Entries still waiting or in service at the end count too. A visit at a stop that feeds two boarding stops has its own count for each. Each analysed iteration logs one INFO line with the number of transit-fed queue entries that matched no visit, for example after a transfer from a stop outside the radius.
+
+**Sample scaling.** Below `cablecar.sampleSize` 1 the counts are those of the full population. `alighting` is the simulated count times 1 / `cablecar.sampleSize` and is not rounded. `transferring` counts companions with their agent's feeder. In a sample `transferring` can therefore exceed `alighting`.
+
+**Consistency.** For a boarding stop whose feeders all lie within the radius:
+
+- the `transferring` of its rows add up to its queue entries with a transit line as `feeder`, boarded or not;
+- for the entries that boarded, they add up to the rides with access side and a transit line as category in `cablecar_transfers.csv`;
+- its queue entries by origin in the stop chart add up to its `queueEntries` in `cablecar_queue_per_minute.csv`.
+
 ### The `unknown` categories
 
 `unknown` is a value, never a dropped row:
 
 - A ride still on board at the end has the alighting station `unknown` in `cablecar_od.csv`, and no passenger-km.
 - A ride that alighted but whose trip had not ended has the egress category `unknown`.
+- A queue entry has the feeder `unknown` in `cablecar_passengers.csv.gz` if it has no open trip, if its trip has no leg before the cable car leg, or, for a companion, if the agent had no queue entry at that stop in the trip.
 - A ride with no leg before it has the access category `unknown`, and one with no leg after it has the egress category `unknown`.
 - The mode before is `unknown` if the trip did not exist in the baseline (the first iteration, or the reference run's trips).
 
@@ -311,6 +345,30 @@ The charts are in the same directory, 1024 × 768 px, one per line, with the tit
 | `cablecar_section_loads_<line>.png` | Passengers per hour, one series per section and direction, with a dashed marker per distinct nominal capacity of the line's routes. |
 | `cablecar_transfers_<line>.png` | Horizontal stacked bars in %: for each station one bar for access (boarding) and one for egress (alighting), by category. At most eight categories; the rest are folded into `other`. |
 | `cablecar_los_<line>.png` | Horizontal stacked bars in %: LOS A to F per boarding facility, one bar for the day and one for the peak hour. The grade of the waiting area is part of the bar label. |
+
+### The stop chart
+
+Every boarding stop gets two charts: `cablecar_stop_<line>_<route>_<station>.png` for the service day and `cablecar_stop_peak_<line>_<route>_<station>.png` for the peak hour with a third of its length before and after it, for example `cablecar_stop_L1_NS_M.png`. Both are 1024 × 1120 px. The peak chart is missing for a stop without a queue entry, because that stop has no peak hour. The title ends in `, it.N`, with `, peak hour` before it in the peak chart. The subtitle gives the boardings, the mean and the longest wait, the most people waiting, and the cabin size and headway.
+
+![Stop chart of boarding stop M, route NS, Sioux Falls stress run](img/stop-chart-siouxfalls-stress.png)
+
+The chart shows stop M, route NS, of the Sioux Falls stress run: line L1, 2-seat cabins every 60 s, iteration 100.
+
+Four panels share one time axis in clock times:
+
+| Panel | Content |
+|---|---|
+| `pt arrivals` | One row per shown line. A tick marks every visit of the line at a feeder stop of this boarding stop, at its arrival. A visit without transferring persons is a short light-gray tick. A visit with transferring persons is a tick in the line's color, higher the more persons transfer. The scale is the stop's largest count of the day, the same in both charts, and the largest ticks carry their count. A stop without feeder stops keeps the panel and says `no pt stop within` the radius. |
+| `entering the queue` | Stacked bars of the queue entries per bin, by origin: a feeder line, `other lines`, or the access mode (`on foot` for `walk`); the legend reads `from <line>`, `from other lines`. A line over the bars gives the persons who boarded in the bin. A dashed marker gives the nominal capacity of a bin (`capacity` *k* `places per` bin): cabin capacity times the departures per bin. |
+| `persons waiting` | The persons waiting per minute, with the maximum labeled. The peak hour is a light band behind all panels. |
+| `wait [min]` | The longest wait (dark line) and the mean wait (gray line) of the persons who entered the queue in the bin, with dashed LOS markers up to the class of the longest wait. |
+
+**How to read it.** A tick is a pt arrival, and its height is the number of persons who step from that vehicle to this stop. Where the bars rise above the capacity marker, more people enter the queue than the cabins can take in that bin. The queue then grows in the third panel, and the waits in the fourth follow. Where the bars stay below the marker, the queue stays short. Compare the ticks with the bars to see whether a queue starts when a bus arrives.
+
+- **Bins.** The day chart uses 5-min bins and the peak chart 1-min bins. The wait panel uses 5-min bins in both. A wait bin without neighbours is drawn as a dot, and a bin without queue entries leaves a gap.
+- **Shown lines.** The lines with a visit at the feeder stops, ordered by their visits in the iteration, most first, ties by line id. The first six are shown by name. The others, and a feeder line without a visit at the feeder stops, fold into `other lines`. The order follows the visit counts of the iteration. A fixed schedule normally keeps it from one iteration to the next, so a line keeps its color (legend: `from <line>`, `from other lines`).
+- **Colors by role.** The shown lines take the palette slots in order. `other lines` is mid gray and a tick without transfer is light gray. `on foot` and other access modes take the slots after the shown lines, so their color depends on how many lines the stop shows. Modes beyond the eight slots, and `unknown`, fold into `other access` in light gray.
+- **Legends.** Each panel has its own legend. Items without data in the view are hidden.
 
 ## Re-analysing a finished run
 
@@ -329,6 +387,7 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 - **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run. The run id comes from the run's config: the tool reads `output_config.xml`, else the single `<runId>.output_config.xml` of the run directory; with none, or with more than one prefixed config (two runs in one directory), it stops and says how many it found.
 - **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run, unless `modeShiftBaselineTrips` names the trips of a reference run. The output config of a run holds the path as the run's config gave it, and the reanalysis resolves a relative path against the run directory, where `output_config.xml` lies. If no file is there, it stops before it writes anything and names the override: give the file with `--config:cablecar.evaluation[*=*].modeShiftBaselineTrips=<path>`, absolute or relative to the run directory.
 - **Settings.** The [analysis settings](configuration.md#parameter-set-evaluation) (the parameter set `cablecar.evaluation`, the output switches `writePassengerFile`, `writeTrajectories` and `writeVehicleAnimation`) are those of the run's `output_config.xml`, so the files equal the live ones. A `--config:<module>.<param>=<value>` argument overrides one, as for `RunCablecarSiouxFalls`, for example `--config:cablecar.evaluation[*=*].binMinutes=30` (a parameter set is addressed as `<module>.<type>[<selector>].<param>`; `[*=*]` selects the one set). The files then differ from the live ones on purpose. The effective config, overrides included, goes into the output directory as `[runId.]output_config.xml`, and the dashboard of the reanalysis reads its settings from there.
+- **Feeder arrivals and stop charts.** The reanalysis writes `cablecar_feeder_arrivals.csv` and the stop charts too, from the same events.
 - **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.
 
 ## Comparison with Flesser, Shalaby & Friedrich (2024)

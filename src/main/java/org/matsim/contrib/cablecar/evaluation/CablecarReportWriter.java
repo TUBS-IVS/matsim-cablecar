@@ -23,10 +23,12 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 import org.apache.commons.csv.CSVPrinter;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRow;
 import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis.PassengerRowSink;
+import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.Feeder;
 import org.matsim.contrib.cablecar.evaluation.CablecarEvaluator.StationEvaluation;
 import org.matsim.contrib.cablecar.evaluation.StationMeasures.MinuteStats;
 
@@ -54,7 +56,8 @@ public final class CablecarReportWriter {
 			"losA", "losB", "losC", "losD", "losE", "losF", "waitingInside", "waitingOutside" };
 
 	static final String[] PASSENGER_COLUMNS = { "person", "station", "route", "stopFacility", "vehicle", "queueEntry",
-			"serviceStart", "serviceEnd", "boarded", "cabinDeparture", "wait", "tripDuration", "los", "state", "censored" };
+			"serviceStart", "serviceEnd", "boarded", "cabinDeparture", "wait", "tripDuration", "los", "state", "censored",
+			"feeder", "feederVehicle", "feederLeft" };
 
 	private CablecarReportWriter() {
 	}
@@ -148,42 +151,66 @@ public final class CablecarReportWriter {
 		}
 	}
 
-	/** Opens the passengers file; each row is written as it arrives. Close it after the iteration. */
-	public static PassengerFile openPassengers(String file, String delimiter) {
+	/**
+	 * Creates the passengers file now and opens it for {@link PassengerFile#accept}. The rows are written when the file is
+	 * closed, after the mobsim, so each row's feeder from {@code feeders} is read then and is complete by that time. Close
+	 * it after the iteration.
+	 */
+	public static PassengerFile openPassengers(String file, String delimiter, Function<PassengerRow, Feeder> feeders) {
 		try {
-			return new PassengerFile(Csv.printer(file, delimiter, PASSENGER_COLUMNS));
+			return new PassengerFile(Csv.printer(file, delimiter, PASSENGER_COLUMNS), feeders);
 		} catch (IOException ex) {
 			throw new UncheckedIOException(ex);
 		}
 	}
 
-	/** A sink that writes {@link PassengerRow}s to {@code cablecar_passengers.csv.gz}. */
+	/**
+	 * A sink that writes {@link PassengerRow}s to {@code cablecar_passengers.csv.gz}. {@link #accept} keeps the row; {@link
+	 * #close} writes all kept rows in the order they were accepted, each with its feeder, and closes the file. The rows of
+	 * an iteration are kept in memory until {@link #close}, so the memory grows with the passenger rows; this is needed
+	 * because the feeders are only complete after the mobsim.
+	 */
 	public static final class PassengerFile implements PassengerRowSink, AutoCloseable {
 
 		private final CSVPrinter out;
+		private final Function<PassengerRow, Feeder> feeders;
+		private final List<PassengerRow> rows = new ArrayList<>();
+		private boolean closed;
 
-		private PassengerFile(CSVPrinter out) {
+		private PassengerFile(CSVPrinter out, Function<PassengerRow, Feeder> feeders) {
 			this.out = out;
+			this.feeders = feeders;
 		}
 
+		/** Keeps the row until {@link #close}. */
 		@Override
 		public void accept(PassengerRow r) {
-			try {
-				out.printRecord(r.person(), r.station(), r.route(), r.stopFacility(), r.vehicle() == null ? "" : r.vehicle(),
-						Csv.number(r.queueEntry()), Csv.number(r.serviceStart()), Csv.number(r.serviceEnd()), Csv.number(r.boarded()),
-						Csv.number(r.cabinDeparture()), Csv.number(r.waitTime()), Csv.number(r.tripDuration()),
-						r.los() == null ? "" : r.los(), r.state().name(), r.censored());
-			} catch (IOException ex) {
-				throw new UncheckedIOException(ex);
+			if (closed) {
+				throw new IllegalStateException("The passengers file is closed.");
 			}
+			rows.add(r);
 		}
 
+		/** Writes the kept rows with their feeders and closes the file. Only the first call has an effect. */
 		@Override
 		public void close() {
-			try {
-				out.close();
+			if (closed) {
+				return;
+			}
+			closed = true;
+			try (CSVPrinter printer = out) {
+				for (PassengerRow r : rows) {
+					Feeder feeder = feeders.apply(r);
+					printer.printRecord(r.person(), r.station(), r.route(), r.stopFacility(), r.vehicle() == null ? "" : r.vehicle(),
+							Csv.number(r.queueEntry()), Csv.number(r.serviceStart()), Csv.number(r.serviceEnd()), Csv.number(r.boarded()),
+							Csv.number(r.cabinDeparture()), Csv.number(r.waitTime()), Csv.number(r.tripDuration()),
+							r.los() == null ? "" : r.los(), r.state().name(), r.censored(),
+							feeder.category(), feeder.vehicle() == null ? "" : feeder.vehicle().toString(), Csv.number(feeder.left()));
+				}
 			} catch (IOException ex) {
 				throw new UncheckedIOException(ex);
+			} finally {
+				rows.clear();
 			}
 		}
 	}

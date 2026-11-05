@@ -31,6 +31,7 @@ import org.matsim.contrib.cablecar.analysis.CablecarEventsAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarOperationAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis;
 import org.matsim.contrib.cablecar.analysis.CablecarTrajectoryExporter;
+import org.matsim.contrib.cablecar.analysis.FeederVisitAnalysis;
 import org.matsim.contrib.cablecar.analysis.MobsimEndTime;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
@@ -61,12 +62,14 @@ import org.matsim.core.controler.listener.StartupListener;
  * It activates cable car operations: binds the specification, the service index and the keyed service time draws, and
  * installs {@link CablecarQSimModule} as an overriding QSim module. It also binds the analyses as singleton event
  * handlers (the events analysis of the stations, {@link CablecarRideAnalysis} for rides and trips and
- * {@link CablecarOperationAnalysis} for cabin runs and section loads), likewise the trajectory exporter, and
+ * {@link CablecarOperationAnalysis} for cabin runs and section loads, {@link FeederVisitAnalysis} for the pt visits at the
+ * feeder stops), likewise the trajectory exporter, and
  * {@link CablecarAnalysisListener}, if {@code cablecar.analysis} is on (the default). Whatever that switch says, the
  * geometry is written at startup by {@link org.matsim.contrib.cablecar.geometry.CablecarGeometryListener}, and so is
  * the expanded specification, {@code output_cablecar.xml}, by {@link CablecarSpecificationListener}. The listener writes the over-iteration KPI files in every iteration and their
  * charts when {@code controller.createGraphsInterval} allows; in the iterations that {@code writeAnalysisInterval}
- * selects it writes the v1 analysis files, the trajectories and the per-iteration KPI files and charts. It also installs
+ * selects it writes the v1 analysis files, the trajectories, the seven day CSVs (the last is {@code cablecar_feeder_arrivals.csv})
+ * and the per-iteration KPI files and charts, among them the stop charts. It also installs
  * {@link FareModule} (it binds nothing with the fare off) and {@link RaptorOccupancyFixModule} (active with capacity
  * constraints only), so that a cable car run needs no other cable car module. It installs neither SBB's transit module nor
  * SBB's engine in the QSim; {@link Cablecar#install} does both. {@code Cablecar.install} adds this module itself, so a runner
@@ -112,6 +115,8 @@ public final class CablecarModule extends AbstractModule {
 		addEventHandlerBinding().to(CablecarRideAnalysis.class);
 		bind(CablecarOperationAnalysis.class).in(Singleton.class);
 		addEventHandlerBinding().to(CablecarOperationAnalysis.class);
+		bind(FeederVisitAnalysis.class).in(Singleton.class);
+		addEventHandlerBinding().to(FeederVisitAnalysis.class);
 		bind(CablecarTrajectoryExporter.class).in(Singleton.class);
 		addEventHandlerBinding().to(CablecarTrajectoryExporter.class);
 		bind(MobsimEndTime.class).in(Singleton.class);

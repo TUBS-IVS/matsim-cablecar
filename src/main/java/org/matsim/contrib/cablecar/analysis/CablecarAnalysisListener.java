@@ -35,7 +35,7 @@ import org.matsim.core.controler.listener.IterationStartsListener;
 /**
  * Orchestrates the cable car analysis (design §6, §7). The geometry is not written here but at startup by
  * {@link org.matsim.contrib.cablecar.geometry.CablecarGeometryListener}. In every iteration it starts and finishes the
- * events, ride and operation analyses, evaluates the stations and computes the KPIs of the iteration; the analyses only
+ * events, ride, operation and feeder visit analyses, evaluates the stations and computes the KPIs of the iteration; the analyses only
  * observe. Then:
  * <ul>
  * <li>in every iteration, whatever {@code writeAnalysisInterval} is, it adds the KPIs to the history, which starts at
@@ -44,10 +44,11 @@ import org.matsim.core.controler.listener.IterationStartsListener;
  * <li>if the charts are active ({@code controller.createGraphsInterval}, see {@link OutputGates#chartsActive}) and the
  * history has at least two iterations, it draws the over-iteration charts {@code cablecar_stats_*_<line>.png};</li>
  * <li>in the iterations that write outputs, it writes the v1 files (stations, queue per minute, passengers), the cabin
- * trajectories and the six day CSVs ({@code cablecar_boardings}, {@code _waits}, {@code _section_loads},
- * {@code _transfers}, {@code _od}, {@code _operation}) and the two cost files ({@code cablecar_costs.csv},
- * {@code cablecar_energy.csv}, design section 12) into {@code ITERS/it.N}, and, if the charts are active, the six
- * day charts {@code cablecar_*_<line>.png}.</li>
+ * trajectories and the seven day CSVs ({@code cablecar_boardings}, {@code _waits}, {@code _section_loads},
+ * {@code _transfers}, {@code _od}, {@code _operation}, {@code _feeder_arrivals}) and the two cost files
+ * ({@code cablecar_costs.csv}, {@code cablecar_energy.csv}, design section 12) into {@code ITERS/it.N}, and, if the
+ * charts are active, the six day charts {@code cablecar_*_<line>.png} and the stop charts {@code cablecar_stop_*.png} and
+ * {@code cablecar_stop_peak_*.png}.</li>
  * </ul>
  * An iteration writes outputs if {@code writeAnalysisInterval > 0} and it is the first, the last one (as
  * {@link IterationStartsEvent#isLastIteration()} reports it, which includes an early end by a termination criterion)
@@ -63,13 +64,14 @@ public final class CablecarAnalysisListener implements IterationStartsListener, 
 
 	@Inject
 	CablecarAnalysisListener(CablecarEventsAnalysis analysis, CablecarRideAnalysis rides,
-			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, CablecarSpecification spec,
-			CostAnalysis costs, OutputDirectoryHierarchy io, Config config, MobsimEndTime mobsimEndTime,
+			CablecarOperationAnalysis operation, CablecarTrajectoryExporter trajectories, FeederVisitAnalysis visits,
+			CablecarSpecification spec, CostAnalysis costs, OutputDirectoryHierarchy io, Config config,
+			MobsimEndTime mobsimEndTime,
 			AnalysisSettings settings) {
 		this.mobsimEndTime = mobsimEndTime;
 		this.io = io;
 		this.config = config;
-		this.writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, spec, costs,
+		this.writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, visits, spec, costs,
 				config.global().getDefaultDelimiter(), new CablecarIterationWriter.Files() {
 					@Override
 					public String output(String name) {
@@ -80,7 +82,7 @@ public final class CablecarAnalysisListener implements IterationStartsListener, 
 					public String iteration(int iteration, String name) {
 						return io.getIterationFilename(iteration, name);
 					}
-				}, settings);
+				}, settings, ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getSampleSize());
 	}
 
 	@Override

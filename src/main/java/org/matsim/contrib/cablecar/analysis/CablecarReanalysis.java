@@ -70,7 +70,7 @@ import org.matsim.vehicles.MatsimVehicleReader;
  * transit schedule and transit vehicles of the run, the cable car specification ({@code output_cablecar.xml}, or for a
  * v1 run {@code cablecar.xml}) and the events file {@code ITERS/it.N/[runId.]N.events.xml[.gz|.zst]} of every iteration
  * asked for. It sends them through the same analyses and the same {@link CablecarIterationWriter} as the live run, so the
- * files equal the live files.
+ * files equal the live files, the feeder arrivals {@code cablecar_feeder_arrivals.csv} and the stop charts included.
  *
  * <p>
  * Every iteration asked for writes its per-iteration files into {@code it.N} of the output directory, and the
@@ -214,6 +214,7 @@ public final class CablecarReanalysis {
 		CablecarRideAnalysis rides = new CablecarRideAnalysis(index, scenario, settings);
 		CablecarOperationAnalysis operation = new CablecarOperationAnalysis(index, spec, scenario.getNetwork());
 		CablecarTrajectoryExporter trajectories = new CablecarTrajectoryExporter(index, spec, config);
+		FeederVisitAnalysis visits = new FeederVisitAnalysis(index, scenario);
 		// the costs: the run's cost file, the fare revenue from a fare handler whose money events go nowhere
 		CostParameters costParameters = readCostParameters(runDirectory, prefix);
 		TransitOperationAnalysis transit = new TransitOperationAnalysis(scenario);
@@ -230,7 +231,8 @@ public final class CablecarReanalysis {
 		PtFareHandler fareHandlerUsed = fareHandler;
 		CostAnalysis costs = new CostAnalysis(transit, costModel,
 				fareHandler == null ? FareRevenue.NONE : fareHandlerUsed::revenueByLine);
-		CablecarIterationWriter writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, spec, costs,
+		CablecarIterationWriter writer = new CablecarIterationWriter(analysis, rides, operation, trajectories, visits,
+				spec, costs,
 				config.global().getDefaultDelimiter(), new CablecarIterationWriter.Files() {
 					@Override
 					public String output(String name) {
@@ -241,7 +243,7 @@ public final class CablecarReanalysis {
 					public String iteration(int iteration, String name) {
 						return outputDirectory.resolve(DIRECTORY_ITERATION + iteration).resolve(names.iteration(iteration, name)).toString();
 					}
-				}, settings);
+				}, settings, group.getSampleSize());
 
 		int graphsInterval = config.controller().getCreateGraphsInterval();
 		for (int k = 0; k < iterations.size(); k++) {
@@ -257,6 +259,7 @@ public final class CablecarReanalysis {
 			events.addHandler(rides);
 			events.addHandler(operation);
 			events.addHandler(trajectories);
+			events.addHandler(visits);
 			events.addHandler(transit);
 			if (fareHandler != null) {
 				events.addHandler(fareHandler);
