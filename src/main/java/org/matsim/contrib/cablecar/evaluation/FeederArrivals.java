@@ -126,6 +126,9 @@ public final class FeederArrivals implements PassengerRowSink {
 		List<Located> located = new ArrayList<>();
 		for (FeederStop feederStop : stop.feederStops()) {
 			for (Visit visit : visitsByStop.getOrDefault(feederStop.facilityId(), List.of())) {
+				if (visit.line().equals(stop.route().transitLineId())) {
+					continue; // a facility shared with another line is a feeder stop, but the stop's own line does not feed it
+				}
 				located.add(new Located(visit, feederStop));
 			}
 		}

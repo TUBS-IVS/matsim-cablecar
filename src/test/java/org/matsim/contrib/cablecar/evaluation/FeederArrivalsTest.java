@@ -222,6 +222,22 @@ class FeederArrivalsTest {
 
 	/** Two visits in one arrival second, the zero-dwell one (FA) after the other (DA) by stop id: DA holds the leave. */
 	@Test
+	void visitsOfTheBoardingStopsOwnLineAreLeftOut() {
+		String own = stops.boardingStops().getFirst().route().transitLineId().toString();
+		feeders.put("p1", new Feeder(own, true, Id.createVehicleId("cc_own_1"), 27215));
+		bus("p2", "bus_F_18", 27215);
+		arrivals.accept(row("p1", "cc_AC_A", 27300, BOARDED));
+		arrivals.accept(row("p2", "cc_AC_A", 27310, BOARDED));
+		Result r = arrivals.finish(List.of(visit("FA", "cc_own_1", own, "own", 27210, 27240, 4),
+				visit("FA", "bus_F_18", "feeder", "F", 27210, 27240, 1)), 1.0);
+		assertThat(r.rows()).extracting(ArrivalRow::stopFacility, ArrivalRow::transitLine, ArrivalRow::transferring)
+				.containsExactly(tuple("cc_AC_A", "feeder", 1));
+		StopDay a = day(r, "cc_AC_A");
+		assertThat(a.rows()).containsExactly("feeder");
+		assertThat(a.ticks()).extracting(StripTick::row, StripTick::transferring).containsExactly(tuple(0, 1));
+	}
+
+	@Test
 	void aLeaveIsMatchedPastAZeroDwellVisitOfTheSameSecond() {
 		feeders.put("p1", new Feeder("direct", true, Id.createVehicleId("bus_X"), 120));
 		arrivals.accept(row("p1", "cc_AC_A", 200, BOARDED));
