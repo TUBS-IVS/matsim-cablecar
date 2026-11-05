@@ -107,9 +107,10 @@ class CostModelTest {
 
 	/**
 	 * Bonn, EU price level, the shipped MDG defaults except the capex: Bonn's own 155 M EUR x 1.1299 = 175,134,500 USD on
-	 * 3.8 km, and Bonn's own 26.5 installed cabins per km, so the cabin term is 0. 5 stations, 17 hours a day (06:00 to 23:00), 95 cabins, and a load of 864 persons an hour (432 each way, 15,000 a
-	 * day) on one section, which gives the 725 kW of the calibration anchor. "Operating" is everything but the capital, a year of
-	 * 365 days. Bonn's planning figure is 3.9 M EUR = 4,406,610 USD; the model is 2.7 % below it.
+	 * 3.8 km, and Bonn's own 26.5 installed cabins per km, so the cabin term is 0. 5 stations, 17 hours a day (06:00 to
+	 * 23:00), 95 cabins, and a load of 864 persons an hour (432 each way, 15,000 a day) on one section, which gives the 725 kW
+	 * of the calibration anchor. "Operating" is everything but the capital, a year of 365 days. Bonn's planning figure is
+	 * 3.9 M EUR = 4,406,610 USD; the model is 2.7 % below it.
 	 */
 	@Test
 	void bonnCheck() throws IOException {
@@ -291,8 +292,16 @@ class CostModelTest {
 		double spare = 1 + mdg.cabinSpareRatio().value();
 		double extraCapex = (1500 / 60.0 - 1000 / 60.0) * spare * mdg.cabinPrice().value();
 		int days = costs.finance().daysPerYear();
+		double interest = costs.finance().interestRate();
 		assertThat(f.fleet()).isCloseTo(1000 / 60.0 * spare, within(1e-9));
 		assertThat(s.fleet()).isCloseTo(1500 / 60.0 * spare, within(1e-9));
+		// the whole capital of the fast line: the capex at the blended factor plus the signed cabin term, 16.67 x 1.06 = 17.67
+		// installed cabins against 28.8 x 3 = 86.4 typical ones, at the cabin lifetime
+		double capex = mdg.capexPerKmAllIn().value() * 3;
+		double cabinCapex = mdg.cabinPrice().value() * (f.fleet() - mdg.referenceCabinsPerKm().value() * 3);
+		assertThat(cabinCapex).isNegative();
+		assertThat(f.capital()).isCloseTo((CostModel.blendedAnnuityFactor(mdg, interest) * capex
+				+ CostModel.annuityFactor(interest, mdg.cabinLifetimeYears().value()) * cabinCapex) / days, within(1e-6));
 		assertThat(s.capital() - f.capital()).isCloseTo(
 				CostModel.annuityFactor(costs.finance().interestRate(), mdg.cabinLifetimeYears().value()) * extraCapex / days, within(1e-6));
 		assertThat(s.maintenance() - f.maintenance())
@@ -325,35 +334,78 @@ class CostModelTest {
 		LineCosts sparse = new CostModel(costs).cablecar(
 				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, 200, 20, List.of(), Map.of()), 0).costs();
 		double cabinCapex = -10 * mdg.cabinPrice().value();
+		assertThat(sparse.capital()).isCloseTo((CostModel.blendedAnnuityFactor(mdg, costs.finance().interestRate()) * capex
+				+ CostModel.annuityFactor(costs.finance().interestRate(), mdg.cabinLifetimeYears().value()) * cabinCapex) / days,
+				within(1e-6));
+		assertThat(sparse.capital()).isLessThan(typical.capital());
 		assertThat(sparse.maintenance()).isCloseTo((mdg.maintenanceShareOfCapexPerYear().value() * capex
 				+ mdg.cabinMaintenanceShareOfPricePerYear().value() * cabinCapex) / days, within(1e-9));
 		assertThat(sparse.insurance()).isCloseTo(mdg.insuranceShareOfCapexPerYear().value() * (capex + cabinCapex) / days, within(1e-9));
 	}
 
-	/** Review focus 2: a line without cabins has a negative cabin term, but its capital, maintenance and insurance stay positive. */
+	/**
+	 * Review focus 2: a line without cabins has a negative cabin term, but its capital, maintenance and insurance stay
+	 * positive, in each of the eight shipped blocks.
+	 */
 	@Test
-	void aLineWithoutCabinsKeepsPositiveCapitalMaintenanceAndInsurance() {
-		LineCosts l = new CostModel(CostParametersReader.readDefaults()).cablecar(
-				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, 0, 0, List.of(), Map.of()), 0).costs();
-		assertThat(l.fleet()).isZero();
-		assertThat(l.capital()).isPositive();
-		assertThat(l.maintenance()).isPositive();
-		assertThat(l.insurance()).isPositive();
+	void aLineWithoutCabinsKeepsPositiveCapitalMaintenanceAndInsurance() throws IOException {
+		CostParameters us = CostParametersReader.readDefaults();
+		CostParameters eu = CostParametersReader.read(file("eu-defaults.xml",
+				"<costParameters currency=\"USD\" priceYear=\"2025\"><scenario cablecarPriceLevel=\"EU\"/></costParameters>"));
+		for (CostParameters costs : List.of(us, eu)) {
+			for (String technology : List.of("MDG", "BDG", "TDG", "TDG_TRI")) {
+				LineCosts l = new CostModel(costs).cablecar(
+						new CablecarInputs("L", technology, 1000, 2, 6 * 3600, 16 * 3600, 6.0, 0, 0, List.of(), Map.of()), 0).costs();
+				assertThat(l.fleet()).as(technology).isZero();
+				assertThat(l.capital()).as(technology).isPositive();
+				assertThat(l.maintenance()).as(technology).isPositive();
+				assertThat(l.insurance()).as(technology).isPositive();
+			}
+		}
 	}
 
-	/** The spec's parameter sets: an unsourced cabin price makes capital, maintenance and insurance unsourced. */
+	/**
+	 * The spec's parameter sets: an unsourced cabin price, density or spare ratio makes capital, maintenance and insurance
+	 * unsourced; the cabin lifetime only capital; the cabin maintenance rate only maintenance. The overhead follows
+	 * maintenance and insurance.
+	 */
 	@Test
 	void anUnsourcedCabinPriceMakesCapitalMaintenanceAndInsuranceUnsourced() throws IOException {
-		CostParameters costs = CostParametersReader.read(file("unsourced-cabin.xml", """
-				<costParameters currency="USD" priceYear="2025">
-					<cablecar technology="MDG" priceLevel="US">
-						<param name="cabinPrice" value="47545" unit="USD per cabin" status="unsourced" source="Unsourced: test"/>
-					</cablecar>
-				</costParameters>"""));
-		LineCosts l = new CostModel(costs).cablecar(
-				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, 400, 20, List.of(), Map.of()), 0).costs();
-		// at the US level the energy and the overhead are unsourced anyway; staff is the only component left that is not
-		assertThat(l.unsourcedShare()).isCloseTo((l.total() - l.staff()) / l.total(), within(1e-12));
+		// the US MDG block with its unsourced capex split and station auxiliaries marked derived, so that nothing but the
+		// flipped cabin parameter is unsourced
+		String sourcedBlock = """
+				<param name="structuresShare" value="0.6" unit="share" status="derived" source="test"/>
+				<param name="electromechanicalShare" value="0.25" unit="share" status="derived" source="test"/>
+				<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="derived" source="test"/>
+				<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="derived" source="test"/>
+				<param name="stationAuxKw" value="15" unit="kW per station" status="derived" source="test"/>
+				""";
+		CablecarInputs in = new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, 400, 20, List.of(), Map.of());
+		LineCosts sourced = new CostModel(CostParametersReader.read(file("sourced-cabins.xml", usMdg(sourcedBlock)))).cablecar(in, 0).costs();
+		assertThat(sourced.unsourcedShare()).isZero();
+
+		record Flip(String name, String value, String unit, boolean capital, boolean maintenance, boolean insurance) {
+		}
+		List<Flip> flips = List.of(new Flip("cabinPrice", "47545", "USD per cabin", true, true, true),
+				new Flip("referenceCabinsPerKm", "28.8", "installed cabins per km of line", true, true, true),
+				new Flip("cabinSpareRatio", "0.06", "share of the cabins in service", true, true, true),
+				new Flip("cabinLifetimeYears", "25", "years", true, false, false),
+				new Flip("cabinMaintenanceShareOfPricePerYear", "0.035", "share of the cabin price per year", false, true, false));
+		for (Flip flip : flips) {
+			String unsourcedParam = "<param name=\"" + flip.name() + "\" value=\"" + flip.value() + "\" unit=\"" + flip.unit()
+					+ "\" status=\"unsourced\" source=\"Unsourced: test\"/>\n";
+			LineCosts l = new CostModel(CostParametersReader.read(file("unsourced-" + flip.name() + ".xml",
+					usMdg(sourcedBlock + unsourcedParam)))).cablecar(in, 0).costs();
+			double expected = (flip.capital() ? l.capital() : 0) + (flip.maintenance() ? l.maintenance() : 0)
+					+ (flip.insurance() ? l.insurance() : 0) + (flip.maintenance() || flip.insurance() ? l.overhead() : 0);
+			assertThat(l.unsourcedShare()).as(flip.name()).isCloseTo(expected / l.total(), within(1e-12));
+		}
+	}
+
+	/** A cost file that overrides parameters of the US MDG block. */
+	private static String usMdg(String params) {
+		return "<costParameters currency=\"USD\" priceYear=\"2025\">\n<cablecar technology=\"MDG\" priceLevel=\"US\">\n" + params
+				+ "</cablecar>\n</costParameters>\n";
 	}
 
 	/**
@@ -620,8 +672,12 @@ class CostModelTest {
 				List.of(new Line(l.id(), l.cabinTypeId(), Optional.of("MDG"), l.sections(), l.routes())), spec.technologies());
 		assertThat(CablecarScenarioValidator.travelTimeProblems(mdg, mdg.lines().get(0))).isNotEmpty();
 
-		CostModel model = new CostModel(CostParametersReader.readDefaults(), mdg, scenario.getNetwork(),
-				scenario.getTransitSchedule(), scenario.getTransitVehicles(), 1.0);
+		List<String> warnings = new ArrayList<>();
+		CostModel model = LoggedWarnings.collect(CostModel.class, warnings, () -> new CostModel(CostParametersReader.readDefaults(),
+				mdg, scenario.getNetwork(), scenario.getTransitSchedule(), scenario.getTransitVehicles(), 1.0));
+		// the warning names the section and the rule, as the validator would
+		assertThat(warnings).filteredOn(m -> m.contains("TRAVEL_TIME")).singleElement().satisfies(m -> assertThat(m)
+				.contains("line L1, section AB").contains("travelTimeSeconds 60 ").contains("rope speed 6.0 m/s").contains("'MDG'"));
 		HourEnergy h = model.compute(List.of(new LineOperation("cablecar", "cc_L1", 1, 1, 99, 0, 0)), Map.of(), List.of(),
 				Map.of()).energy().getFirst().hour();
 
