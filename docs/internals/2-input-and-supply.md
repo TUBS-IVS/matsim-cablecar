@@ -480,7 +480,7 @@ Line (`checkLine`):
 
 | Code | Condition |
 |---|---|
-| `TRAVEL_TIME` | a section's `travelTimeSeconds` is not above 0 |
+| `TRAVEL_TIME` | a section's `travelTimeSeconds` is not above 0, or more than 1 s off the section's distance over the rope speed of the line's technology (`CablecarScenarioValidator#travelTimeProblems`, with `CablecarPresets#ropeSpeedMps` and `#sectionLengthMeters`) |
 | `WHOLE_SECONDS` | a positive section travel time that is not whole |
 | `MISSING_REFERENCE` | the line's cabin type is unknown |
 | `HEADWAY` (line) | the routes with positive headway have more than one distinct headway (a line runs at one headway all day; message lists each route's headway) |

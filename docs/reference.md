@@ -42,7 +42,7 @@ The validator reports every problem with a code and a location, for example `rou
 | `WHOLE_SECONDS` | An offset, `ropeCoupling`, `headwaySeconds`, `travelTimeSeconds`, `firstDeparture` or `lastDeparture` is not a whole second, or `lastDeparture < firstDeparture`. |
 | `HEADWAY` | `headwaySeconds <= 0`, or the routes of a line have different headways (a line runs at one headway). |
 | `ROUTE_DIRECTION` | Two routes of a line run in the same direction, from the same first to the same last station (a line has one route per direction). |
-| `TRAVEL_TIME` | `travelTimeSeconds <= 0` on a section. |
+| `TRAVEL_TIME` | `travelTimeSeconds <= 0` on a section, or more than 1 s off the section's distance over the rope speed of the line's technology. |
 | `ALIGHTING_BUDGET` | capacity x longest alighting duration > `alightingClose`. Everyone must be able to get off. |
 | `BOARDING_SUPPORT` | Longest boarding duration > `boardingClose - boardingOpen`. A queue head must fit into an empty cabin. |
 | `BOARDING_BUDGET` | Warning only, the run goes on: capacity x longest boarding duration > `boardingClose - boardingOpen`. A full cabin cannot board in the window. `CablecarScenarioValidator.warnings` reports it, and `CablecarSupplyBuilder.addCablecars` logs it. |

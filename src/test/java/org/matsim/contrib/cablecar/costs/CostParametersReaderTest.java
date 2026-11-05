@@ -306,6 +306,29 @@ class CostParametersReaderTest {
 		assertThat(messages).anyMatch(m -> m.contains("priceYear 2016"));
 	}
 
+	/** The cabin parameters of the spec table, the same at both price levels. */
+	@Test
+	void theCabinParametersHaveTheSpecValues() {
+		CostParameters costs = CostParametersReader.readDefaults();
+		for (PriceLevel level : PriceLevel.values()) {
+			List<CablecarCosts> blocks = List.of(costs.cablecar("MDG", level), costs.cablecar("BDG", level),
+					costs.cablecar("TDG", level), costs.cablecar("TDG_TRI", level));
+			assertThat(blocks).extracting(c -> c.cabinPrice().value()).containsExactly(47_545.0, 183_359.0, 319_173.0, 319_173.0);
+			assertThat(blocks).extracting(c -> c.cabinPrice().status())
+					.containsExactly(Status.DERIVED, Status.UNSOURCED, Status.DERIVED, Status.DERIVED);
+			assertThat(blocks).extracting(c -> c.referenceCabinsPerKm().value()).containsExactly(28.8, 22.4, 16.0, 16.0);
+			assertThat(blocks).extracting(c -> c.referenceCabinsPerKm().status())
+					.containsExactly(Status.DERIVED, Status.UNSOURCED, Status.DERIVED, Status.DERIVED);
+			for (CablecarCosts c : blocks) {
+				assertThat(c.cabinSpareRatio().value()).isEqualTo(0.06);
+				assertThat(c.cabinLifetimeYears().value()).isEqualTo(25.0);
+				assertThat(c.cabinLifetimeYears().status()).isEqualTo(Status.SOURCED);
+				assertThat(c.cabinMaintenanceShareOfPricePerYear().value()).isEqualTo(0.035);
+				assertThat(c.cabinMaintenanceShareOfPricePerYear().status()).isEqualTo(Status.SOURCED);
+			}
+		}
+	}
+
 	/** The cost parameters every cablecar block gives, for a technology that a user adds. */
 	private static final String COSTS_OF_A_TECHNOLOGY = """
 			<param name="capexPerKmAllIn" value="40000000" unit="USD/km" status="derived" source="test"/>
@@ -321,6 +344,11 @@ class CostParametersReaderTest {
 			<param name="insuranceShareOfCapexPerYear" value="0.002" unit="share per year" status="derived" source="test"/>
 			<param name="overheadShareOfDirectCosts" value="0.1" unit="share of direct costs" status="derived" source="test"/>
 			<param name="electricityPricePerKWh" value="0.13" unit="USD/kWh" status="derived" source="test"/>
+			<param name="cabinPrice" value="47545" unit="USD per cabin" status="derived" source="test"/>
+			<param name="referenceCabinsPerKm" value="28.8" unit="installed cabins per km of line" status="derived" source="test"/>
+			<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="test"/>
+			<param name="cabinLifetimeYears" value="25" unit="years" status="derived" source="test"/>
+			<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="derived" source="test"/>
 			""";
 
 	/** The inputs of the physics energy model, for a technology that a user adds. */
@@ -366,7 +394,7 @@ class CostParametersReaderTest {
 				COSTS_OF_A_TECHNOLOGY + KWH_PER_CABIN_HOUR));
 		assertThat(perCabinHour.cablecar("Y", PriceLevel.US).has(CostParameters.CABIN_MASS_KG)).isFalse();
 
-		// the 13 cost parameters alone: every physics input is missing, and named
+		// the 18 cost parameters alone: every physics input is missing, and named
 		List<String> noInputs = problems(userTechnology("x-costs-only.xml", "X", "", COSTS_OF_A_TECHNOLOGY));
 		assertThat(noInputs).hasSize(9).allMatch(m -> m.contains("cablecar X/US") && m.contains("missing parameter"));
 		for (String name : List.of("rollingResistanceBase", "rollingResistancePerMps", "driveEfficiency", "airDragShareOfRolling",
@@ -378,6 +406,10 @@ class CostParametersReaderTest {
 				.singleElement().satisfies(m -> assertThat(m).contains("'kwPerKmOfLine'").contains("energyMode kwPerKm"));
 		assertThat(problems(userTechnology("x-regen.xml", "X", "regeneration=\"true\"", COSTS_OF_A_TECHNOLOGY + PHYSICS_INPUTS)))
 				.singleElement().satisfies(m -> assertThat(m).contains("'regenEfficiency'").contains("regeneration"));
+		// a missing cabin parameter is named like any other cost parameter
+		assertThat(problems(userTechnology("y-cabin.xml", "Y", "energyMode=\"perCabinHour\"",
+				COSTS_OF_A_TECHNOLOGY.replaceAll("(?m)^.*\"cabinPrice\".*\\R", "") + KWH_PER_CABIN_HOUR)))
+				.singleElement().satisfies(m -> assertThat(m).contains("missing parameter 'cabinPrice'"));
 		// a missing cost parameter is named as before
 		assertThat(problems(userTechnology("y-staff.xml", "Y", "energyMode=\"perCabinHour\"",
 				COSTS_OF_A_TECHNOLOGY.replaceAll("(?m)^.*staffCostPerHour.*\\R", "") + KWH_PER_CABIN_HOUR)))

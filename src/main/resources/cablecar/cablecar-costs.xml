@@ -13,6 +13,11 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="cabinPrice" value="47545" unit="USD per cabin" status="derived" source="P2, R3, Telluride 2016: Doppelmayr option of 18 added cabins for about 638,000 USD (8 seats, step-up boarding) = 35,444 USD a cabin, times 1.3414 (CPI 2016 to 2025); a resort cabin, the only cabin price found"/>
+		<param name="referenceCabinsPerKm" value="28.8" unit="installed cabins per km of line" status="derived" source="R1: median of the seven MDG projects of the capex median (Ajaccio 11.3, Creteil Cable 1 23.3, Bonn 25.0, Cablebus line 2 28.8, Cablebus line 1 41.0, Berlin IGA 42.7, Mi Teleferico 44.3; range 11 to 44)"/>
+		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
+		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
+		<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="sourced" source="A2 Table B-13 col. 3: 35.0 per mille of the cabin purchase price a year (A3 Formblatt 7-3 field 12)"/>
 		<param name="stationStaffOnDuty" value="1.0" unit="persons per station and operating hour" status="sourced" source="A3 pdf p145 / printed p122: one person per station"/>
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a pdf p23-24 / printed p17: Wuppertal NKU 1.2 % for the ropeway technology; German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price (A2)"/>
@@ -40,6 +45,11 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="cabinPrice" value="183359" unit="USD per cabin" status="unsourced" source="Unsourced: midpoint of MDG and TDG"/>
+		<param name="referenceCabinsPerKm" value="22.4" unit="installed cabins per km of line" status="unsourced" source="Unsourced: midpoint of MDG and TDG"/>
+		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
+		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
+		<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="sourced" source="A2 Table B-13 col. 3: 35.0 per mille of the cabin purchase price a year (A3 Formblatt 7-3 field 12)"/>
 		<param name="stationStaffOnDuty" value="1.0" unit="persons per station and operating hour" status="sourced" source="A3 pdf p145 / printed p122: one person per station"/>
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a pdf p23-24 / printed p17: Wuppertal NKU 1.2 % for the ropeway technology; German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price (A2)"/>
@@ -67,6 +77,11 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="cabinPrice" value="319173" unit="USD per cabin" status="derived" source="A8a Table 1: Wuppertal vehicles 9,460 kEUR (2016) for 44 cabins = 215,000 EUR a cabin, times 1.4845 (USD 2025 per EUR 2016), without the risk and planning surcharges"/>
+		<param name="referenceCabinsPerKm" value="16.0" unit="installed cabins per km of line" status="derived" source="R1: median of Toulouse 5.6, Wuppertal 16.0, Koblenz 20.2"/>
+		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
+		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
+		<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="sourced" source="A2 Table B-13 col. 3: 35.0 per mille of the cabin purchase price a year (A3 Formblatt 7-3 field 12)"/>
 		<param name="stationStaffOnDuty" value="1.0" unit="persons per station and operating hour" status="sourced" source="A3 pdf p145 / printed p122: one person per station"/>
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a pdf p23-24 / printed p17: Wuppertal NKU 1.2 % for the ropeway technology; German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price (A2)"/>
@@ -94,6 +109,11 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="cabinPrice" value="319173" unit="USD per cabin" status="derived" source="A8a Table 1: the TDG value (design call, as for the capex)"/>
+		<param name="referenceCabinsPerKm" value="16.0" unit="installed cabins per km of line" status="derived" source="R1: the TDG value (design call, as for the capex)"/>
+		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
+		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
+		<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="sourced" source="A2 Table B-13 col. 3: 35.0 per mille of the cabin purchase price a year (A3 Formblatt 7-3 field 12)"/>
 		<param name="stationStaffOnDuty" value="1.0" unit="persons per station and operating hour" status="sourced" source="A3 pdf p145 / printed p122: one person per station"/>
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566; German wages are not converted (spec 12.1)"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a pdf p23-24 / printed p17: Wuppertal NKU 1.2 % for the ropeway technology; German 2016+ rows give 0.9-1.5 % per part, cabins 3.5 % of the cabin price (A2)"/>
@@ -121,6 +141,11 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="cabinPrice" value="47545" unit="USD per cabin" status="derived" source="P2, R3, Telluride 2016: Doppelmayr option of 18 added cabins for about 638,000 USD (8 seats, step-up boarding) = 35,444 USD a cabin, times 1.3414 (CPI 2016 to 2025); a resort cabin, the only cabin price found"/>
+		<param name="referenceCabinsPerKm" value="28.8" unit="installed cabins per km of line" status="derived" source="R1: median of the seven MDG projects of the capex median (Ajaccio 11.3, Creteil Cable 1 23.3, Bonn 25.0, Cablebus line 2 28.8, Cablebus line 1 41.0, Berlin IGA 42.7, Mi Teleferico 44.3; range 11 to 44)"/>
+		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
+		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
+		<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="sourced" source="A2 Table B-13 col. 3: 35.0 per mille of the cabin purchase price a year (A3 Formblatt 7-3 field 12)"/>
 		<param name="stationStaffOnDuty" value="4.0" unit="persons per station and operating hour" status="derived" source="N1, N2, N3, N4: fitted to the Portland and Mountain Village NTD cost (range 1.3-9); weakest value, +/- 50 % on operating cost"/>
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a: EU value kept; not confirmed for the US (Portland NTD 0.41 % is a contractor allocation, N3)"/>
@@ -148,6 +173,11 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="cabinPrice" value="183359" unit="USD per cabin" status="unsourced" source="Unsourced: midpoint of MDG and TDG"/>
+		<param name="referenceCabinsPerKm" value="22.4" unit="installed cabins per km of line" status="unsourced" source="Unsourced: midpoint of MDG and TDG"/>
+		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
+		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
+		<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="sourced" source="A2 Table B-13 col. 3: 35.0 per mille of the cabin purchase price a year (A3 Formblatt 7-3 field 12)"/>
 		<param name="stationStaffOnDuty" value="4.0" unit="persons per station and operating hour" status="derived" source="N1, N2, N3, N4: fitted to the Portland and Mountain Village NTD cost (range 1.3-9); weakest value, +/- 50 % on operating cost"/>
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a: EU value kept; not confirmed for the US (Portland NTD 0.41 % is a contractor allocation, N3)"/>
@@ -175,6 +205,11 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="cabinPrice" value="319173" unit="USD per cabin" status="derived" source="A8a Table 1: Wuppertal vehicles 9,460 kEUR (2016) for 44 cabins = 215,000 EUR a cabin, times 1.4845 (USD 2025 per EUR 2016), without the risk and planning surcharges"/>
+		<param name="referenceCabinsPerKm" value="16.0" unit="installed cabins per km of line" status="derived" source="R1: median of Toulouse 5.6, Wuppertal 16.0, Koblenz 20.2"/>
+		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
+		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
+		<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="sourced" source="A2 Table B-13 col. 3: 35.0 per mille of the cabin purchase price a year (A3 Formblatt 7-3 field 12)"/>
 		<param name="stationStaffOnDuty" value="4.0" unit="persons per station and operating hour" status="derived" source="N1, N2, N3, N4: fitted to the Portland and Mountain Village NTD cost (range 1.3-9); weakest value, +/- 50 % on operating cost"/>
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a: EU value kept; not confirmed for the US (Portland NTD 0.41 % is a contractor allocation, N3)"/>
@@ -202,6 +237,11 @@
 		<param name="electromechanicalLifetimeYears" value="25" unit="years" status="sourced" source="A2 pdf p18 / printed p15, Table B-19 row 181 (drive and technical equipment)"/>
 		<param name="vehiclesAndRopesShare" value="0.15" unit="share" status="unsourced" source="Unsourced split of the all-in capex"/>
 		<param name="vehiclesAndRopesLifetimeYears" value="15" unit="years" status="unsourced" source="Unsourced blend: German rows are cabins 25, track rope 30, haul rope 10 (A2 Tables B-15, B-19) and no split of the share exists, so the earlier 15 is kept"/>
+		<param name="cabinPrice" value="319173" unit="USD per cabin" status="derived" source="A8a Table 1: the TDG value (design call, as for the capex)"/>
+		<param name="referenceCabinsPerKm" value="16.0" unit="installed cabins per km of line" status="derived" source="R1: the TDG value (design call, as for the capex)"/>
+		<param name="cabinSpareRatio" value="0.06" unit="share of the cabins in service" status="derived" source="R1: London Emirates Air Line, 36 cabins, 34 in service: 36 / 34 - 1 = 5.9 %"/>
+		<param name="cabinLifetimeYears" value="25" unit="years" status="sourced" source="A2 Table B-15: cabins 25 years"/>
+		<param name="cabinMaintenanceShareOfPricePerYear" value="0.035" unit="share of the cabin price per year" status="sourced" source="A2 Table B-13 col. 3: 35.0 per mille of the cabin purchase price a year (A3 Formblatt 7-3 field 12)"/>
 		<param name="stationStaffOnDuty" value="4.0" unit="persons per station and operating hour" status="derived" source="N1, N2, N3, N4: fitted to the Portland and Mountain Village NTD cost (range 1.3-9); weakest value, +/- 50 % on operating cost"/>
 		<param name="staffCostPerHour" value="33.3" unit="USD/h" status="derived" source="C1: NTD Sioux Area Metro RY2023 operators 31.49 USD/h loaded, times CPI 1.0566"/>
 		<param name="maintenanceShareOfCapexPerYear" value="0.012" unit="share per year" status="derived" source="A8a: EU value kept; not confirmed for the US (Portland NTD 0.41 % is a contractor allocation, N3)"/>

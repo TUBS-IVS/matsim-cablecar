@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -53,6 +54,8 @@ import org.matsim.contrib.cablecar.costs.CostParameters.CablecarCosts;
 import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis.LineOperation;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
 import org.matsim.core.config.Config;
@@ -99,11 +102,12 @@ class CostModelTest {
 		assertThat(Math.abs(operating - NTD_OPERATING) / NTD_OPERATING).as("distance to the NTD value").isLessThan(0.005);
 		assertThat(c.staff()).isCloseTo(48_266 * 62.6, within(1e-6));
 		assertThat(c.insurance()).isZero();
+		assertThat(c.fleet()).isCloseTo(18 * (1 + costs.busType("diesel40ft_US").spareRatio().value()), within(1e-9));
 	}
 
 	/**
 	 * Bonn, EU price level, the shipped MDG defaults except the capex: Bonn's own 155 M EUR x 1.1299 = 175,134,500 USD on
-	 * 3.8 km. 5 stations, 17 hours a day (06:00 to 23:00), 95 cabins, and a load of 864 persons an hour (432 each way, 15,000 a
+	 * 3.8 km, and Bonn's own 26.5 installed cabins per km, so the cabin term is 0. 5 stations, 17 hours a day (06:00 to 23:00), 95 cabins, and a load of 864 persons an hour (432 each way, 15,000 a
 	 * day) on one section, which gives the 725 kW of the calibration anchor. "Operating" is everything but the capital, a year of
 	 * 365 days. Bonn's planning figure is 3.9 M EUR = 4,406,610 USD; the model is 2.7 % below it.
 	 */
@@ -113,6 +117,7 @@ class CostModelTest {
 				<costParameters currency="USD" priceYear="2025">
 					<cablecar technology="MDG" priceLevel="EU">
 						<param name="capexPerKmAllIn" value="46088026.31578947" unit="USD/km" status="derived" source="test: Bonn 155 M EUR x 1.1299 over 3.8 km"/>
+						<param name="referenceCabinsPerKm" value="26.5" unit="installed cabins per km of line" status="derived" source="test: Bonn 95 cabins x 1.06 over 3.8 km, so the cabin term is 0"/>
 					</cablecar>
 					<scenario cablecarPriceLevel="EU"/>
 				</costParameters>"""));
@@ -137,7 +142,9 @@ class CostModelTest {
 				"<costParameters currency=\"USD\" priceYear=\"2025\"><scenario cablecarPriceLevel=\"EU\"/></costParameters>"));
 		LineCosts c = new CostModel(eu).cablecar(bonnInputs(), 0).costs();
 
-		assertThat((c.total() - c.capital()) * 365).isCloseTo(2_898_338, within(1.0));
+		// 95 x 1.06 = 100.7 installed cabins against 28.8 x 3.8 = 109.44 typical ones, so -8.74 cabins x 47,545 USD at 3.5 %
+		// maintenance and 0.2 % insurance a year, -15,375 USD
+		assertThat((c.total() - c.capital()) * 365).isCloseTo(2_882_963, within(1.5));
 	}
 
 	/**
@@ -247,7 +254,8 @@ class CostModelTest {
 	 * Design sections 7.1 and 12.3: the cabins in service are the round-trip time over the headway of the line, the same in
 	 * every hour of the operation, as a line runs at one headway all day. The cabins are put on the rope before the first
 	 * departure and taken off after the last run, so the first and the last hour have them all, over their operating time.
-	 * The fleet does not enter: the capital of a cable car is its capex per km.
+	 * Their price enters the capital, maintenance and insurance, see
+	 * {@link #aSlowerRopeAtTheSameHeadwayPaysItsExtraCabinsAtTheCabinRates()}.
 	 */
 	@Test
 	void cabinsInServiceAreTheRoundTripOverTheHeadwayAllDay() {
@@ -267,6 +275,85 @@ class CostModelTest {
 		assertThat(hours).extracting(HourEnergy::pElKw).containsOnly(hours.getFirst().pElKw());
 		assertThat(hours.getFirst().kWh()).isEqualTo(hours.getFirst().pElKw());
 		assertThat(hours.getLast().kWh()).isCloseTo(hours.getLast().pElKw() * 710 / 3600, within(1e-9));
+	}
+
+	/** Spec part 1: at one headway a slower rope needs more cabins, and they cost their price at the cabin rates. */
+	@Test
+	void aSlowerRopeAtTheSameHeadwayPaysItsExtraCabinsAtTheCabinRates() {
+		CostParameters costs = CostParametersReader.readDefaults();
+		CablecarCosts mdg = costs.cablecar("MDG");
+		// 3 km, two directions, 60 s headway: one way 500 s at 6 m/s or 750 s at 4 m/s; the same span, so the staff is equal
+		CablecarInputs fast = new CablecarInputs("L", "MDG", 3000, 3, 6 * 3600, 20 * 3600, 6.0, 1000, 60, List.of(), Map.of());
+		CablecarInputs slow = new CablecarInputs("L", "MDG", 3000, 3, 6 * 3600, 20 * 3600, 4.0, 1500, 60, List.of(), Map.of());
+		LineCosts f = new CostModel(costs).cablecar(fast, 0).costs();
+		LineCosts s = new CostModel(costs).cablecar(slow, 0).costs();
+
+		double spare = 1 + mdg.cabinSpareRatio().value();
+		double extraCapex = (1500 / 60.0 - 1000 / 60.0) * spare * mdg.cabinPrice().value();
+		int days = costs.finance().daysPerYear();
+		assertThat(f.fleet()).isCloseTo(1000 / 60.0 * spare, within(1e-9));
+		assertThat(s.fleet()).isCloseTo(1500 / 60.0 * spare, within(1e-9));
+		assertThat(s.capital() - f.capital()).isCloseTo(
+				CostModel.annuityFactor(costs.finance().interestRate(), mdg.cabinLifetimeYears().value()) * extraCapex / days, within(1e-6));
+		assertThat(s.maintenance() - f.maintenance())
+				.isCloseTo(mdg.cabinMaintenanceShareOfPricePerYear().value() * extraCapex / days, within(1e-6));
+		assertThat(s.insurance() - f.insurance()).isCloseTo(mdg.insuranceShareOfCapexPerYear().value() * extraCapex / days, within(1e-6));
+		assertThat(s.staff()).isEqualTo(f.staff());
+	}
+
+	/** Spec part 1: the cabin term is the fleet against the reference density; at that density the capex formulas hold alone. */
+	@Test
+	void theCabinTermIsTheFleetAgainstTheReferenceDensity() throws IOException {
+		CostParameters costs = CostParametersReader.read(file("reference.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US">
+						<param name="cabinSpareRatio" value="0" unit="share of the cabins in service" status="derived" source="test"/>
+						<param name="referenceCabinsPerKm" value="20" unit="installed cabins per km of line" status="derived" source="test"/>
+					</cablecar>
+				</costParameters>"""));
+		CablecarCosts mdg = costs.cablecar("MDG", CostParameters.PriceLevel.US);
+		int days = costs.finance().daysPerYear();
+		double capex = mdg.capexPerKmAllIn().value(); // a line of 1 km
+		// a round trip of 400 s at 20 s: 20 cabins, the reference fleet of 1 km
+		LineCosts typical = new CostModel(costs).cablecar(
+				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, 400, 20, List.of(), Map.of()), 0).costs();
+		assertThat(typical.capital()).isCloseTo(
+				CostModel.blendedAnnuityFactor(mdg, costs.finance().interestRate()) * capex / days, within(1e-6));
+		assertThat(typical.maintenance()).isCloseTo(mdg.maintenanceShareOfCapexPerYear().value() * capex / days, within(1e-9));
+		assertThat(typical.insurance()).isCloseTo(mdg.insuranceShareOfCapexPerYear().value() * capex / days, within(1e-9));
+		// a round trip of 200 s: 10 cabins, 10 below the reference
+		LineCosts sparse = new CostModel(costs).cablecar(
+				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, 200, 20, List.of(), Map.of()), 0).costs();
+		double cabinCapex = -10 * mdg.cabinPrice().value();
+		assertThat(sparse.maintenance()).isCloseTo((mdg.maintenanceShareOfCapexPerYear().value() * capex
+				+ mdg.cabinMaintenanceShareOfPricePerYear().value() * cabinCapex) / days, within(1e-9));
+		assertThat(sparse.insurance()).isCloseTo(mdg.insuranceShareOfCapexPerYear().value() * (capex + cabinCapex) / days, within(1e-9));
+	}
+
+	/** Review focus 2: a line without cabins has a negative cabin term, but its capital, maintenance and insurance stay positive. */
+	@Test
+	void aLineWithoutCabinsKeepsPositiveCapitalMaintenanceAndInsurance() {
+		LineCosts l = new CostModel(CostParametersReader.readDefaults()).cablecar(
+				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, 0, 0, List.of(), Map.of()), 0).costs();
+		assertThat(l.fleet()).isZero();
+		assertThat(l.capital()).isPositive();
+		assertThat(l.maintenance()).isPositive();
+		assertThat(l.insurance()).isPositive();
+	}
+
+	/** The spec's parameter sets: an unsourced cabin price makes capital, maintenance and insurance unsourced. */
+	@Test
+	void anUnsourcedCabinPriceMakesCapitalMaintenanceAndInsuranceUnsourced() throws IOException {
+		CostParameters costs = CostParametersReader.read(file("unsourced-cabin.xml", """
+				<costParameters currency="USD" priceYear="2025">
+					<cablecar technology="MDG" priceLevel="US">
+						<param name="cabinPrice" value="47545" unit="USD per cabin" status="unsourced" source="Unsourced: test"/>
+					</cablecar>
+				</costParameters>"""));
+		LineCosts l = new CostModel(costs).cablecar(
+				new CablecarInputs("L", "MDG", 1000, 2, 6 * 3600, 16 * 3600, 6.0, 400, 20, List.of(), Map.of()), 0).costs();
+		// at the US level the energy and the overhead are unsourced anyway; staff is the only component left that is not
+		assertThat(l.unsourcedShare()).isCloseTo((l.total() - l.staff()) / l.total(), within(1e-12));
 	}
 
 	/**
@@ -522,6 +609,28 @@ class CostModelTest {
 		assertThat(flat.energy()).singleElement().satisfies(r -> assertThat(r.hour().pGravKw()).isZero());
 	}
 
+	/** A reanalysis does not run the validator: a contradicting time is a warning, and the energy takes the technology's rope speed. */
+	@Test
+	void aTravelTimeThatContradictsTheTechnologyIsAWarningInTheCostModel() throws IOException {
+		Scenario scenario = fixtureScenario("contradiction", false);
+		CablecarSpecification spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		Line l = spec.lines().get(0);
+		CablecarSpecification mdg = new CablecarSpecification(spec.geoAnchor(), spec.cabinTypes(), spec.profiles(),
+				spec.sharingRules(), spec.stations(),
+				List.of(new Line(l.id(), l.cabinTypeId(), Optional.of("MDG"), l.sections(), l.routes())), spec.technologies());
+		assertThat(CablecarScenarioValidator.travelTimeProblems(mdg, mdg.lines().get(0))).isNotEmpty();
+
+		CostModel model = new CostModel(CostParametersReader.readDefaults(), mdg, scenario.getNetwork(),
+				scenario.getTransitSchedule(), scenario.getTransitVehicles(), 1.0);
+		HourEnergy h = model.compute(List.of(new LineOperation("cablecar", "cc_L1", 1, 1, 99, 0, 0)), Map.of(), List.of(),
+				Map.of()).energy().getFirst().hour();
+
+		double lengthM = scenario.getNetwork().getLinks().get(Id.createLinkId("cc_AB_1")).getLength();
+		EnergyInputs atSixMps = new EnergyInputs(lengthM, 2, 2 * 68 / 12.0, 6.0, List.of(), Map.of(), 0, 0);
+		HourEnergy e = CablecarEnergyModel.perHour(atSixMps, EnergyParameters.of(CostParametersReader.readDefaults(), "MDG")).getFirst();
+		assertThat(h.pRollKw()).isCloseTo(e.pRollKw(), within(1e-9));
+	}
+
 	private static SectionHour hour(String from, String to, int passengers) {
 		return new SectionHour("L1", "AB", "AB", from, to, 0, passengers, 1, 6, 300);
 	}
@@ -618,15 +727,15 @@ class CostModelTest {
 		Path dir = Path.of(utils.getOutputDirectory());
 		Files.createDirectories(dir);
 		CostWriter writer = new CostWriter(";");
-		LineCosts costs = new LineCosts("cablecar", "L1", 1, 2, 3, 4, 5, 6, 21, 100, 7, 0.5);
+		LineCosts costs = new LineCosts("cablecar", "L1", 1, 2, 3, 4, 5, 6, 21, 100, 7, 0.5, 12.5);
 		writer.writeCosts(List.of(new Entry(new LineOperation("cablecar", "L1", 10, 2, 1, 20, 40), costs)),
 				dir.resolve("costs.csv").toString());
 		writer.writeEnergy(List.of(new EnergyRow("L1", new HourEnergy(7, 1, 2, 3, 4, 5, 4))), dir.resolve("energy.csv").toString());
 
 		List<String> c = Files.readAllLines(dir.resolve("costs.csv"));
 		assertThat(c.getFirst()).isEqualTo("mode;line;capital;staff;maintenance;insurance;energy;overhead;total;vehicleKm;"
-				+ "vehicleHours;passengers;passengerKm;costPerPassenger;costPerPassengerKm;kWh;kWhPerPassengerKm;fareRevenue;unsourcedShare");
-		assertThat(c.get(1)).isEqualTo("cablecar;L1;1;2;3;4;5;6;21;10;2;20;40;1.05;0.525;100;2.5;7;0.5");
+				+ "vehicleHours;passengers;passengerKm;costPerPassenger;costPerPassengerKm;kWh;kWhPerPassengerKm;fareRevenue;unsourcedShare;fleet");
+		assertThat(c.get(1)).isEqualTo("cablecar;L1;1;2;3;4;5;6;21;10;2;20;40;1.05;0.525;100;2.5;7;0.5;12.5");
 		List<String> e = Files.readAllLines(dir.resolve("energy.csv"));
 		assertThat(e.getFirst()).isEqualTo("line;hour;P_roll;P_grav;P_aux;P_el;regenerated;kWh");
 		assertThat(e.get(1)).isEqualTo("L1;7;1;2;3;4;5;4");

@@ -44,17 +44,21 @@ import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarReaderXMLv1;
 import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
+import org.matsim.contrib.cablecar.specification.CablecarPresets;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CdfPoint;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Constant;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Empirical;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Gamma;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Geometry;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.PointVertex;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.StationVertex;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Triangular;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Truncation;
 import org.matsim.contrib.cablecar.supply.ValidationProblem.Code;
@@ -544,6 +548,60 @@ class CablecarScenarioValidatorTest {
 		init();
 		spec = mapSection(spec, "BC", s -> new Section(s.id(), s.fromStation(), s.toStation(), 0, s.distanceMeters(), s.geometry()));
 		assertOnly(Code.TRAVEL_TIME, "line L1, section BC");
+	}
+
+	private static CablecarSpecification withTechnology(CablecarSpecification s, String id) {
+		List<Line> lines = s.lines().stream()
+				.map(l -> new Line(l.id(), l.cabinTypeId(), Optional.of(id), l.sections(), l.routes())).toList();
+		return with(s, s.profiles(), s.sharingRules(), lines);
+	}
+
+	/** Spec part 2: a section time that contradicts the rope speed of the line's technology stops the run, naming the fitting time. */
+	@Test
+	void aTravelTimeThatContradictsTheRopeSpeedOfTheTechnologyFails() throws Exception {
+		init();
+		assertThat(CablecarPresets.ropeSpeedMps(spec, spec.lines().get(0))).isEmpty(); // the grid line names no technology
+		// AB: 240 s for 1540 m, at 6 m/s 257 s; BC: 240 s for the beeline of 1486.6 m, at 6 m/s 248 s
+		spec = withTechnology(spec, "MDG");
+		assertOnly(Code.TRAVEL_TIME, "line L1, section AB");
+		assertThat(problemsOfAddCablecars()).filteredOn(p -> p.location().equals("line L1, section AB")).singleElement()
+				.satisfies(p -> assertThat(p.message()).contains("travelTimeSeconds 240 ").contains("6.0 m/s").contains("'MDG'")
+						.contains("1540 m").contains("257 s"));
+	}
+
+	/** Within 1 s of length over rope speed passes, on both sides of it. */
+	@Test
+	void aTravelTimeWithinOneSecondOfLengthOverRopeSpeedPasses() throws Exception {
+		init();
+		spec = mapSection(withTechnology(spec, "MDG"), "BC",
+				s -> new Section(s.id(), s.fromStation(), s.toStation(), 248, s.distanceMeters(), s.geometry()));
+		for (double ab : List.of(256.0, 257.0)) { // 1540 / 6 = 256.7
+			CablecarSpecification fitting = mapSection(spec, "AB",
+					s -> new Section(s.id(), s.fromStation(), s.toStation(), ab, s.distanceMeters(), s.geometry()));
+			assertThat(CablecarScenarioValidator.validateSpecification(fitting)).noneMatch(p -> p.code() == Code.TRAVEL_TIME);
+		}
+		CablecarSpecification off = mapSection(spec, "AB",
+				s -> new Section(s.id(), s.fromStation(), s.toStation(), 258, s.distanceMeters(), s.geometry()));
+		assertThat(CablecarScenarioValidator.validateSpecification(off)).extracting(ValidationProblem::location)
+				.containsExactly("line L1, section AB");
+	}
+
+	/** Review focus 4: a section without distanceMeters is measured along its geometry, as the expansion measures it. */
+	@Test
+	void aSectionWithOnlyAGeometryIsCheckedAgainstTheGeometryLength() throws Exception {
+		init();
+		spec = mapSection(withTechnology(spec, "MDG"), "BC",
+				s -> new Section(s.id(), s.fromStation(), s.toStation(), 248, s.distanceMeters(), s.geometry()));
+		// A (1050, 2000) to (1050, 2500) to B (2500, 2500): 1950 m, 325 s at 6 m/s; the beeline of 1533.8 m would take 256 s
+		Geometry bent = new Geometry(List.of(new StationVertex("A"),
+				new PointVertex(1050, 2500, OptionalDouble.empty(), OptionalDouble.empty()), new StationVertex("B")));
+		CablecarSpecification alongGeometry = mapSection(spec, "AB",
+				s -> new Section(s.id(), s.fromStation(), s.toStation(), 325, OptionalDouble.empty(), Optional.of(bent)));
+		assertThat(CablecarScenarioValidator.validateSpecification(alongGeometry)).noneMatch(p -> p.code() == Code.TRAVEL_TIME);
+		CablecarSpecification beeline = mapSection(spec, "AB",
+				s -> new Section(s.id(), s.fromStation(), s.toStation(), 256, OptionalDouble.empty(), Optional.of(bent)));
+		assertThat(CablecarScenarioValidator.validateSpecification(beeline)).extracting(ValidationProblem::location)
+				.containsExactly("line L1, section AB");
 	}
 
 	@Test
