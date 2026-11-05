@@ -220,7 +220,6 @@ class FeederArrivalsTest {
 				.containsExactly(tuple("DA", 0), tuple("FA", 1));
 	}
 
-	/** Two visits in one arrival second, the zero-dwell one (FA) after the other (DA) by stop id: DA holds the leave. */
 	@Test
 	void visitsOfTheBoardingStopsOwnLineAreLeftOut() {
 		String own = stops.boardingStops().getFirst().route().transitLineId().toString();
@@ -229,14 +228,16 @@ class FeederArrivalsTest {
 		arrivals.accept(row("p1", "cc_AC_A", 27300, BOARDED));
 		arrivals.accept(row("p2", "cc_AC_A", 27310, BOARDED));
 		Result r = arrivals.finish(List.of(visit("FA", "cc_own_1", own, "own", 27210, 27240, 4),
-				visit("FA", "bus_F_18", "feeder", "F", 27210, 27240, 1)), 1.0);
+				visit("FA", "bus_F_18", "feeder", "F", 27210, 27240, 1),
+				visit("FA", "cc_L2_1", "cc_L2", "L2", 27400, 27430, 0)), 1.0); // cc_L2: another cable car line, kept
 		assertThat(r.rows()).extracting(ArrivalRow::stopFacility, ArrivalRow::transitLine, ArrivalRow::transferring)
-				.containsExactly(tuple("cc_AC_A", "feeder", 1));
+				.containsExactly(tuple("cc_AC_A", "feeder", 1), tuple("cc_AC_A", "cc_L2", 0));
 		StopDay a = day(r, "cc_AC_A");
-		assertThat(a.rows()).containsExactly("feeder");
-		assertThat(a.ticks()).extracting(StripTick::row, StripTick::transferring).containsExactly(tuple(0, 1));
+		assertThat(a.rows()).containsExactly("cc_L2", "feeder"); // one visit each, ties by line id
+		assertThat(a.ticks()).extracting(StripTick::row, StripTick::transferring).containsExactly(tuple(1, 1), tuple(0, 0));
 	}
 
+	/** Two visits in one arrival second, the zero-dwell one (FA) after the other (DA) by stop id: DA holds the leave. */
 	@Test
 	void aLeaveIsMatchedPastAZeroDwellVisitOfTheSameSecond() {
 		feeders.put("p1", new Feeder("direct", true, Id.createVehicleId("bus_X"), 120));
