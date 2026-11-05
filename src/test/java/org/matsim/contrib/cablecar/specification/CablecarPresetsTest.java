@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -316,6 +317,39 @@ class CablecarPresetsTest {
 		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives no capacity"));
 		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives no ropeSpeedMps"));
 		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives none"));
+
+		// a rope speed that is not above 0 would be divided by: the computed times and the TRAVEL_TIME rule
+		for (String speed : List.of("0", "-6")) {
+			String stopped = "<technology id=\"stopped\" basedOn=\"MDG\" ropeSpeedMps=\"" + speed + "\"/>\n";
+			CablecarValidationException zero = catchThrowableOfType(CablecarValidationException.class,
+					() -> CablecarPresets.expand(raw("stopped" + speed + ".xml", stopped, line("technology=\"stopped\"", ""))));
+			assertThat(zero.problems()).extracting(ValidationProblem::code).containsOnly(Code.TECHNOLOGY);
+			assertThat(zero.problems()).filteredOn(p -> p.location().equals("technology stopped")).singleElement()
+					.satisfies(p -> assertThat(p.message()).contains("ropeSpeedMps " + speed + ".0").contains("must be above 0"));
+		}
+	}
+
+	/** The rope speed helper is empty, and ends, where the expansion reports the chain: a cycle or an unknown id. */
+	@Test
+	void theRopeSpeedOfABrokenChainIsEmpty() throws IOException {
+		CablecarSpecification base = mdg();
+		Line l = base.lines().get(0);
+		Technology a = new Technology("a", Optional.of("b"), OptionalInt.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
+				Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		Technology b = new Technology("b", Optional.of("a"), OptionalInt.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
+				Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		for (String technology : List.of("a", "unknown")) {
+			Line onIt = new Line(l.id(), l.cabinTypeId(), Optional.of(technology), l.sections(), l.routes());
+			CablecarSpecification spec = new CablecarSpecification(base.geoAnchor(), base.cabinTypes(), base.profiles(),
+					base.sharingRules(), base.stations(), List.of(onIt), List.of(a, b));
+			assertThat(CablecarPresets.ropeSpeedMps(spec, onIt)).as(technology).isEmpty();
+		}
+		// a file technology based on itself that is no built-in is a cycle, not a continuation
+		Technology self = new Technology("own", Optional.of("own"), OptionalInt.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
+				Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		Line onSelf = new Line(l.id(), l.cabinTypeId(), Optional.of("own"), l.sections(), l.routes());
+		assertThat(CablecarPresets.ropeSpeedMps(new CablecarSpecification(base.geoAnchor(), base.cabinTypes(), base.profiles(),
+				base.sharingRules(), base.stations(), List.of(onSelf), List.of(self)), onSelf)).isEmpty();
 	}
 
 	@Test

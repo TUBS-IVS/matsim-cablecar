@@ -354,6 +354,11 @@ public final class CablecarPresets {
 					firstDouble(chain, Technology::headwaySeconds), firstDouble(chain, Technology::ropeSpeedMps),
 					firstString(chain, Technology::boardingProfile), firstString(chain, Technology::alightingProfile),
 					firstDouble(chain, Technology::ropeCouplingSeconds));
+			if (merged.ropeSpeedMps().isPresent() && !(merged.ropeSpeedMps().getAsDouble() > 0)) {
+				// a computed travel time and the TRAVEL_TIME rule divide by it
+				problem(where, "technology '" + id + "' gives ropeSpeedMps " + merged.ropeSpeedMps().getAsDouble()
+						+ ", which must be above 0");
+			}
 			resolved.put(id, merged);
 			return merged;
 		}

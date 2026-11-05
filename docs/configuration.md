@@ -596,7 +596,7 @@ A line may name a `technology`, which fills in what the file leaves out. The fil
 
 `v1-board` is triangular 1.0 / 1.4 / 2.0 s and `v1-alight` is triangular 0.6 / 0.9 / 1.2 s. They are added to the expanded specification only if a technology uses them and the file does not define profiles with these ids.
 
-**Own technologies.** A `technology` element has an `id` and any of `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile` and `ropeCouplingSeconds`. `basedOn` names another technology that supplies what this one leaves out. A technology of the file with the id of a built-in replaces it; if it names itself in `basedOn` (for example `<technology id="MDG" basedOn="MDG" capacity="6"/>`), it is based on the built-in with that id, and is not a cycle.
+**Own technologies.** A `technology` element has an `id` and any of `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile` and `ropeCouplingSeconds`. `basedOn` names another technology that supplies what this one leaves out. A technology of the file with the id of a built-in replaces it; if it names itself in `basedOn` (for example `<technology id="MDG" basedOn="MDG" capacity="6"/>`), it is based on the built-in with that id, and is not a cycle. A `ropeSpeedMps` on the chain must be above 0 (`TECHNOLOGY`).
 
 **Precedence.** An explicit attribute beats the technology, and a technology beats its `basedOn`: the `cabinType` of the line, the `headwaySeconds` of a route, and the windows and profiles of a stop. The `travelTimeSeconds` of a section does not beat the technology (see Travel time).
 
