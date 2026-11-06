@@ -176,15 +176,15 @@ public final class CreateCablecarGridExample {
 		}
 		Config config = createConfig(dir.toString(), "grid-cablecar.xml");
 		applyProfile(config, profile);
-		// network, schedule and vehicles without the cable car: a run adds it from cablecar.xml with CablecarSupplyBuilder
-		Scenario base = createBaseScenario(config);
-		NetworkUtils.writeNetwork(base.getNetwork(), dir.resolve("network.xml").toString());
-		new TransitScheduleWriter(base.getTransitSchedule()).writeFile(dir.resolve("transitSchedule.xml").toString());
-		new MatsimVehicleWriter(base.getTransitVehicles()).writeFile(dir.resolve("transitVehicles.xml").toString());
-		// the handcrafted travelers of the FIXED profile need the cable car route, so the population comes from the full scenario
-		Scenario full = createScenario(config);
-		addProfileTravelers(full, profile);
-		PopulationUtils.writePopulation(full.getPopulation(), dir.resolve("population.xml").toString());
+		Scenario scenario = createBaseScenario(config);
+		// network, schedule and vehicles are written without the cable car: a run adds it from cablecar.xml
+		NetworkUtils.writeNetwork(scenario.getNetwork(), dir.resolve("network.xml").toString());
+		new TransitScheduleWriter(scenario.getTransitSchedule()).writeFile(dir.resolve("transitSchedule.xml").toString());
+		new MatsimVehicleWriter(scenario.getTransitVehicles()).writeFile(dir.resolve("transitVehicles.xml").toString());
+		// the FIXED travelers need the cable car route of the supply
+		CablecarSupplyBuilder.addCablecars(scenario);
+		addProfileTravelers(scenario, profile);
+		PopulationUtils.writePopulation(scenario.getPopulation(), dir.resolve("population.xml").toString());
 
 		// the config of the loaded scenario is locked: the written one is built again and gets the relative file names
 		Config written = createConfig(dir.toString(), "grid-cablecar.xml");
