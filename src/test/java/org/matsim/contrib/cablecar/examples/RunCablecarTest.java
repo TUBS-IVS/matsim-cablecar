@@ -159,7 +159,7 @@ class RunCablecarTest {
 		String text = captured.toString(StandardCharsets.UTF_8);
 		assertThat(code).isZero();
 		assertThat(text).contains("MATSim with a cable car", "--config", "--output", "--iterations", "--cablecar", "--no-cablecar", "--yaml",
-			"--plans", "--runId", "--sample", "--config:", "run", "--config, --output and --iterations are required", "deleteDirectoryIfExists",
+			"--plans", "--runId", "--sample", "--config:", "run", "scenarios/grid/config.xml", "are required", "deleteDirectoryIfExists",
 			"writeAnalysisInterval");
 		assertThat(Files.exists(output)).isFalse();
 	}
@@ -172,6 +172,25 @@ class RunCablecarTest {
 			.hasMessageContaining("Unknown arguments")
 			.hasMessageContaining("--bogus");
 		assertThat(Files.exists(output)).isFalse();
+	}
+
+	/** MATSimApplication.execute, which RunCablecarGrid calls, does not check the unmatched arguments itself; prepareConfig does. */
+	@Test
+	void executeRefusesAnUnknownArgumentAndDoesNotRun() {
+		Path output = tmp.resolve("must-not-exist");
+		assertThatThrownBy(() -> MATSimApplication.execute(RunCablecar.class, "run", "--config", GRID, "--output", output.toString(),
+			"--iterations", "0", "--bogus"))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("Unknown arguments")
+			.hasMessageContaining("--bogus");
+		assertThatThrownBy(() -> MATSimApplication.execute(RunCablecar.class, "run", "--config", GRID, "--output", output.toString(),
+			"--iterations", "0", "--iteration", "3"))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("--iteration");
+		assertThat(Files.exists(output)).isFalse();
+
+		// a --config: override, also with its value as a separate argument, is no unknown argument
+		assertThat(config("--config:global.numberOfThreads", "3", "-c:global.randomSeed=5").global().getNumberOfThreads()).isEqualTo(3);
 	}
 
 	@Test
@@ -371,6 +390,8 @@ class RunCablecarTest {
 		assertThat(config.controller().getWriteEventsInterval()).isEqualTo(50);
 		assertThat(config.controller().getWritePlansInterval()).isEqualTo(50);
 		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getWriteAnalysisInterval()).isEqualTo(10);
+		// the file lists no deterministic service mode: the runner adds cablecar
+		assertThat(ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class).getDeterministicServiceModes()).containsExactly("cablecar");
 	}
 
 	@Test

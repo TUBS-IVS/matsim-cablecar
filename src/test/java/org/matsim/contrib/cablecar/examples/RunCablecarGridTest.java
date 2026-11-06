@@ -27,11 +27,17 @@ import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.matsim.core.utils.io.IOUtils;
 
 class RunCablecarGridTest {
 
+	/** The output directory of a test, emptied first: files of an earlier run must not satisfy the assertions. */
 	private static Path out(String name) {
-		return Path.of("test", "output", "RunCablecarGridTest", name);
+		Path dir = Path.of("test", "output", "RunCablecarGridTest", name);
+		if (Files.exists(dir)) {
+			IOUtils.deleteDirectoryRecursively(dir);
+		}
+		return dir;
 	}
 
 	@Test
@@ -57,10 +63,28 @@ class RunCablecarGridTest {
 		Path out = out("learning");
 		assertThat(RunCablecarGrid.run("--profile", "learning", "--output", out.toString(),
 			"--iterations", "1", "--sample", "0.5")).isZero();
+		// the written input keeps the ten iterations of the profile; --iterations replaces them for the run only
+		assertThat(Files.readString(out.resolve("input/config.xml"))).containsPattern("name=\"lastIteration\"\\s+value=\"10\"");
 		String outputConfig = Files.readString(out.resolve("run/output_config.xml"));
 		assertThat(outputConfig).containsPattern("name=\"lastIteration\"\\s+value=\"1\"");
 		// the sample log line comes before the controller's log file exists, so --sample shows in the written config
 		assertThat(outputConfig).containsPattern("name=\"sampleSize\"\\s+value=\"0.5\"");
+	}
+
+	/** Without --sample the learning profile keeps the capacity constraints of the raptor ({@code --sample} below 1 switches them off). */
+	@Test
+	void theLearningProfileRunsWithCapacityLearning() throws IOException {
+		Path out = out("learning-capacity");
+		assertThat(RunCablecarGrid.run("--profile", "learning", "--output", out.toString(), "--iterations", "1")).isZero();
+		assertThat(Files.readString(out.resolve("run/output_config.xml")))
+			.containsPattern("name=\"useCapacityConstraints\"\\s+value=\"true\"");
+	}
+
+	@Test
+	void anUnknownArgumentIsRefused() {
+		Path out = out("unknown");
+		assertThat(RunCablecarGrid.run("--output", out.toString(), "--bogus")).isNotZero();
+		assertThat(out.resolve("run")).doesNotExist();
 	}
 
 	@Test

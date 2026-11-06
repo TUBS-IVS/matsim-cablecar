@@ -71,7 +71,7 @@ import picocli.CommandLine;
  * the default, unless the file names another, which is logged), and {@code cablecar} added to the {@code SBBPt.deterministicServiceModes} of the file.
  */
 @CommandLine.Command(name = "RunCablecar", header = ":: MATSim with a cable car ::", showDefaultValues = true,
-	footer = "--config, --output and --iterations are required. The config file wins over the runner's own settings, which apply only where the file has none: "
+	footer = "--config (for example scenarios/grid/config.xml), --output and --iterations are required. The config file wins over the runner's own settings, which apply only where the file has none: "
 		+ RunCablecar.RUNNER_DEFAULTS + ". The word run may be left out.")
 public class RunCablecar extends MATSimApplication {
 
@@ -108,7 +108,7 @@ public class RunCablecar extends MATSimApplication {
 	}
 
 	/**
-	 * Checks the options, refuses {@code --config:} overrides and {@code --yaml} values that an option would replace or that the config
+	 * Checks the options, refuses unknown arguments and {@code --config:} overrides and {@code --yaml} values that an option would replace or that the config
 	 * does not know, and returns the config of the runner: the config file read again on top of {@link #RUNNER_DEFAULTS}, with
 	 * the settings of {@code --cablecar}, {@code --plans} and {@code --sample} and what the cable car needs. MATSimApplication applies
 	 * {@code --yaml}, the {@code --config:} overrides, {@code --iterations}, {@code --output} and {@code --runId} afterwards.
@@ -128,7 +128,9 @@ public class RunCablecar extends MATSimApplication {
 		if (sample != null && !CablecarConfigGroup.isValidSampleSize(sample)) {
 			throw new IllegalArgumentException("--sample must lie in [" + CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + sample);
 		}
-		rejectReplacedOverrides(spec.commandLine().getParseResult().unmatched());
+		List<String> unmatched = spec.commandLine().getParseResult().unmatched();
+		rejectReplacedOverrides(unmatched);
+		rejectUnknownArguments(unmatched);
 		Config config = createConfig(loaded.getContext(), absolute(cablecarFile), noCablecar, absolute(plans), sample);
 		if (yamlFilename != null) {
 			checkYaml(config, yamlFilename);
@@ -176,6 +178,27 @@ public class RunCablecar extends MATSimApplication {
 			if (option != null) {
 				throw new IllegalArgumentException(arg + " would be replaced by " + option + "; use " + option + " instead");
 			}
+		}
+	}
+
+	/**
+	 * Refuses every argument that picocli did not match and that is neither a {@code --config:}/{@code -c:} override nor the separate
+	 * value after one, as {@code MATSimApplication.run} does for {@code main}: {@code MATSimApplication.execute}, which
+	 * {@link RunCablecarGrid} calls, would otherwise log and ignore a misspelled option.
+	 */
+	private static void rejectUnknownArguments(List<String> unmatched) {
+		List<String> unknown = new ArrayList<>();
+		String prev = null;
+		for (String arg : unmatched) {
+			boolean override = arg.startsWith("--config:") || arg.startsWith("-c:");
+			boolean overrideValue = !arg.startsWith("--") && prev != null && (prev.startsWith("--config:") || prev.startsWith("-c:"));
+			if (!override && !overrideValue) {
+				unknown.add(arg);
+			}
+			prev = arg;
+		}
+		if (!unknown.isEmpty()) {
+			throw new IllegalArgumentException("Unknown arguments: " + unknown);
 		}
 	}
 
