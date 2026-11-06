@@ -343,15 +343,16 @@ class CablecarXmlTest {
 	}
 
 	@Test
-	void theShippedScenarioFilesDeclareTheDtd() throws IOException {
-		try (var files = Files.list(Path.of("scenarios/siouxfalls"))) {
-			List<Path> cablecarFiles = files.filter(f -> f.getFileName().toString().matches("cablecar.*\\.xml")).toList();
-			assertThat(cablecarFiles).isNotEmpty();
-			for (Path f : cablecarFiles) {
-				assertThat(Files.readAllLines(f).get(1)).as(f.toString()).isEqualTo(DOCTYPE);
-				assertThat(CablecarReaderXMLv1.read(f.toUri().toURL()).lines()).as(f.toString()).isNotEmpty();
-			}
+	void theShippedCablecarFilesDeclareTheDtd() throws IOException {
+		for (Path f : List.of(Path.of("scenarios/grid/cablecar.xml"), fixturePath("siouxfalls-line.xml"),
+				fixturePath("siouxfalls-6seat.xml"))) {
+			assertThat(Files.readAllLines(f).get(1)).as(f.toString()).isEqualTo(DOCTYPE);
+			assertThat(CablecarReaderXMLv1.read(f.toUri().toURL()).lines()).as(f.toString()).isNotEmpty();
 		}
+	}
+
+	private static Path fixturePath(String name) {
+		return Path.of("src/test/resources/cablecar", name);
 	}
 
 	@Test
@@ -481,7 +482,7 @@ class CablecarXmlTest {
 
 	@Test
 	void aV1FileReadsToTheSameRawContentAsBefore() {
-		for (URL url : new URL[] { resource("grid-cablecar.xml"), fileUrl("scenarios/siouxfalls/cablecar.xml") }) {
+		for (URL url : new URL[] { resource("grid-cablecar.xml"), resource("siouxfalls-line.xml") }) {
 			CablecarSpecification spec = CablecarReaderXMLv1.read(url);
 			RawCablecarFile raw = CablecarReaderXMLv1.readRaw(url);
 			assertThat(raw.technologies()).isEmpty();
@@ -540,7 +541,7 @@ class CablecarXmlTest {
 	@Test
 	void autoUsesTheAreaOverZeroPointThree() throws IOException {
 		// the 6-seat Sioux Falls variant: 60 m² at every boarding stop give 200 persons
-		CablecarSpecification sixSeat = CablecarReaderXMLv1.read(fileUrl("scenarios/siouxfalls/cablecar-6seat.xml"));
+		CablecarSpecification sixSeat = CablecarReaderXMLv1.read(resource("siouxfalls-6seat.xml"));
 		List<CablecarSpecification.RouteStop> boarding = sixSeat.lines().stream().flatMap(l -> l.routes().stream())
 				.flatMap(r -> r.stops().stream()).filter(st -> st.boardingOpen().isPresent()).toList();
 		assertThat(boarding).hasSize(4).allSatisfy(st -> {
@@ -586,7 +587,7 @@ class CablecarXmlTest {
 	@Test
 	void v1FilesAreWrittenByteIdenticalToBefore() throws IOException {
 		assertWriterOutput("grid-cablecar.xml", "grid.xml", resource("grid-cablecar.xml"));
-		assertWriterOutput("siouxfalls-cablecar.xml", "siouxfalls.xml", fileUrl("scenarios/siouxfalls/cablecar.xml"));
+		assertWriterOutput("siouxfalls-cablecar.xml", "siouxfalls.xml", resource("siouxfalls-line.xml"));
 	}
 
 	/** The golden files were written by the writer before technologies existed, plus the DOCTYPE of cablecar_v1.dtd. */

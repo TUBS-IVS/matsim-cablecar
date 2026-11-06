@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks the output directory of the Sioux Falls smoke run (CI job siouxfalls-smoke).
-# Usage: scripts/ci/check-siouxfalls-smoke.sh <output-directory>
+# Checks the output directory of the grid smoke run (CI job grid-smoke).
+# Usage: scripts/ci/check-grid-smoke.sh <output-directory>
 # Fails unless cablecar_stats.csv and ITERS/it.1/1.cablecar_stations.csv exist and the "rides" column
 # of the last row of cablecar_stats.csv is above 0.
 set -euo pipefail
