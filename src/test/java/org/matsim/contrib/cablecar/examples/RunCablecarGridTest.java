@@ -58,9 +58,9 @@ class RunCablecarGridTest {
 		assertThat(RunCablecarGrid.run("--profile", "learning", "--output", out.toString(),
 			"--iterations", "1", "--sample", "0.5")).isZero();
 		String outputConfig = Files.readString(out.resolve("run/output_config.xml"));
-		assertThat(outputConfig).containsPattern("name=\"lastIteration\"\s+value=\"1\"");
+		assertThat(outputConfig).containsPattern("name=\"lastIteration\"\\s+value=\"1\"");
 		// the sample log line comes before the controller's log file exists, so --sample shows in the written config
-		assertThat(outputConfig).containsPattern("name=\"sampleSize\"\s+value=\"0.5\"");
+		assertThat(outputConfig).containsPattern("name=\"sampleSize\"\\s+value=\"0.5\"");
 	}
 
 	@Test
