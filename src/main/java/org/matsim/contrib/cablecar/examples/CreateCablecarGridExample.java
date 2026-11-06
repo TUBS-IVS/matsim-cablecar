@@ -166,7 +166,8 @@ public final class CreateCablecarGridExample {
 	 * Writes the grid scenario of a profile into {@code dir} (created if missing): {@code config.xml},
 	 * {@code network.xml}, {@code transitSchedule.xml}, {@code transitVehicles.xml}, {@code population.xml} and
 	 * {@code cablecar.xml}. The config refers to the other files by relative names and writes its output to
-	 * {@code output}.
+	 * {@code output/grid-run}, a directory that neither contains nor is one of the tutorial's run directories, because
+	 * {@code controller.overwriteFiles=deleteDirectoryIfExists} deletes it before a run.
 	 */
 	public static void writeScenario(Path dir, GridProfile profile) {
 		try {
@@ -194,7 +195,8 @@ public final class CreateCablecarGridExample {
 		written.transit().setVehiclesFile("transitVehicles.xml");
 		written.plans().setInputFile("population.xml");
 		ConfigUtils.addOrGetModule(written, CablecarConfigGroup.class).setCablecarFile("cablecar.xml");
-		written.controller().setOutputDirectory("output");
+		// not output: a plain Controler run of this config would delete it, and with it every tutorial run below it
+		written.controller().setOutputDirectory("output/grid-run");
 		ConfigUtils.writeConfig(written, dir.resolve("config.xml").toString());
 
 		// the copied cable car file becomes cablecar.xml, with LF line endings on every platform
