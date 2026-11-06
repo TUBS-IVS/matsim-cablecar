@@ -1,4 +1,4 @@
-"""Tests for the LOS helpers that make_figures.py and samples.py share through neon.py.
+"""Tests for the LOS helpers that make_figures.py and the study repository's figure scripts share through neon.py.
 
 The reference below is the los_bar that make_figures.py had before the helper moved to neon.py: the shared helper has to
 draw exactly what it drew.
