@@ -80,8 +80,10 @@ public final class RunCablecarGrid {
 		try {
 			return MATSimApplication.execute(RunCablecar.class, runArgs.toArray(String[]::new));
 		} catch (RuntimeException e) {
-			// MATSimApplication.execute throws when the run exits with an error; its message went to the log and stderr
+			// MATSimApplication.execute throws when the run exits with an error; before Controler.run (prepareConfig,
+			// createScenario, prepareScenario) nothing else reports it, so the stack trace follows the one-line message
 			System.err.println("RunCablecar failed: " + e.getMessage());
+			e.printStackTrace();
 			return 1;
 		}
 	}

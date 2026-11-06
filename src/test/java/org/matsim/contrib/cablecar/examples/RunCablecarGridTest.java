@@ -21,7 +21,10 @@ package org.matsim.contrib.cablecar.examples;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -85,6 +88,26 @@ class RunCablecarGridTest {
 		Path out = out("unknown");
 		assertThat(RunCablecarGrid.run("--output", out.toString(), "--bogus")).isNotZero();
 		assertThat(out.resolve("run")).doesNotExist();
+	}
+
+	/** A run that fails after the arguments are accepted prints the one-line message and the stack trace. */
+	@Test
+	void aFailingRunPrintsTheStackTrace() throws IOException {
+		Path out = out("failing");
+		Path broken = Files.createDirectories(out).resolve("broken-cablecar.xml");
+		Files.writeString(broken, Files.readString(Path.of("scenarios", "grid", "cablecar.xml"))
+			.replace("headwaySeconds=\"12\"", "headwaySeconds=\"0\""));
+		PrintStream original = System.err;
+		ByteArrayOutputStream captured = new ByteArrayOutputStream();
+		System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+		int code;
+		try {
+			code = RunCablecarGrid.run("--output", out.toString(), "--cablecar", broken.toString());
+		} finally {
+			System.setErr(original);
+		}
+		assertThat(code).isEqualTo(1);
+		assertThat(captured.toString(StandardCharsets.UTF_8)).contains("RunCablecar failed: ", "\tat org.matsim");
 	}
 
 	@Test

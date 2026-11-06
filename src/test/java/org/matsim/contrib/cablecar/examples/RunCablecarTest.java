@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.examples;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -447,6 +448,24 @@ class RunCablecarTest {
 		Path config = dir.resolve("config.xml");
 		Files.writeString(config, edit.apply(Files.readString(config)));
 		return config;
+	}
+
+	/** A cable car file that fails validation stops the run in prepareScenario; the exception names the cause. */
+	@Test
+	void executeThrowsTheCauseOfABrokenCablecarFile() throws IOException {
+		Path config = gridCopy("broken", xml -> xml);
+		Path cablecar = config.resolveSibling("cablecar.xml");
+		Files.writeString(cablecar, Files.readString(cablecar).replace("headwaySeconds=\"12\"", "headwaySeconds=\"0\""));
+		Path output = tmp.resolve("broken-run");
+
+		Throwable thrown = catchThrowable(() -> MATSimApplication.execute(RunCablecar.class, "run",
+			"--config", config.toString(), "--output", output.toString(), "--iterations", "0"));
+
+		List<Throwable> chain = new ArrayList<>();
+		for (Throwable t = thrown; t != null && !chain.contains(t); t = t.getCause()) {
+			chain.add(t);
+		}
+		assertThat(chain).anyMatch(t -> t instanceof CablecarValidationException && t.getMessage().contains("headway"));
 	}
 
 	/** The grid has no fare; a copy of its config file gets one, which {@code --no-cablecar} keeps. */
