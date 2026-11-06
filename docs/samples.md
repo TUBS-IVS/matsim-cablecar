@@ -14,7 +14,7 @@ The option changes five things:
 
 | What | Change |
 |---|---|
-| Persons | A person stays if a keyed uniform draw is below *f*. The draw depends only on `global.randomSeed` and the person id, so it is the same in every run and does not depend on the order of the population. The kept share is *f* with the usual random spread: 10,000 persons at 0.1 leave about 1,000. |
+| Persons | A person stays if a keyed uniform draw is below *f*. The draw depends only on `global.randomSeed` and the person id, so it is the same in every run and does not depend on the order of the population. The kept share is *f* with the usual random spread: a population of 10,000 persons would keep about 1,000 at 0.1, and the 20 persons of the grid example about 10 at 0.5. |
 | Roads | `qsim.flowCapacityFactor` and `qsim.storageCapacityFactor` are *f* (the XML parameter names; the Java getter of the first is `getFlowCapFactor`). |
 | Buses | The seats and the standing room of every vehicle type of the transit schedule are multiplied by *f*, rounded and at least 1. A bus of 38 seats and 52 standing places gets 4 and 5 at *f* = 0.1. A standing room of 0 stays 0. |
 | Cable car | `cablecar.sampleSize` is *f*. The cable car vehicle types are not touched: their capacity stays the real cabin capacity, and the companions fill it. |

@@ -360,7 +360,7 @@ org.matsim.contrib.cablecar.simwrapper.CablecarDashboardCli --run <dir> [--out <
 The grid example ([Getting started](getting-started.md#grid-example), [Tutorial](tutorial.md)). It writes the scenario of a profile into `<dir>/input/` and runs it into `<dir>/run/`:
 
 ```
-org.matsim.contrib.cablecar.examples.RunCablecarGrid --profile fixed|routed|learning --output <dir> [further RunCablecar arguments]
+org.matsim.contrib.cablecar.examples.RunCablecarGrid [--profile fixed|routed|learning] --output <dir> [further RunCablecar arguments]
 ```
 
 With Maven:

@@ -6,7 +6,7 @@ This page covers everything around the simulation model: the `cablecar` config g
 
 You start a simulation of a town with a cable car. First you give it a settings file (the *config*: which cable car file, which outputs, how big a sample). The program checks the settings and refuses silly ones, such as a sample of minus 5 %. Then it plugs the cable car into MATSim (the traffic simulation this contrib extends). Plugging in is called *wiring*; one helper call does it all.
 
-Simulating 84,110 people is slow. So you can simulate a *sample*, say 10 %. Each person is kept or dropped by a repeatable dice roll, roads and buses shrink to 10 % of their capacity, but the cable car cabin stays a real cabin (in the grid example, 10 seats). To make that cabin as full as in real life, every simulated person who queues brings 9 invisible companions. Example: at 10 %, 1/0.1 - 1 = 9 companions per person.
+Simulating a whole city is slow. So you can simulate a *sample*, say 10 %. Each person is kept or dropped by a repeatable dice roll, roads and buses shrink to 10 % of their capacity, but the cable car cabin stays a real cabin (in the grid example, 10 seats). To make that cabin as full as in real life, every simulated person who queues brings 9 invisible companions. Example: at 10 %, 1/0.1 - 1 = 9 companions per person.
 
 When the run ends, a *dashboard* (a web page in SimWrapper, a viewer for MATSim results) shows the results in seven tabs. The dashboard does not read the raw result files directly. A small program first computes a few extra files from them (for example "people waiting per minute, summed over all stations"), and the dashboard shows those.
 
