@@ -153,9 +153,9 @@ The runner first writes the scenario files of the profile into `<output>/input/`
 
 | Profile | Demand | Iterations | Routing |
 |---|---|---|---|
-| `fixed` | 20 travelers with handcrafted routes on cable car route `AC`, from A to C, one every 4 s from 07:00:00 | 1 | None; the routes are given. |
-| `routed` | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | 1 | SwissRailRaptor. |
-| `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | 11 (iterations 0 to 10), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
+| `fixed` | 20 travelers with handcrafted routes on cable car route `AC`, from A to C, one every 4 s from 07:00:00 | Iteration 0 only | None; the routes are given. |
+| `routed` (default) | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | Iteration 0 only | SwissRailRaptor. |
+| `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | Iterations 0 to 10 (eleven), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
 
 Every other argument goes on to `RunCablecar`, after the runner's own: `--iterations 5` replaces the iterations of the profile, and `--sample 0.5` or `--config:<module>.<param>=<value>` work as described for `RunCablecar` below. `RunCablecarGrid` ends with exit code 2 on a wrong argument of its own and with exit code 1 if the run fails.
 

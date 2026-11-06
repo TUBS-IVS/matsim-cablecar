@@ -123,9 +123,10 @@ and built, is in the study repository
 ## Status
 
 Version `2.0.0` is released (2026-11): the features above are built and documented, and the grid example ships with
-the contrib. Target: MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default; it is not supported with samples. With
-it on, a local workaround covers [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim
-contains the fix; see [known limitations](docs/limitations.md).
+the contrib. Target: MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default; it is not
+supported with samples. With it on, a local workaround covers
+[matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim contains the fix; see
+[known limitations](docs/limitations.md).
 
 ## Reference
 
