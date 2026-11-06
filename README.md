@@ -42,7 +42,7 @@ as cabin trajectories for kepler.gl.
 ## The station, up close
 
 <p align="center">
-  <img src="docs/img/station-visit.png" width="100%" alt="Five consecutive cabin visits at station S in the Sioux Falls example: boarding windows of 24 s open every 12 s, so two cabins board at once">
+  <img src="docs/img/station-visit.png" width="100%" alt="Five consecutive cabin visits at one station: boarding windows of 24 s open every 12 s, so two cabins board at once">
 </p>
 
 Each cabin has fixed windows relative to its arrival: alighting first, then boarding, then rope coupling. People
@@ -50,34 +50,17 @@ board one at a time per door, each with their own service time. A station is bui
 the windows last 24 s for 10 seats and at most 2 s per person, a new cabin arrives every 12 s, so two cabins board at
 once, and the next person takes the cabin whose door is free first. See [the station model](docs/model.md).
 
-## A first line on Sioux Falls
+## Applied to Sioux Falls
 
-One example run on the calibrated Sioux Falls scenario: line L1, a west tangent with three stations over 3.8 km, a
-cabin every 12 s from 06:00 to 20:00, 100 iterations, the full population of 84,110 persons. Every station lies at a
-stop of a different bus line, so the line links bus lines that otherwise meet only in the centre instead of running
-along them.
-
-<p align="center">
-  <img src="docs/img/siouxfalls-why-here.png" width="100%" alt="The west tangent links bus lines 2, 3 and 5, which touch only in the centre">
-</p>
+The extension has been applied to the calibrated Sioux Falls scenario: one cable car line with three stations, each at
+a stop of a different bus line, so that buses feed the line at every station. The study repository
+[TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) holds its inputs, runs
+and results. Cabin, headway, windows and service times are synthetic placeholders there as well, so the figure shows
+what the analysis draws, not a finding about cable cars.
 
 <p align="center">
-  <img src="docs/img/siouxfalls-transfers.png" width="100%" alt="How riders reach and leave each station: most come from a bus or go on to one">
+  <img src="docs/img/siouxfalls-transfers.png" width="100%" alt="How riders reach and leave each station of the line, by the mode before and after the cable car">
 </p>
-
-<p align="center">
-  <img src="docs/img/space-time.png" width="100%" alt="Space-time diagram of all cabins in the evening peak, brightness by occupancy">
-</p>
-
-<p align="center">
-  <img src="docs/img/los-overview.png" width="100%" alt="Flesser level of service per station and direction, whole day and peak hour, and the waiting area grade">
-</p>
-
-The line carries about 4,000 rides a day, and 83 % of them come from a bus or go on to one. Between the station
-areas the bus takes 20 to 25 minutes with one or two transfers; the cable car takes 5 to 12. Nobody waits longer than
-2 s, so every station stays in grade A. Cabin, headway, windows and service times are synthetic placeholders, so this
-is a demonstration, not a finding about cable cars. Details:
-[Sioux Falls example](docs/siouxfalls-cablecar-first-line.md).
 
 ## How the pieces fit
 
@@ -93,7 +76,12 @@ the current shell.
 ```powershell
 . .\scripts\env.ps1
 .\mvnw verify
+.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarGrid" "-Dexec.args=--output output/grid"
 ```
+
+The last line runs the grid example, a cable car on MATSim's small pt-tutorial grid, into `output/grid`. The
+[tutorial](docs/tutorial.md) walks through it: what was written, which file to open first, how to change the line,
+and the commands for a POSIX shell.
 
 Register the SBB config group, add the cable car supply before you create the `Controler`, then install the cable
 car with one call:
@@ -109,13 +97,14 @@ controler.run();
 
 `Cablecar.install` adds SBB's transit module, puts SBB's deterministic transit engine into the QSim instead of
 MATSim's own one, and installs the cable car module. The pt router needs nothing extra: SwissRailRaptor is MATSim's
-default. [Getting started](docs/getting-started.md) has the full setup and the examples.
+default. [Getting started](docs/getting-started.md) has the full setup and the runners.
 
 ## Documentation
 
 | Page | What you find there |
 |---|---|
-| [Getting started](docs/getting-started.md) | Build, activation, the grid and Sioux Falls examples |
+| [Tutorial](docs/tutorial.md) | The grid example step by step: first run, the outputs, changing the line, profiles, samples |
+| [Getting started](docs/getting-started.md) | Build, activation, the runners `RunCablecarGrid` and `RunCablecar`, the runner jar |
 | [Configuration](docs/configuration.md) | Config group and fare, required settings, the `cablecar.xml` format with technologies |
 | [Reference](docs/reference.md) | File checks, keyed draws, validation codes |
 | [Station model](docs/model.md) | Windows, service times, close reasons, parallel boarding, sharing rule, events |
@@ -125,18 +114,16 @@ default. [Getting started](docs/getting-started.md) has the full setup and the e
 | [Costs](docs/costs.md) | The cost parameters with status and source, the cost and energy model |
 | [Samples](docs/samples.md) | Population samples, companions and what they cannot do |
 | [Known limitations](docs/limitations.md) | Capacity learning, the Raptor timetable bound, samples, QSim requirements, cost and energy doubts |
-| [Sioux Falls example](docs/siouxfalls-cablecar-first-line.md) | Placement, setup and results of the example run |
 
-The design specs ([v1](docs/superpowers/specs/2026-10-28-cablecar-v1-design.md),
-[v2](docs/superpowers/specs/2026-10-29-cablecar-v2-design.md)) and the implementation plans
-([v1](docs/superpowers/plans/2026-10-28-cablecar-v1.md), [v2](docs/superpowers/plans/2026-10-29-cablecar-v2.md))
-record how the extension was decided and built.
+The design history, the design specs and implementation plans of v1 and v2 that record how the extension was decided
+and built, is in the study repository
+[TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) under
+`docs/design-history/matsim-cablecar/`.
 
 ## Status
 
-v1 is complete. v2 is in progress: the features above are built and documented, and the version `2.0.0` is released
-after the final review. Until then the Sioux Falls example page describes the v1 run; the v2 runs follow. Target:
-MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default; it is not supported with samples. With
+Version `2.0.0` is released (2026-11): the features above are built and documented, and the grid example ships with
+the contrib. Target: MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default; it is not supported with samples. With
 it on, a local workaround covers [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim
 contains the fix; see [known limitations](docs/limitations.md).
 
