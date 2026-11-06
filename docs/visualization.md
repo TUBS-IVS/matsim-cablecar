@@ -6,7 +6,7 @@ The alignment, towers and heights of a cable car line are exported as GeoJSON, a
 
 ![The cable car line on the Sioux Falls network](img/siouxfalls-line.png)
 
-*The line of the Sioux Falls example on the Sioux Falls network.*
+*The line of the Sioux Falls study on the Sioux Falls network.*
 
 ## Geometry
 
@@ -39,7 +39,7 @@ The trajectories come from the vehicle arrival and departure events and are for 
 
 *Space-time diagram of all cabins in the evening peak. The brightness of a cabin shows its occupancy.*
 
-The diagram draws the cabin runs of the evening peak from the trajectories file of iteration 100 of the Sioux Falls example, each as a line over time and position along the line. The occupancy comes from the `cablecarStopVisitClosed` events.
+The diagram draws the cabin runs of the evening peak from the trajectories file of iteration 100 of a run of the Sioux Falls study, each as a line over time and position along the line. The occupancy comes from the `cablecarStopVisitClosed` events.
 
 ## Loading the files
 
@@ -59,64 +59,32 @@ The diagram draws the cabin runs of the evening peak from the trajectories file 
 
 ## Regenerating the figures
 
-The figures of this documentation are drawn by a script from a run of the Sioux Falls example:
+The contrib draws the figures that need no simulation run: `architecture`, `sharing-rule` and `los-scales`. They come from constants in the script.
 
 ```powershell
 pip install -r scripts/figures/requirements.txt
-python scripts/figures/make_figures.py --run output/siouxfalls-example --iteration 100
+python scripts/figures/make_figures.py [--out docs/img] [--only architecture,sharing-rule,los-scales]
 ```
 
-The script writes the PNG files to `docs/img/`. It needs Python 3.11 or later and the packages that `scripts/figures/requirements.txt` lists, among them `matplotlib`, `numpy`, `pandas` and `zstandard`. `python scripts/figures/make_figures.py --help` lists the options; `--only NAME` draws one figure.
+The script writes the PNG files to `docs/img/`. It needs Python 3.11 or later and the packages that `scripts/figures/requirements.txt` lists: `matplotlib`, `numpy`, `scipy`, `pillow` and `pytest`. `python scripts/figures/make_figures.py --help` lists the options. `scripts/figures/hero.py` draws `docs/img/hero.svg`, the banner of the README.
 
-The line is not written into the script. Stations, routes, distances and operating hours come from the `cablecar.xml` of the run: `--spec PATH`, by default a copy named `cablecar.xml` in the run directory if there is one, otherwise the file in `--scenario`. Copy the spec into the run directory when you keep a run, so that its figures can be redrawn after the scenario has changed. The station and minute that the single-station figures show are the ones with the longest queue in the analysis files; the texts of the figures are computed from the run.
+The other figures are illustrations of the Sioux Falls study ([TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar)). They are drawn by the `scripts/figures/make_figures.py` of the study from its runs, and the PNG files in `docs/img/` are copies. To redraw one, run the script of the study on a run of the study.
 
-The run must have written the events (`output_events.xml.zst`, which for the last iteration holds the same events as `ITERS/it.100/100.events.xml.zst`, the file the script reads) and the analysis files of that iteration, including the cabin trajectories. The Sioux Falls runner writes events every 50 iterations and the analysis files in iterations 0, 10, 20 and so on up to 100, so `--iteration 100` works for the command in [Getting started](getting-started.md#sioux-falls-example). Rerun the example first if you have no output.
+| Figure | Drawn by | Shown on |
+|---|---|---|
+| `architecture.png` | This repository, `make_figures.py` | The [README](../README.md) and the [documentation index](README.md) |
+| `sharing-rule.png` | This repository, `make_figures.py` | [Model](model.md#sharing-rule) |
+| `los-scales.png` | This repository, `make_figures.py` | [Analysis](analysis.md#flesser-level-of-service) |
+| `siouxfalls-line.png` | The study, from its scenario | This page |
+| `siouxfalls-why-here.png`, `siouxfalls-travel-times.png`, `siouxfalls-transfers.png` | The study, from its scenario and run | Not shown here; the study's pages use them |
+| `space-time.png` | The study, from a run | This page |
+| `station-visit.png` | The study, from a run | The [README](../README.md) and [Model](model.md#timeline-of-a-cabin-visit) |
+| `los-overview.png`, `arrivals-capacity.png` | The study, from a run | [Analysis](analysis.md#reading-the-results-sioux-falls-study) |
+| `ridership-iterations.png` | The study, from a run | Not shown here |
+| `queue-day.png`, `waits-by-minute.png`, `wait-heatmap.png` | The study, from a run | Drawn, but not shown: the study's run has no queues to speak of |
+| `stop-chart-siouxfalls-stress.png` | The study, from a stress run | [Analysis](analysis.md#the-stop-chart) |
 
-| Figure | Shown on |
-|---|---|
-| `siouxfalls-line.png` | This page and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#the-line-a-west-tangent) |
-| `siouxfalls-why-here.png`, `siouxfalls-travel-times.png`, `siouxfalls-transfers.png` | The [Sioux Falls example](siouxfalls-cablecar-first-line.md#why-here); the first two need only the scenario, the third reads `output_legs` of the run |
-| `space-time.png` | This page and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#results-of-the-last-iteration-100) |
-| `station-visit.png` | [Model](model.md#timeline-of-a-cabin-visit) |
-| `sharing-rule.png` | [Model](model.md#sharing-rule) |
-| `los-scales.png` | [Analysis](analysis.md#flesser-level-of-service) |
-| `los-overview.png`, `arrivals-capacity.png` | [Analysis](analysis.md#reading-the-results-sioux-falls-example) and the [Sioux Falls example](siouxfalls-cablecar-first-line.md#results-of-the-last-iteration-100) |
-| `ridership-iterations.png` | [Sioux Falls example](siouxfalls-cablecar-first-line.md#setup-and-command) |
-| `queue-day.png`, `waits-by-minute.png`, `wait-heatmap.png` | Drawn, but not shown: the example run has no queues to speak of |
-
-### Sample fidelity figures
-
-`scripts/figures/samples.py` compares a run made with `--sample 0.1` with the 100 % run of the same line and seed, station by station (see [Samples](samples.md)):
-
-```bash
-python -I scripts/figures/samples.py output/6seat-100 output/6seat-10 docs/img/ > samples-tables.md
-```
-
-It writes `samples_boardings.png`, `samples_queue.png`, `samples_waits.png`, `samples_los.png` and `samples_occupancy.png` to the directory and prints one markdown table per metric group to stdout. The tables are plain ASCII, so every shell shows the same text; the notes about the runs go to stderr. The redirect above gives an ASCII file in bash and cmd. Windows PowerShell 5.1 writes UTF-16 with `>`, so there pipe into `Out-File -Encoding ascii samples-tables.md` instead. Both runs need the analysis files and the events of the iteration that is compared: the last one that both runs analysed, or the one given with `--iteration N`. The script checks every number against the `cablecar_stations.csv` of its run and stops if one differs.
-
-### Tables of the v2 runs
-
-`scripts/figures/v2runs.py` compares cable car runs with a run of the same scenario without a cable car, the base (made with `--no-cablecar`), at the last iteration of the runs:
-
-```bash
-python -I scripts/figures/v2runs.py --base output/base output/cablecar output/6seat output/mdg > v2-tables.md
-```
-
-For every cable car run, in the order of the command line, it prints seven markdown tables:
-
-- the mode shares against the base, with the difference in percentage points;
-- the rides, passenger-km, transfer share and share of the pt trips of the line;
-- the mode before of its trips;
-- the waits, the LOS shares and the maximum number of people outside the waiting area, per station and direction;
-- the cost per day of the cable car with its unsourced share, and its energy per passenger-km;
-- the costs of the other pt lines against the base;
-- the fare revenue.
-
-The docstring of the script says which file and column every number comes from, and the numbers are read by column name, so new columns at the end of a file change nothing. Rides, boardings and waits are persons: below 100 % the analysis files already count the companions, and the script weights nothing. The maximum outside reads `n/a` where the run's own `output_cablecar.xml` gives a stop no `waitingAreaCapacity`, because the analysis writes 0 both for nobody outside and for no limit.
-
-The tables are plain ASCII, so every shell shows the same text. The notes about the runs go to stderr: the label of every run and where it comes from (the run id, else the name of its cable car file, else its directory), and a difference in seed, sample size or cost parameters (`output_cablecarCosts.xml`), under which the costs of the buses are not comparable. The redirect above gives an ASCII file in bash and cmd. Windows PowerShell 5.1 writes UTF-16 with `>`, so there pipe into `Out-File -Encoding ascii v2-tables.md` instead.
-
-All runs need the analysis files of the iteration that is compared: the last one with a `cablecar_costs.csv` in every run, or the one given with `--iteration N`. The base needs its `cablecar_costs.csv` too, which a run writes with the cost model of v2, also without a cable car. A base from before the cost model has none, and the script stops with a message.
+The scripts that compare samples against the 100 % run (`samples.py`) and that tabulate cable car runs against a base run (`v2runs.py`) live in the study as well.
 
 ### Tests of the scripts
 

@@ -14,7 +14,7 @@ The limit of the workaround: it works only if nothing asks the router between th
 
 Two tests guard it. `CapacityLearningTest` (T13) runs a grid scenario with capacity learning and the hook, and runs in the default build. `RaptorOccupancyCanaryTest` runs the same scenario with `cablecar.raptorOccupancyFix=false` and asserts that the query at 07:29:55 still finds no cable car departure. It fails as soon as MATSim contains the fix; its message then says to delete the hook.
 
-The weekly CI job `matsim-weekly` (Mondays 04:00 UTC and on every push) is switched off until the repository variable `MATSIM_WEEKLY_VERSION` is set: `gh variable set MATSIM_WEEKLY_VERSION --body 2027.0-2026wNN`. It runs `./mvnw -B verify -Dmatsim.version=...`, so a weekly build with the fix turns the canary red. A weekly build that refactors `OccupancyData` makes the job fail at compile time, which is a signal as well. To try it by hand: `.\mvnw verify -Dmatsim.version=2027.0-2026wNN`.
+The weekly CI job `matsim-weekly` (Mondays 04:00 UTC and on every push) runs against the weekly build that the repository variable `MATSIM_WEEKLY_VERSION` names (set to `2027.0-2026w45` on 2026-11-06). To move it to another build: `gh variable set MATSIM_WEEKLY_VERSION --body 2027.0-2026wNN`. The job runs `./mvnw -B verify -Dmatsim.version=...`, so a weekly build with the fix turns the canary red. A weekly build that refactors `OccupancyData` makes the job fail at compile time, which is a signal as well. To try it by hand: `.\mvnw verify -Dmatsim.version=2027.0-2026wNN`.
 
 To remove the workaround once MATSim contains the fix:
 
@@ -33,7 +33,7 @@ What goes wrong, according to the design spec (section 6):
 
 At a 12 s headway most cabins leave without boarders off-peak, so the effect dominates the learning results rather than biasing them. The defect was confirmed on 2026-10-28 on MATSim 2026.0 and on the weekly build 2027.0-2026w44: arrivals at 06:59, 07:03 and 07:23 were routed to 07:20, 07:20 and no route, instead of 07:00, 07:10 and 07:30. It is reported upstream as matsim-org/matsim-libs#5236 with the test and a proposed fix. The owner decided on 2026-10-28 not to open a pull request for now.
 
-Capacity learning stays off by default. The Sioux Falls example runs without it. The `learning` profile of the grid example switches it on, see [Getting started](getting-started.md#grid-example).
+Capacity learning stays off by default. The `fixed` and `routed` profiles of the grid example run without it. The `learning` profile of the grid example switches it on, see [Getting started](getting-started.md#grid-example).
 
 ## The Raptor timetable bound
 
@@ -50,7 +50,7 @@ At stops with parallel boarding, the queue head comes from the stop's full waiti
 Two consequences of how the stop handler sees the waiting area limit, see [Model](model.md#waiting-area-limit):
 
 - **Walk-ins are reported at the boarding start.** The `WALKED_IN` event and the score for waiting outside (`cablecar.outsideWaitingUtilsPerHour`) are thrown in the engine call in which the person's boarding starts, with the exact virtual walk-in time. A person who is still waiting outside, or who walked in but has not started boarding, when the run ends gets neither, so the outside waits of the last minutes of a run are missing from the events and the scores.
-- **A burst seen at one cabin arrival.** The stop handler sees arrivals only when a cabin calls. People who arrive while no cabin is at the station are all first seen when the next cabin arrives. If that cabin starts its first boarding at once, the person *C* places behind it is inside from its first-seen time and gets no walk-in, although it waited outside before. Stations served without gaps (a boarding window at least as long as the headway, as in the grid and Sioux Falls examples) are not affected.
+- **A burst seen at one cabin arrival.** The stop handler sees arrivals only when a cabin calls. People who arrive while no cabin is at the station are all first seen when the next cabin arrives. If that cabin starts its first boarding at once, the person *C* places behind it is inside from its first-seen time and gets no walk-in, although it waited outside before. Stations served without gaps (a boarding window at least as long as the headway, as in the grid example) are not affected.
 
 ## One service channel per cabin
 
@@ -101,11 +101,11 @@ These are checked before the run, see [Configuration](configuration.md#required-
 
 All numbers in the examples are synthetic placeholders, because no empirical boarding data is available yet.
 
-- **Cabin, headway, windows and profiles.** The grid example uses 10-seat cabins, a 12 s headway, 240 s per section and an 8–12 s boarding window. The Sioux Falls example uses the grid example's 10-seat cabin, windows and service time profiles with a 12 s headway.
-- **Waiting areas.** The waiting areas of the Sioux Falls example are placeholders of 60 m².
-- **Sharing rule.** Its values are placeholders until observations are available. The Sioux Falls example uses no rule.
+- **Cabin, headway, windows and profiles.** The grid example uses 10-seat cabins, a 12 s headway, 240 s per section and 24 s boarding windows.
+- **Waiting areas.** The waiting areas of the grid example (60 m² and 40 m²) are placeholders.
+- **Sharing rule.** Its values are placeholders until observations are available. The grid example defines one for illustration and uses none.
 
-The Sioux Falls example is one run that shows the extension on a realistic scenario. It makes no claim about the effect of a cable car: there is no comparison run, no equilibrium (100 iterations, innovation switched off after iteration 90), no calibration of cabin, headway or profiles, and no capacity learning. See "Not claimed" on the [Sioux Falls example](siouxfalls-cablecar-first-line.md#not-claimed) page.
+The Sioux Falls study ([TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar)) runs the extension on a realistic scenario. It makes no claim about the effect of a cable car either: its cabin, headway and profiles are placeholders, and its runs are no calibrated equilibrium.
 
 ## Not part of the extension
 
@@ -119,4 +119,4 @@ The design spec of v1 (section 2.2 and appendix C) left these out on purpose. Po
 - the analytical reproduction of the Flesser model, which waits for the answers of the paper's author;
 - aerial tramways, which are out of scope in the paper as well.
 
-Later work is sketched in appendix C of the [design spec](superpowers/specs/2026-10-28-cablecar-v1-design.md).
+Later work is sketched in appendix C of the [design spec](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/specs/2026-10-28-cablecar-v1-design.md) (in the design history of the Sioux Falls study).

@@ -269,7 +269,7 @@ Every cost component rests on a set of parameters:
 | bus operations, maintenance, energy | the rates of the set the bus type uses (and `spareRatio` for the per-vehicle-year maintenance set) |
 | overhead | its own share and the parameters of the components it is charged on |
 
-A component is unsourced if any parameter of its set has the status `unsourced`, the cabin parameters also on a line whose cabin term is 0. `unsourcedShare` is the sum of the unsourced components over the sum of the positive cost components of the line; it is empty if that sum is 0. A credit (an energy cost below 0 from a net feed-in, see [Energy modes](#energy-modes)) is in neither sum, so the share always lies in [0, 1]. Without a credit the sum is the line's total. The default diesel bus is unsourced only through the `spareRatio`, so its share is the capital's share of its total.
+A component is unsourced if any parameter of its set has the status `unsourced`, the cabin parameters also on a line whose cabin term is 0. `unsourcedShare` is the sum of the unsourced components over the sum of the positive cost components of the line; it is empty if that sum is 0. A credit (an energy cost below 0 from a net feed-in, see [Energy modes](#energy-modes-and-regeneration)) is in neither sum, so the share always lies in [0, 1]. Without a credit the sum is the line's total. The default diesel bus is unsourced only through the `spareRatio`, so its share is the capital's share of its total.
 
 ### Checks
 
@@ -320,7 +320,7 @@ The KPI file `cablecar_stats.csv` has `costPerDay` (the `total`) and `kWh` of ev
 
 ## Source register
 
-The register of the research notes has 60 entries; these are the ones the defaults cite. Mode: D read directly (page or API), B read in the browser, S only through a search tool's text extraction (not verified page by page), P a PDF read in full by text extraction. The full register is in `docs/superpowers/research/2026-10-29-v2-costs-energy.md` (section 1.9); the notes `2026-10-30-v2-german-cost-tables.md` and `2026-10-30-v2-us-cable-car-costs.md` add the German tables and the US values.
+The register of the research notes has 60 entries; these are the ones the defaults cite. Mode: D read directly (page or API), B read in the browser, S only through a search tool's text extraction (not verified page by page), P a PDF read in full by text extraction. The full register is in the research notes of the design history, which lives in the Sioux Falls study: [`2026-10-29-v2-costs-energy.md`](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/research/2026-10-29-v2-costs-energy.md) (section 1.9); the notes [`2026-10-30-v2-german-cost-tables.md`](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/research/2026-10-30-v2-german-cost-tables.md) and [`2026-10-30-v2-us-cable-car-costs.md`](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/research/2026-10-30-v2-us-cable-car-costs.md) add the German tables and the US values.
 
 | Id | Mode | Source | Used for |
 |---|---|---|---|

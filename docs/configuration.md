@@ -280,19 +280,19 @@ The contrib reads these keys of other MATSim modules and never changes them sile
 
 A `--config:<module>.<param>=<value>` argument sets a value as `config.xml` does; for a parameter set the form is `--config:cablecar.evaluation[*=*].<param>=<value>`, as in the notes above.
 
-### `RunCablecarSiouxFalls`
+### `RunCablecar`
 
-The runner of the Sioux Falls example, a `MATSimApplication`:
+The generic runner: it runs any scenario with a cable car from its config. It is a `MATSimApplication`:
 
 ```
-[run] [--config <file>] [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
+[run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
       [--runId <id>] [--sample <f>] --iterations <n> [--config:<module>.<param>=<value> ...]
 ```
 
 | Option | Meaning |
 |---|---|
 | `run` | The MATSimApplication command that runs the scenario; the runner adds it when it is missing. |
-| `--config <file>` | The MATSim config; default `scenarios/siouxfalls/config.xml`. |
+| `--config <file>` | The MATSim config; required, no default. |
 | `--output <dir>` | The output directory, `controller.outputDirectory`; required. |
 | `--iterations <n>` | The last iteration, `controller.lastIteration`; required. |
 | `--cablecar <file>` | The cable car file, replaces `cablecarFile`. |
@@ -323,7 +323,7 @@ Things to know about the options:
 | `controller.writePlansInterval` | `50` |
 | `cablecar.writeAnalysisInterval` | `10` |
 
-Where several sources set the same value, the later one wins, in this order: the runner's values above, the config file, the runner's own options (`--cablecar`, `--plans`, `--sample`, plus `transit.routingAlgorithmType` as the file has it, `SwissRailRaptor` being the default of MATSim 2026, and `cablecar` added to the modes of `SBBPt.deterministicServiceModes`; the log says when the runner extends a value of the file or finds another routing algorithm), the `--yaml` file, the `--config:` overrides, and last `--iterations`, `--output` and `--runId`. More in [Getting started](getting-started.md#sioux-falls-example).
+Where several sources set the same value, the later one wins, in this order: the runner's values above, the config file, the runner's own options (`--cablecar`, `--plans`, `--sample`, plus `transit.routingAlgorithmType` as the file has it, `SwissRailRaptor` being the default of MATSim 2026, and `cablecar` added to the modes of `SBBPt.deterministicServiceModes`; the log says when the runner extends a value of the file or finds another routing algorithm), the `--yaml` file, the `--config:` overrides, and last `--iterations`, `--output` and `--runId`. More in the [Tutorial](tutorial.md).
 
 ### `CablecarReanalysis`
 
@@ -355,18 +355,26 @@ org.matsim.contrib.cablecar.simwrapper.CablecarDashboardCli --run <dir> [--out <
 | `--iteration N` | The iteration to show; default the last iteration with analysis files. |
 | `--no-reanalysis` | Fail instead of analysing a run that has no analysis files. |
 
-### `RunCablecarExample`
+### `RunCablecarGrid`
 
-The grid example in the test sources ([Getting started](getting-started.md)):
+The grid example ([Getting started](getting-started.md#grid-example), [Tutorial](tutorial.md)). It writes the scenario of a profile into `<dir>/input/` and runs it into `<dir>/run/`:
 
 ```
-org.matsim.contrib.cablecar.examples.RunCablecarExample --profile fixed|routed|learning --output <dir>
+org.matsim.contrib.cablecar.examples.RunCablecarGrid --profile fixed|routed|learning --output <dir> [further RunCablecar arguments]
+```
+
+With Maven:
+
+```
+.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarGrid" "-Dexec.args=--output output/grid"
 ```
 
 | Option | Meaning |
 |---|---|
-| `--profile <name>` | `fixed` (handcrafted routes), `routed` (SwissRailRaptor routes the travelers) or `learning` (capacity learning and ten iterations); required. |
+| `--profile <name>` | `fixed` (handcrafted routes), `routed` (SwissRailRaptor routes the travelers) or `learning` (capacity learning and ten iterations); default `routed`. |
 | `--output <dir>` | The output directory; required. |
+
+Every other argument goes on to `RunCablecar`.
 
 ## Fixed in the model
 
@@ -417,7 +425,7 @@ The format has version 1. A file declares it after the XML declaration with `<!D
 
 ### Annotated example
 
-This is the file of the Sioux Falls example, `scenarios/siouxfalls/cablecar.xml`, with comments added. It describes one line with three stations and one route per direction. Cabin, headway, windows and profiles are synthetic placeholders.
+This is the line of the Sioux Falls study (the private repository [TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar)), with comments added; the contrib keeps a copy as the test fixture `src/test/resources/cablecar/siouxfalls-line.xml`. It describes one line with three stations and one route per direction. Cabin, headway, windows and profiles are synthetic placeholders.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>

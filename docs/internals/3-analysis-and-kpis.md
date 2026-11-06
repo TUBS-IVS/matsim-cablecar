@@ -1,6 +1,6 @@
 # 3. Analysis and KPIs
 
-Package paths below are relative to `org.matsim.contrib.cablecar`. User-level pages: [analysis.md](../analysis.md) (every column and chart), [configuration.md](../configuration.md), [limitations.md](../limitations.md). "Design" means `docs/superpowers/specs/2026-10-29-cablecar-v2-design.md`.
+Package paths below are relative to `org.matsim.contrib.cablecar`. User-level pages: [analysis.md](../analysis.md) (every column and chart), [configuration.md](../configuration.md), [limitations.md](../limitations.md). "Design" means [`specs/2026-10-29-cablecar-v2-design.md`](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/specs/2026-10-29-cablecar-v2-design.md) in the design history of the Sioux Falls study.
 
 ## In plain words
 

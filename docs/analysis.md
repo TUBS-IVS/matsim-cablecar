@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-An events analysis measures the queue of every station and direction during the run and writes files and charts for the cable car. This page lists every column and chart, explains how a passenger and the KPIs are measured and which Flesser level-of-service (LOS) classes apply, and shows how to read the charts of the Sioux Falls example.
+An events analysis measures the queue of every station and direction during the run and writes files and charts for the cable car. This page lists every column and chart, explains how a passenger and the KPIs are measured and which Flesser level-of-service (LOS) classes apply, and shows how to read the charts of the Sioux Falls study.
 
 ## Files
 
@@ -352,7 +352,7 @@ Every boarding stop gets two charts: `cablecar_stop_<line>_<route>_<station>.png
 
 ![Stop chart of boarding stop M, route NS, Sioux Falls stress run](img/stop-chart-siouxfalls-stress.png)
 
-The chart shows stop M, route NS, of the Sioux Falls stress run: line L1, 2-seat cabins every 60 s, iteration 100.
+The chart shows stop M, route NS, of a stress run of the Sioux Falls study (the figure is drawn by the study's scripts, see [Visualization](visualization.md#regenerating-the-figures)): line L1, 2-seat cabins every 60 s, iteration 100.
 
 Four panels share one time axis in clock times:
 
@@ -386,7 +386,7 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 - **Costs.** The two cost files are written too, from the same events. The cost parameters are those the run wrote as `output_cablecarCosts.xml`; a run from before that file existed has none, and the shipped defaults stand in with a warning. The fare revenue comes from a fare handler that sees the events again; it has no population, so a fare with age classes gives the general fare there (logged).
 - **Run id.** With a `controller.runId`, the files are read and written with the same `<runId>.` prefix as in the run. The run id comes from the run's config: the tool reads `output_config.xml`, else the single `<runId>.output_config.xml` of the run directory; with none, or with more than one prefixed config (two runs in one directory), it stops and says how many it found.
 - **Baseline.** The mode before of `cablecar_mode_shift.csv` is taken from the first iteration given, not from the first iteration of the run, unless `modeShiftBaselineTrips` names the trips of a reference run. The output config of a run holds the path as the run's config gave it, and the reanalysis resolves a relative path against the run directory, where `output_config.xml` lies. If no file is there, it stops before it writes anything and names the override: give the file with `--config:cablecar.evaluation[*=*].modeShiftBaselineTrips=<path>`, absolute or relative to the run directory.
-- **Settings.** The [analysis settings](configuration.md#parameter-set-evaluation) (the parameter set `cablecar.evaluation`, the output switches `writePassengerFile`, `writeTrajectories` and `writeVehicleAnimation`) are those of the run's `output_config.xml`, so the files equal the live ones. A `--config:<module>.<param>=<value>` argument overrides one, as for `RunCablecarSiouxFalls`, for example `--config:cablecar.evaluation[*=*].binMinutes=30` (a parameter set is addressed as `<module>.<type>[<selector>].<param>`; `[*=*]` selects the one set). The files then differ from the live ones on purpose. The effective config, overrides included, goes into the output directory as `[runId.]output_config.xml`, and the dashboard of the reanalysis reads its settings from there.
+- **Settings.** The [analysis settings](configuration.md#parameter-set-evaluation) (the parameter set `cablecar.evaluation`, the output switches `writePassengerFile`, `writeTrajectories` and `writeVehicleAnimation`) are those of the run's `output_config.xml`, so the files equal the live ones. A `--config:<module>.<param>=<value>` argument overrides one, as for `RunCablecar`, for example `--config:cablecar.evaluation[*=*].binMinutes=30` (a parameter set is addressed as `<module>.<type>[<selector>].<param>`; `[*=*]` selects the one set). The files then differ from the live ones on purpose. The effective config, overrides included, goes into the output directory as `[runId.]output_config.xml`, and the dashboard of the reanalysis reads its settings from there.
 - **Feeder arrivals and stop charts.** The reanalysis writes `cablecar_feeder_arrivals.csv` and the stop charts too, from the same events.
 - **Delimiter.** The CSVs follow `global.defaultDelimiter` of the run's `output_config.xml`.
 
@@ -450,11 +450,11 @@ The paper takes LOS D, a maximum wait of 20 min, as its benchmark (p. 5). `waits
 
 The peak hour of a facility is its 60-minute window with the most queue entries (`cablecar.evaluation.peakWindowMinutes` sets another length; the columns keep their names). The stations file gives the LOS shares for the whole day and for the peak hour, the queue at the end of the peak hour and the minutes until the queue first empties.
 
-## Reading the results (Sioux Falls example)
+## Reading the results (Sioux Falls study)
 
-These charts are drawn from iteration 100 of the Sioux Falls example run, see the [Sioux Falls example](siouxfalls-cablecar-first-line.md) for its setup and numbers and [Visualization](visualization.md#regenerating-the-figures) for how to redraw them. The cabin, the headway and the service times of that run are placeholders.
+These charts are drawn from iteration 100 of a run of the Sioux Falls study ([TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar), which has its setup and numbers); [Visualization](visualization.md#regenerating-the-figures) says where the figures come from. The cabin, the headway and the service times of that run are placeholders.
 
-![LOS shares per station and direction, whole day and peak hour, Sioux Falls example](img/los-overview.png)
+![LOS shares per station and direction, whole day and peak hour, Sioux Falls study](img/los-overview.png)
 
 *Waiting-time LOS shares at every boarding station and direction, with the area grade.*
 

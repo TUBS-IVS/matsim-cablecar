@@ -2,7 +2,7 @@
 
 [← Documentation index](../README.md) · User-level explanation: [Model](../model.md) · Limits: [Limitations](../limitations.md)
 
-All class paths on this page are relative to `org.matsim.contrib.cablecar` (source: `src/main/java/org/matsim/contrib/cablecar/`), except the Raptor hook, which lives in `ch.sbb.matsim.routing.pt.raptor`. "Design §x" means a section of `docs/superpowers/specs/2026-10-29-cablecar-v2-design.md`. Times are seconds, unless a unit is written.
+All class paths on this page are relative to `org.matsim.contrib.cablecar` (source: `src/main/java/org/matsim/contrib/cablecar/`), except the Raptor hook, which lives in `ch.sbb.matsim.routing.pt.raptor`. "Design §x" means a section of [`specs/2026-10-29-cablecar-v2-design.md`](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/specs/2026-10-29-cablecar-v2-design.md) in the design history of the Sioux Falls study. Times are seconds, unless a unit is written.
 
 ## In plain words
 
@@ -245,7 +245,7 @@ Table (C = 6, p = 2, qa = 4, qf = 8): q = 0 to 4 gives 2; q = 5 gives 3; 6 gives
 
 **Pinned by.** `FillLimitTest` (`withoutRuleTheLimitIsTheCapacity`, `limitFollowsTheThresholds`); `SharingRuleTest` (`t23ShortQueueTakesOneParty`, `withoutRuleEverybodyBoardsTheFirstCabin`, `t23LimitBetweenTheThresholds`, `t23PressureFillsTheCabin`, `t23ThroughPassengersCount`, `t24ArrivalsRaiseTheLimit`, `thePeopleBehindTheEnginesCutAreSeenAndCountInTheQueuePressure`, `t25CabinAtItsLimitLeavesTheHeadToAnother`); `CompanionsTest#companionsCountInTheSharingRulesQueuePressure`; `GridOperationTest#sharingRuleInAFullRun`.
 
-**Limits.** Placeholder values; the Sioux Falls example uses no rule ([Limitations](../limitations.md#placeholders-in-the-examples)).
+**Limits.** Placeholder values; the grid example uses none ([Limitations](../limitations.md#placeholders-in-the-examples)).
 
 ---
 
