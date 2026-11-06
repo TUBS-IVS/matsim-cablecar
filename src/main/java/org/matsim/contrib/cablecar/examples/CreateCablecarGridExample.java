@@ -48,9 +48,7 @@ import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.core.population.routes.RouteUtils;
 import org.matsim.core.scenario.ScenarioUtils;
-import org.matsim.core.utils.io.IOUtils;
 import org.matsim.core.utils.misc.Time;
-import org.matsim.examples.ExamplesUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
 import org.matsim.pt.routes.DefaultTransitPassengerRoute;
 import org.matsim.pt.transitSchedule.api.Departure;
@@ -87,7 +85,7 @@ public final class CreateCablecarGridExample {
 	 * cablecar.xml test resource into the output directory and points {@code cablecar.cablecarFile} to the copy.
 	 */
 	public static Config createConfig(String outputDirectory, String cablecarResource) {
-		Config config = ConfigUtils.loadConfig(IOUtils.extendUrl(ExamplesUtils.getTestScenarioURL("pt-tutorial"), "0.config.xml"));
+		Config config = ConfigUtils.loadConfig(CreateCablecarGridExample.class.getResource("/cablecar/grid/0.config.xml"));
 		SBBTransitConfigGroup sbb = ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class);
 		sbb.setDeterministicServiceModes(Set.of(CABLECAR_MODE));
 		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
