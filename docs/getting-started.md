@@ -147,7 +147,7 @@ In a POSIX shell, use `./mvnw` instead of `.\mvnw`.
 .\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarGrid" "-Dexec.args=--output output/grid"
 ```
 
-The runner first writes the scenario files of the profile into `<output>/input/` (`config.xml`, `network.xml`, `transitSchedule.xml`, `transitVehicles.xml`, `population.xml` and `cablecar.xml`, which name each other with relative paths), then runs them with `RunCablecar run --config <output>/input/config.xml --output <output>/run --iterations <n>`. It rewrites `<output>/input/` on every call: to run edited input files, run `RunCablecar` on them directly. The repository keeps the files of the `routed` profile in [`scenarios/grid/`](../scenarios/grid/); a test keeps them identical to what the runner writes.
+The runner writes the scenario files of the profile into `<output>/input/` and runs them with `RunCablecar` into `<output>/run/`; [Command line](configuration.md#runcablecargrid) has the files, the rewrite of the input on every call and the exit codes. The repository keeps the files of the `routed` profile in [`scenarios/grid/`](../scenarios/grid/); a test checks them against what the runner writes.
 
 `--output <dir>` is required. `--profile` selects the demand and the routing, `routed` by default:
 
@@ -157,9 +157,9 @@ The runner first writes the scenario files of the profile into `<output>/input/`
 | `routed` (default) | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | Iteration 0 only | SwissRailRaptor. |
 | `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | Iterations 0 to 10 (eleven), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
 
-Every other argument goes on to `RunCablecar`, after the runner's own: `--iterations 5` replaces the iterations of the profile, and `--sample 0.5` or `--config:<module>.<param>=<value>` work as described for `RunCablecar` below. `RunCablecarGrid` ends with exit code 2 on a wrong argument of its own and with exit code 1 if the run fails.
+Every other argument goes on to `RunCablecar`, after the runner's own: `--iterations 5` replaces the iterations of the profile, and `--sample 0.5` or `--config:<module>.<param>=<value>` work as described for `RunCablecar` below.
 
-The `learning` profile switches capacity learning on; `Cablecar.install` then also installs the workaround for matsim-org/matsim-libs#5236 (`cablecar.raptorOccupancyFix`, default true). See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
+The `learning` profile switches capacity learning on, which on MATSim 2026.0 relies on a workaround with a limit; see [Known limitations](limitations.md#capacity-learning).
 
 To write the files of a profile without running them, call the generator `CreateCablecarGridExample`:
 

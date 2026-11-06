@@ -65,9 +65,9 @@ java -cp target/cablecar-2.0.0-runner.jar org.matsim.contrib.cablecar.examples.R
 java -cp target/cablecar-2.0.0-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output output/grid
 ```
 
-`RunCablecarGrid` does two things. It writes the scenario files of the profile `routed` into `output/grid/input/`, and then it runs them with the generic runner `RunCablecar` into `output/grid/run/`, for iteration 0 only. The jar contains the code that writes the grid, not the files of `scenarios/grid`, so the jar works in any directory.
+`RunCablecarGrid` writes the scenario files of the profile `routed` into `output/grid/input/` and runs them with the generic runner `RunCablecar` into `output/grid/run/`, for iteration 0 only ([Command line](configuration.md#runcablecargrid) has the details and the exit codes). The jar contains the code that writes the grid, not the files of `scenarios/grid`, so the jar works in any directory.
 
-Before the simulation starts, the extension checks `cablecar.xml` and the config together. If something is wrong, the run stops with a list of problems, each with a code; the codes are explained in [Reference](reference.md#validation-codes). `RunCablecarGrid` ends with exit code 2 if its own arguments are wrong and with exit code 1 if the run fails.
+Before the simulation starts, the extension checks `cablecar.xml` and the config together. If something is wrong, the run stops with a list of problems, each with a code; the codes are explained in [Reference](reference.md#validation-codes).
 
 ## What was written
 
@@ -104,11 +104,11 @@ The run directory also has `cablecar_geometry.geojson` (stations, sections and t
 
 ## The dashboard
 
-The SimWrapper dashboard of a run is a separate module, `simwrapper/`. Build it and run its command `CablecarDashboardCli` with `--run output/grid/run`; [Dashboard](dashboard.md#writing-the-dashboard-of-a-finished-run) has the build and the command with its options. The command writes `dashboard-cablecar.yaml` and the folder `analysis/cablecar/` into the run directory, where SimWrapper shows the dashboard beside the run's other files.
+The SimWrapper dashboard of a run is a separate module, `simwrapper/`. Build it and run its command `CablecarDashboardCli` with `--run output/grid/run`; [Dashboard](dashboard.md#writing-the-dashboard-of-a-finished-run) has the build, the command with its options and the files it writes into the run directory, where SimWrapper shows the dashboard.
 
 ## Changing the line
 
-`RunCablecarGrid` rewrites `output/grid/input/` on every call. To run your own changes, edit the files there and run `RunCablecar` on them directly.
+To run your own changes, edit the files in `output/grid/input/` and run `RunCablecar` on them directly, since `RunCablecarGrid` would rewrite them ([Command line](configuration.md#runcablecargrid)).
 
 Open `output/grid/input/cablecar.xml` and set `headwaySeconds="24"` on both routes, `AC` and `CA`: a cabin every 24 s instead of every 12 s. Then run:
 
@@ -158,7 +158,7 @@ Then pass `--config my-grid/config.xml` to `RunCablecar`.
 ./mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarGrid" "-Dexec.args=--profile learning --output output/grid-learning"
 ```
 
-With capacity learning (`swissRailRaptor.useCapacityConstraints`), the router remembers which departures were full in the previous iteration and sends people to others. On MATSim 2026.0 the router's occupancy data has a known defect, [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236); the extension carries a local workaround (`cablecar.raptorOccupancyFix`, on by default), which works only if nothing asks the router between the end of an iteration and the next replanning. [Known limitations](limitations.md#capacity-learning) explains the defect and the limit. Capacity learning is off in the other two profiles.
+With capacity learning (`swissRailRaptor.useCapacityConstraints`), the router remembers which departures were full in the previous iteration and sends people to others. On MATSim 2026.0 this relies on a workaround of the extension with a limit; [Known limitations](limitations.md#capacity-learning) explains the defect and the limit. Capacity learning is off in the other two profiles.
 
 The learning run has eleven iterations, so its run directory has the charts over the iterations, for example `cablecar_stats_rides_L1.png`. Every further argument goes to `RunCablecar`: `--iterations 5` replaces the iterations of the profile.
 

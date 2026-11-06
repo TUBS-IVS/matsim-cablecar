@@ -28,7 +28,7 @@ jobs:
   # A signal against the next MATSim version, not a gate: it may fail without blocking a merge.
   # Compile error: the SBB engine or an API changed. RaptorOccupancyCanaryTest red: MATSim has the fix of
   # matsim-org/matsim-libs#5236, remove the hook (docs/limitations.md). DefaultsInvarianceTest or
-  # GridScenarioFilesTest red: the weekly build changed outputs or the config writer.
+  # GridScenarioFilesTest red: the weekly build changed outputs or the grid files (docs/limitations.md).
   matsim-weekly:
     if: ${{ vars.MATSIM_WEEKLY_VERSION != '' }}
     continue-on-error: true

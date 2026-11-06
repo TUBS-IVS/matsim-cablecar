@@ -374,7 +374,11 @@ With Maven:
 | `--profile <name>` | `fixed` (handcrafted routes), `routed` (SwissRailRaptor routes the travelers) or `learning` (capacity learning and ten iterations); default `routed`. |
 | `--output <dir>` | The output directory; required. |
 
-Every other argument goes on to `RunCablecar`.
+Every other argument goes on to `RunCablecar`, after the runner's own, so `--iterations <n>` replaces the iterations of the profile (0, or 10 for `learning`). `RunCablecar` refuses an argument it does not know, for example a misspelled option.
+
+The runner writes the scenario files of the profile into `<dir>/input/` (`config.xml`, `network.xml`, `transitSchedule.xml`, `transitVehicles.xml`, `population.xml` and `cablecar.xml`, which name each other with relative paths) and then runs `RunCablecar run --config <dir>/input/config.xml --output <dir>/run --iterations <n>`. It rewrites `<dir>/input/` on every call: to run edited input files, run `RunCablecar` on them directly.
+
+`RunCablecarGrid` ends with exit code 0 after a successful run, with exit code 2 on a wrong argument of its own (`--profile`, `--output`) and with exit code 1 if `RunCablecar` refuses an argument or the run fails.
 
 ## Fixed in the model
 
@@ -487,7 +491,7 @@ A `station` can take two optional attributes: `accessSeconds`, the time to walk 
 
 ### Geometry, towers and the geo anchor
 
-The grid example, `src/test/resources/cablecar/grid-cablecar.xml`, has a `geoAnchor`, station heights and a section with geometry. These are the parts:
+The cable car file of the grid example, the main resource `src/main/resources/cablecar/grid-cablecar.xml` (written as `scenarios/grid/cablecar.xml`), has a `geoAnchor`, station heights and a section with geometry. These are the parts:
 
 ```xml
 <geoAnchor lon="10.5268" lat="52.2689"/>
