@@ -25,13 +25,10 @@ jobs:
       # the contrib and the dashboard module (simwrapper/) in one reactor, see aggregator/pom.xml
       - run: ./mvnw -B -f aggregator/pom.xml verify
 
-  # A signal against the next MATSim version, not a gate: it may fail without blocking a merge.
-  # Compile error: the SBB engine or an API changed. RaptorOccupancyCanaryTest red: MATSim has the fix of
-  # matsim-org/matsim-libs#5236, remove the hook (docs/limitations.md). DefaultsInvarianceTest or
-  # GridScenarioFilesTest red: the weekly build changed outputs or the grid files (docs/limitations.md).
+  # A signal against the next MATSim version, not a gate: it runs only on the schedule and on demand, so it never
+  # blocks a pull request, and a red run fails the workflow and notifies. What a red run means: docs/limitations.md.
   matsim-weekly:
-    if: ${{ vars.MATSIM_WEEKLY_VERSION != '' }}
-    continue-on-error: true
+    if: ${{ vars.MATSIM_WEEKLY_VERSION != '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
