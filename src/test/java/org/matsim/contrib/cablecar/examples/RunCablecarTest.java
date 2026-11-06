@@ -30,6 +30,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
@@ -41,16 +43,20 @@ import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.application.MATSimApplication;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.supply.CablecarIds;
+import org.matsim.contrib.cablecar.supply.CablecarValidationException;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
+import org.matsim.vehicles.VehicleType;
 
 /**
  * The command line of the MATSimApplication runner on the grid of {@code scenarios/grid/config.xml}. Most tests go through {@link Probe},
@@ -182,7 +188,7 @@ class RunCablecarTest {
 		Path output = tmp.resolve("must-not-exist");
 
 		assertThat(exitCodeOfMain("run", "--output", output.toString(), "--iterations", "0")).isNotZero();
-		assertThat(Files.readString(tmp.resolve("main.log"))).contains("--config");
+		assertThat(Files.readString(tmp.resolve("main.log"))).contains("No config given", "--config");
 		assertThat(Files.exists(output)).isFalse();
 	}
 
@@ -348,6 +354,23 @@ class RunCablecarTest {
 		assertThat(helper.controller().getLastIteration()).isZero();
 		assertThat(helper.transit().getRoutingAlgorithmType()).isEqualTo(TransitRoutingAlgorithmType.SwissRailRaptor);
 		assertThat(ConfigUtils.addOrGetModule(helper, SBBTransitConfigGroup.class).getDeterministicServiceModes()).containsExactly("cablecar");
+
+		// a file with none of the five settings gets all RUNNER_DEFAULTS, through the command line and through the helper
+		Path bare = tmp.resolve("bare-config.xml");
+		Files.writeString(bare, String.join("\n", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+			"<!DOCTYPE config SYSTEM \"http://www.matsim.org/files/dtd/config_v2.dtd\">", "<config>",
+			"\t<module name=\"global\">", "\t\t<param name=\"randomSeed\" value=\"4711\" />", "\t</module>", "</config>", ""));
+		assertRunnerDefaults(Probe.config("run", "--config", bare.toString(), "--output", tmp.resolve("out").toString(), "--iterations", "0"));
+		assertRunnerDefaults(RunCablecar.createConfig(bare.toUri().toURL(), tmp.resolve("out").toString(), 0));
+	}
+
+	/** The five settings of {@link RunCablecar#RUNNER_DEFAULTS}. */
+	private static void assertRunnerDefaults(Config config) {
+		assertThat(config.controller().getOverwriteFileSetting()).isEqualTo(OverwriteFileSetting.deleteDirectoryIfExists);
+		assertThat(config.controller().getCompressionType()).isEqualTo(CompressionType.gzip);
+		assertThat(config.controller().getWriteEventsInterval()).isEqualTo(50);
+		assertThat(config.controller().getWritePlansInterval()).isEqualTo(50);
+		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getWriteAnalysisInterval()).isEqualTo(10);
 	}
 
 	@Test
@@ -392,14 +415,84 @@ class RunCablecarTest {
 		assertThat(ConfigUtils.addOrGetModule(config(), CablecarConfigGroup.class).getCablecarFile()).isEqualTo("cablecar.xml");
 	}
 
-	/** The grid has no fare; a {@code --yaml} file gives it one, which {@code --no-cablecar} keeps. */
+	/** A copy of the grid files in {@link #tmp}, with {@code edit} applied to the text of the config; the path of the copied config. */
+	private Path gridCopy(String name, UnaryOperator<String> edit) throws IOException {
+		Path dir = Files.createDirectories(tmp.resolve(name));
+		try (Stream<Path> files = Files.list(Path.of(GRID).getParent())) {
+			for (Path file : files.toList()) {
+				Files.copy(file, dir.resolve(file.getFileName().toString()));
+			}
+		}
+		Path config = dir.resolve("config.xml");
+		Files.writeString(config, edit.apply(Files.readString(config)));
+		return config;
+	}
+
+	/** The grid has no fare; a copy of its config file gets one, which {@code --no-cablecar} keeps. */
 	@Test
 	void noCablecarKeepsTheFare() throws IOException {
-		Path fare = yaml("cablecar:", "  fare:", "  - fare: 1.5");
+		Path file = gridCopy("fare", xml -> xml.replace("<module name=\"cablecar\" >", "<module name=\"cablecar\" >\n"
+			+ "\t\t<parameterset type=\"fare\" >\n\t\t\t<param name=\"fare\" value=\"1.5\" />\n\t\t</parameterset>"));
 
-		Config config = config("--no-cablecar", "--yaml", fare.toString());
+		Config config = Probe.config("run", "--config", file.toString(), "--output", "o", "--iterations", "0", "--no-cablecar");
 
 		assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getFareParameters().getFare()).isEqualTo(1.5);
+	}
+
+	/**
+	 * {@code --sample} through the runner: the factors in the config, the persons thinned, the schedule's vehicle types scaled before the
+	 * cable car types are added, capacity learning of the file switched off, and a {@code --config:} override of it applied afterwards.
+	 */
+	@Test
+	void theSampleOptionReachesTheConfigAndTheScenario() throws IOException {
+		Scenario full = Probe.scenario(true, args());
+		Scenario sampled = Probe.scenario(true, args("--sample", "0.1"));
+
+		assertThat(sampled.getConfig().qsim().getFlowCapFactor()).isEqualTo(0.1);
+		assertThat(sampled.getConfig().qsim().getStorageCapFactor()).isEqualTo(0.1);
+		assertThat(ConfigUtils.addOrGetModule(sampled.getConfig(), CablecarConfigGroup.class).getSampleSize()).isEqualTo(0.1);
+		assertThat(full.getPopulation().getPersons()).hasSize(20);
+		assertThat(sampled.getPopulation().getPersons().size()).isLessThan(20);
+		for (String id : List.of("bus", "1")) {
+			VehicleType type = sampled.getTransitVehicles().getVehicleTypes().get(Id.create(id, VehicleType.class));
+			assertThat(type.getCapacity().getSeats()).as(id).isEqualTo(5);
+			assertThat(type.getCapacity().getStandingRoom()).as(id).isEqualTo(3);
+		}
+		List<VehicleType> cabins = full.getTransitVehicles().getVehicleTypes().values().stream()
+			.filter(t -> t.getId().toString().startsWith(CablecarIds.PREFIX)).toList();
+		assertThat(cabins).isNotEmpty();
+		for (VehicleType cabin : cabins) {
+			VehicleType other = sampled.getTransitVehicles().getVehicleTypes().get(cabin.getId());
+			assertThat(other.getCapacity().getSeats()).isEqualTo(cabin.getCapacity().getSeats());
+			assertThat(other.getCapacity().getStandingRoom()).isEqualTo(cabin.getCapacity().getStandingRoom());
+		}
+
+		// capacity learning in the file: the sample switches it off and the scenario passes the validation of the supply
+		Path learning = gridCopy("learning", xml -> xml.replace("</config>",
+			"\t<module name=\"swissRailRaptor\" >\n\t\t<param name=\"useCapacityConstraints\" value=\"true\" />\n\t</module>\n</config>"));
+		String[] run = {"run", "--config", learning.toString(), "--output", "o", "--iterations", "0"};
+		assertThat(raptor(Probe.config(run)).isUseCapacityConstraints()).isTrue();
+		Scenario off = Probe.scenario(true, concat(run, "--sample", "0.1"));
+		assertThat(raptor(off.getConfig()).isUseCapacityConstraints()).isFalse();
+		assertThat(off.getScenarioElement(CablecarSpecification.ELEMENT_NAME)).isNotNull();
+
+		// an explicit --config: override is applied after the sample: it stays, and the supply refuses the scenario
+		String[] explicit = args("--sample", "0.1", "--config:swissRailRaptor.useCapacityConstraints=true");
+		Config config = Probe.config(explicit);
+		assertThat(raptor(config).isUseCapacityConstraints()).isTrue();
+		assertThat(config.qsim().getFlowCapFactor()).isEqualTo(0.1);
+		assertThatThrownBy(() -> Probe.scenario(true, explicit)).isInstanceOf(CablecarValidationException.class)
+			.hasMessageContaining("SAMPLE_SIZE");
+	}
+
+	private static SwissRailRaptorConfigGroup raptor(Config config) {
+		return ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class);
+	}
+
+	private static String[] concat(String[] args, String... extra) {
+		List<String> all = new ArrayList<>(List.of(args));
+		all.addAll(List.of(extra));
+		return all.toArray(new String[0]);
 	}
 
 	// --- fix round 1 ---------------------------------------------------------------------------------------------------------
