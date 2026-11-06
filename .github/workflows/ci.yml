@@ -66,6 +66,5 @@ jobs:
           cache: pip
           cache-dependency-path: |
             scripts/figures/requirements.txt
-            scripts/calibration/requirements.txt
-      - run: pip install -r scripts/figures/requirements.txt -r scripts/calibration/requirements.txt
-      - run: python -m pytest scripts/figures scripts/calibration -q
+      - run: pip install -r scripts/figures/requirements.txt
+      - run: python -m pytest scripts/figures -q

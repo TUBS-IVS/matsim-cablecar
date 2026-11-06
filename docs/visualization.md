@@ -88,4 +88,4 @@ The scripts that compare samples against the 100 % run (`samples.py`) and that t
 
 ### Tests of the scripts
 
-The tests of the figure and calibration scripts need the `pytest` line of `requirements.txt`: `python -m pytest scripts/figures scripts/calibration`. CI runs them with Python 3.13 on every push and pull request.
+The tests of the figure scripts need the `pytest` line of `requirements.txt`: `python -m pytest scripts/figures`. CI runs them with Python 3.13 on every push and pull request.
