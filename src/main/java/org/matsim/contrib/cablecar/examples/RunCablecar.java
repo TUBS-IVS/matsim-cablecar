@@ -38,14 +38,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
-import org.matsim.api.core.v01.population.Person;
-import org.matsim.api.core.v01.population.Population;
 import org.matsim.application.MATSimApplication;
 import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
-import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
+import org.matsim.contrib.cablecar.sample.PopulationSample;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigAliases;
@@ -58,15 +55,13 @@ import org.matsim.core.controler.Controler;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
-import org.matsim.vehicles.VehicleCapacity;
-import org.matsim.vehicles.VehicleType;
 import picocli.CommandLine;
 
 /**
- * Runs the calibrated Sioux Falls scenario of {@code scenarios/siouxfalls} with the first cable car line of
- * {@code scenarios/siouxfalls/cablecar.xml}, as a {@link MATSimApplication}: the command {@code run} with {@code --config},
- * {@code --output}, {@code --iterations}, {@code --runId}, {@code --yaml} and {@code --config:<module>.<param>=<value>} of
- * MATSimApplication, plus the options of this class. There is no capacity learning and no comparison run.
+ * Runs a MATSim scenario with the cable cars of its {@code cablecar.cablecarFile}, for example the grid of
+ * {@code scenarios/grid/config.xml}, as a {@link MATSimApplication}: the command {@code run} with {@code --config} (required, there is
+ * no default config), {@code --output}, {@code --iterations}, {@code --runId}, {@code --yaml} and
+ * {@code --config:<module>.<param>=<value>} of MATSimApplication, plus the options of this class.
  *
  * <p>The setup follows MATSimApplication: the config file, {@link #prepareConfig}, the {@code --yaml} file, the {@code --config:}
  * overrides, then {@code --iterations}, {@code --output} and {@code --runId}; {@link #prepareScenario} draws the sample and adds the
@@ -75,26 +70,23 @@ import picocli.CommandLine;
  * replaces them, and then sets what its options ask for and what the cable car needs: the routing algorithm of the file (SwissRailRaptor,
  * the default, unless the file names another, which is logged), and {@code cablecar} added to the {@code SBBPt.deterministicServiceModes} of the file.
  */
-@CommandLine.Command(name = "RunCablecarSiouxFalls", header = ":: Sioux Falls with a cable car ::", showDefaultValues = true,
-	footer = "--output and --iterations are required. The config file wins over the runner's own settings, which apply only where the file has none: "
-		+ RunCablecarSiouxFalls.RUNNER_DEFAULTS + ". The word run may be left out.")
-public class RunCablecarSiouxFalls extends MATSimApplication {
-
-	static final Path CONFIG = Path.of("scenarios", "siouxfalls", "config.xml");
+@CommandLine.Command(name = "RunCablecar", header = ":: MATSim with a cable car ::", showDefaultValues = true,
+	footer = "--config, --output and --iterations are required. The config file wins over the runner's own settings, which apply only where the file has none: "
+		+ RunCablecar.RUNNER_DEFAULTS + ". The word run may be left out.")
+public class RunCablecar extends MATSimApplication {
 
 	/** What the runner sets below the config file, which may replace each of them. */
 	static final String RUNNER_DEFAULTS = "controller.overwriteFiles=deleteDirectoryIfExists, controller.compressionType=gzip,"
 		+ " controller.writeEventsInterval=50, controller.writePlansInterval=50, cablecar.writeAnalysisInterval=10";
 
-	private static final Logger LOG = LogManager.getLogger(RunCablecarSiouxFalls.class);
+	private static final Logger LOG = LogManager.getLogger(RunCablecar.class);
 
 	@CommandLine.Option(names = "--cablecar", paramLabel = "<file>", description = "Cable car file, overrides cablecar.cablecarFile of the"
-		+ " config (variants next to scenarios/siouxfalls/cablecar.xml: cablecar-mdg.xml, cablecar-bdg.xml, cablecar-tdg.xml,"
-		+ " cablecar-6seat.xml). Relative to the working directory.")
+		+ " config. Relative to the working directory.")
 	private String cablecarFile;
 
-	@CommandLine.Option(names = "--no-cablecar", description = "Run without a cable car; the fare of the config stays (the base run of the"
-		+ " calibration). Not combinable with --cablecar.")
+	@CommandLine.Option(names = "--no-cablecar", description = "Run without a cable car; the fare of the config stays (a base run to"
+		+ " compare with). Not combinable with --cablecar.")
 	private boolean noCablecar;
 
 	@CommandLine.Option(names = "--plans", paramLabel = "<file>", description = "Input plans file, overrides plans.inputPlansFile."
@@ -110,14 +102,9 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 	@CommandLine.Spec
 	private CommandLine.Model.CommandSpec spec;
 
-	/** The Sioux Falls config is the default of {@code --config}. */
-	public RunCablecarSiouxFalls() {
-		configPath = CONFIG.toString();
-	}
-
 	/** Runs the command line; {@code run} is added when it is missing. Exits the JVM when done. */
 	public static void main(String[] args) {
-		MATSimApplication.runWithDefaults(RunCablecarSiouxFalls.class, args);
+		MATSimApplication.runWithDefaults(RunCablecar.class, args);
 	}
 
 	/**
@@ -312,9 +299,9 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 		return path == null ? null : Path.of(path).toAbsolutePath().toString();
 	}
 
-	/** The config of {@code scenarios/siouxfalls/config.xml} as the runner prepares it, with the output directory and last iteration. */
-	public static Config createConfig(String output, int iterations) {
-		Config config = createConfig(IOUtils.resolveFileOrResource(CONFIG.toString()), null, false, null, null);
+	/** The config file as the runner prepares it without options, with the output directory and last iteration. */
+	public static Config createConfig(URL file, String output, int iterations) {
+		Config config = createConfig(file, null, false, null, null);
 		config.controller().setOutputDirectory(output);
 		config.controller().setLastIteration(iterations);
 		return config;
@@ -358,83 +345,23 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 			config.plans().setInputFile(plans);
 		}
 		if (sample != null) {
-			applySample(config, sample, noCablecar);
+			PopulationSample.apply(config, sample, noCablecar);
 		}
 		return config;
 	}
 
 	/**
-	 * The sample size f in the config: flow and storage capacity factors f and, with a cable car, {@code cablecar.sampleSize} f. Below 1
-	 * capacity learning is switched off, because it does not support scaled vehicles with companions; a {@code --config:} override is
-	 * applied afterwards, so an explicit {@code true} stays and the validator refuses the run.
-	 */
-	private static void applySample(Config config, double f, boolean noCablecar) {
-		config.qsim().setFlowCapFactor(f);
-		config.qsim().setStorageCapFactor(f);
-		if (!noCablecar) {
-			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(f);
-		}
-		SwissRailRaptorConfigGroup raptor = ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class);
-		if (f < 1 && raptor.isUseCapacityConstraints()) {
-			raptor.setUseCapacityConstraints(false);
-			LOG.info("Sample {}: swissRailRaptor.useCapacityConstraints set to false, capacity learning on scaled vehicles is not supported"
-				+ " (a --config: override of it is applied afterwards)", f);
-		}
-	}
-
-	/**
-	 * With a {@code sample} it keeps the share of the persons of {@link #keepSample} and scales the transit vehicle types of the schedule
-	 * by it, before the cable car supply adds the cable car types, which keep their capacity; with {@code noCablecar} the scenario gets
-	 * no cable car supply.
+	 * With a {@code sample} it keeps the share of the persons of {@link PopulationSample#keep} and scales the transit vehicle types of the
+	 * schedule by it, before the cable car supply adds the cable car types, which keep their capacity; with {@code noCablecar} the scenario
+	 * gets no cable car supply.
 	 */
 	static void applyToScenario(Scenario scenario, boolean noCablecar, Double sample) {
 		if (sample != null) {
-			keepSample(scenario.getPopulation(), sample, scenario.getConfig().global().getRandomSeed());
-			scaleVehicleTypes(scenario, sample);
+			PopulationSample.keep(scenario.getPopulation(), sample, scenario.getConfig().global().getRandomSeed());
+			PopulationSample.scaleVehicleTypes(scenario, sample);
 		}
 		if (!noCablecar) {
 			CablecarSupplyBuilder.addCablecars(scenario);
 		}
-	}
-
-	/**
-	 * Keeps a person if a keyed uniform draw of the seed and the person id is below f, and removes the others. The draw does not depend on
-	 * the order of the population or on the other persons. The kept share is f with the usual binomial spread.
-	 *
-	 * @return the number of persons kept
-	 */
-	static int keepSample(Population population, double f, long seed) {
-		List<Id<Person>> remove = new ArrayList<>();
-		for (Id<Person> id : population.getPersons().keySet()) {
-			if (KeyedRandomDurationSource.uniform(seed, "sample|" + id) >= f) {
-				remove.add(id);
-			}
-		}
-		remove.forEach(population::removePerson);
-		LOG.info("Sample {}: kept {} persons, removed {}", f, population.getPersons().size(), remove.size());
-		return population.getPersons().size();
-	}
-
-	/**
-	 * Multiplies seats and standing room of every transit vehicle type by f, rounded and at least 1 (a room of 0 stays 0). Types of
-	 * the cable car supply are not in the schedule's vehicles at this point.
-	 */
-	static void scaleVehicleTypes(Scenario scenario, double f) {
-		for (VehicleType type : scenario.getTransitVehicles().getVehicleTypes().values()) {
-			VehicleCapacity capacity = type.getCapacity();
-			int seats = scaled(capacity.getSeats(), f);
-			int standing = scaled(capacity.getStandingRoom(), f);
-			LOG.info("Sample {}: vehicle type {} seats {} -> {}, standing room {} -> {}", f, type.getId(), capacity.getSeats(), seats,
-				capacity.getStandingRoom(), standing);
-			if (seats == 0 && standing == 0) {
-				LOG.warn("Sample {}: vehicle type {} has no seats and no standing room left", f, type.getId());
-			}
-			capacity.setSeats(seats);
-			capacity.setStandingRoom(standing);
-		}
-	}
-
-	private static int scaled(int value, double f) {
-		return value == 0 ? 0 : Math.max(1, (int) Math.round(value * f));
 	}
 }

@@ -230,7 +230,7 @@
 									<transformers>
 										<transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
 										<transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-											<mainClass>org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls</mainClass>
+											<mainClass>org.matsim.contrib.cablecar.examples.RunCablecar</mainClass>
 										</transformer>
 									</transformers>
 								</configuration>

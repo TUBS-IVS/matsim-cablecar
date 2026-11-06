@@ -31,6 +31,7 @@ import org.matsim.api.core.v01.population.Activity;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.sample.PopulationSample;
 import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles.StationRow;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
@@ -78,7 +79,7 @@ class GridSampleTest {
 			Person person = scenario.getPopulation().getPersons().get(Id.createPersonId("fixed_" + i));
 			((Activity) person.getSelectedPlan().getPlanElements().getFirst()).setEndTime(KeyedRandomDurationSource.uniform(config.global().getRandomSeed(), "departure|" + i) * 3_000);
 		}
-		RunCablecarSiouxFalls.keepSample(scenario.getPopulation(), f, config.global().getRandomSeed());
+		PopulationSample.keep(scenario.getPopulation(), f, config.global().getRandomSeed());
 		SimulationRun.run(scenario, new CablecarModule());
 		return stationsRow(directory + "/ITERS/it.0/0.cablecar_stations.csv", "A", "AB");
 	}

@@ -40,6 +40,7 @@ import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.Config;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.geometry.CoordUtils;
+import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 /** Input tests for the first cable car line of {@code scenarios/siouxfalls/cablecar.xml} and its variants. */
@@ -56,7 +57,8 @@ class SiouxFallsCablecarInputTest {
 
 	@Test
 	void everyVariantValidatesAndEveryStationHasAccessAndEgressOf60Seconds() throws Exception {
-		Config config = RunCablecarSiouxFalls.createConfig("test/output/siouxfalls-variants-test", 0);
+		Config config = RunCablecar.createConfig(IOUtils.resolveFileOrResource("scenarios/siouxfalls/config.xml"),
+			"test/output/siouxfalls-variants-test", 0);
 		for (String file : VARIANTS) {
 			CablecarSpecification spec = read(file);
 			assertThat(CablecarScenarioValidator.validate(config, spec)).as(file).isEmpty();
@@ -137,7 +139,8 @@ class SiouxFallsCablecarInputTest {
 
 	@Test
 	void addCablecarsPassesOnTheCopiedScenarioAndEveryStationHasABusStopWithinWalkingDistance() {
-		Config config = RunCablecarSiouxFalls.createConfig("test/output/siouxfalls-input-test", 0);
+		Config config = RunCablecar.createConfig(IOUtils.resolveFileOrResource("scenarios/siouxfalls/config.xml"),
+			"test/output/siouxfalls-input-test", 0);
 		Scenario scenario = ScenarioUtils.loadScenario(config);
 
 		CablecarSupplyBuilder.addCablecars(scenario);
