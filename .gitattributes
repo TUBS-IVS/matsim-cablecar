@@ -3,3 +3,4 @@ src/main/resources/cablecar/grid/* -text
 mvnw text eol=lf
 *.cmd text eol=crlf
 *.gz binary
+scenarios/grid/* text eol=lf

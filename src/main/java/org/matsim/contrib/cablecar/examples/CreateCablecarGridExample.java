@@ -26,9 +26,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 import ch.sbb.matsim.config.SBBTransitConfigGroup;
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
@@ -45,6 +48,8 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ReplanningConfigGroup.StrategySettings;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
+import org.matsim.core.network.NetworkUtils;
+import org.matsim.core.population.PopulationUtils;
 import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.core.population.routes.RouteUtils;
 import org.matsim.core.scenario.ScenarioUtils;
@@ -57,7 +62,9 @@ import org.matsim.pt.transitSchedule.api.TransitRoute;
 import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 import org.matsim.pt.transitSchedule.api.TransitSchedule;
 import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
+import org.matsim.pt.transitSchedule.api.TransitScheduleWriter;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.vehicles.MatsimVehicleWriter;
 import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleType;
 import org.matsim.vehicles.VehicleUtils;
@@ -82,10 +89,13 @@ public final class CreateCablecarGridExample {
 
 	/**
 	 * The pt-tutorial configuration with the SBB deterministic cable car mode and a single iteration. Copies the
-	 * cablecar.xml test resource into the output directory and points {@code cablecar.cablecarFile} to the copy.
+	 * cablecar.xml main resource {@code /cablecar/<cablecarResource>} into the output directory and points
+	 * {@code cablecar.cablecarFile} to the copy.
 	 */
 	public static Config createConfig(String outputDirectory, String cablecarResource) {
-		Config config = ConfigUtils.loadConfig(CreateCablecarGridExample.class.getResource("/cablecar/grid/0.config.xml"));
+		Config config = ConfigUtils.loadConfig(Objects.requireNonNull(
+			CreateCablecarGridExample.class.getResource("/cablecar/grid/0.config.xml"),
+			"Main resource /cablecar/grid/0.config.xml is missing"));
 		SBBTransitConfigGroup sbb = ConfigUtils.addOrGetModule(config, SBBTransitConfigGroup.class);
 		sbb.setDeterministicServiceModes(Set.of(CABLECAR_MODE));
 		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
@@ -108,7 +118,7 @@ public final class CreateCablecarGridExample {
 	private static Path copyResource(String resource, String outputDirectory) {
 		try (InputStream in = CreateCablecarGridExample.class.getResourceAsStream("/cablecar/" + resource)) {
 			if (in == null) {
-				throw new IllegalArgumentException("Unknown test resource cablecar/" + resource);
+				throw new IllegalArgumentException("Unknown main resource cablecar/" + resource);
 			}
 			Path target = Path.of(outputDirectory, resource);
 			Files.createDirectories(target.getParent());
@@ -117,6 +127,109 @@ public final class CreateCablecarGridExample {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+	}
+
+	/** The LEARNING profile adds Raptor capacity constraints and ten iterations of replanning; FIXED and ROUTED change nothing. */
+	public static void applyProfile(Config config, GridProfile profile) {
+		if (profile == GridProfile.LEARNING) {
+			ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(true);
+			config.controller().setLastIteration(lastIteration(profile));
+			config.replanning().clearStrategySettings();
+			config.replanning().addStrategySettings(strategy("BestScore", 0.8));
+			config.replanning().addStrategySettings(strategy("ReRoute", 0.2));
+		}
+	}
+
+	/** The last iteration a profile runs: 0 for FIXED and ROUTED, 10 for LEARNING. */
+	public static int lastIteration(GridProfile profile) {
+		return profile == GridProfile.LEARNING ? 10 : 0;
+	}
+
+	/** Adds the travelers of a profile: 20 handcrafted, 20 routed or, for learning, 100 routed travelers. */
+	public static void addProfileTravelers(Scenario scenario, GridProfile profile) {
+		double firstEnd = Time.parseTime("07:00:00");
+		switch (profile) {
+			case FIXED -> addFixedTravelers(scenario, "AC", "A", "C", 20, firstEnd, 4.0, "fixed_");
+			case ROUTED -> addRoutedTravelers(scenario, "routed_", 20, new Coord(1050, 2010), new Coord(3900, 3010), firstEnd, 4.0);
+			case LEARNING -> addRoutedTravelers(scenario, "learning_", 100, new Coord(1050, 2010), new Coord(3900, 3010), firstEnd, 2.0);
+		}
+	}
+
+	private static StrategySettings strategy(String name, double weight) {
+		StrategySettings settings = new StrategySettings();
+		settings.setStrategyName(name);
+		settings.setWeight(weight);
+		return settings;
+	}
+
+	/**
+	 * Writes the grid scenario of a profile into {@code dir} (created if missing): {@code config.xml},
+	 * {@code network.xml}, {@code transitSchedule.xml}, {@code transitVehicles.xml}, {@code population.xml} and
+	 * {@code cablecar.xml}. The config refers to the other files by relative names and writes its output to
+	 * {@code output}.
+	 */
+	public static void writeScenario(Path dir, GridProfile profile) {
+		try {
+			Files.createDirectories(dir);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		Config config = createConfig(dir.toString(), "grid-cablecar.xml");
+		applyProfile(config, profile);
+		// network, schedule and vehicles without the cable car: a run adds it from cablecar.xml with CablecarSupplyBuilder
+		Scenario base = createBaseScenario(config);
+		NetworkUtils.writeNetwork(base.getNetwork(), dir.resolve("network.xml").toString());
+		new TransitScheduleWriter(base.getTransitSchedule()).writeFile(dir.resolve("transitSchedule.xml").toString());
+		new MatsimVehicleWriter(base.getTransitVehicles()).writeFile(dir.resolve("transitVehicles.xml").toString());
+		// the handcrafted travelers of the FIXED profile need the cable car route, so the population comes from the full scenario
+		Scenario full = createScenario(config);
+		addProfileTravelers(full, profile);
+		PopulationUtils.writePopulation(full.getPopulation(), dir.resolve("population.xml").toString());
+
+		// the config of the loaded scenario is locked: the written one is built again and gets the relative file names
+		Config written = createConfig(dir.toString(), "grid-cablecar.xml");
+		applyProfile(written, profile);
+		written.network().setInputFile("network.xml");
+		written.transit().setTransitScheduleFile("transitSchedule.xml");
+		written.transit().setVehiclesFile("transitVehicles.xml");
+		written.plans().setInputFile("population.xml");
+		ConfigUtils.addOrGetModule(written, CablecarConfigGroup.class).setCablecarFile("cablecar.xml");
+		written.controller().setOutputDirectory("output");
+		ConfigUtils.writeConfig(written, dir.resolve("config.xml").toString());
+
+		// the copied cable car file becomes cablecar.xml, with LF line endings on every platform
+		try {
+			Path copy = dir.resolve("grid-cablecar.xml");
+			Files.writeString(dir.resolve("cablecar.xml"), Files.readString(copy).replace("\r\n", "\n"));
+			Files.delete(copy);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** Writes the grid scenario: {@code --dir <dir> [--profile fixed|routed|learning]}, the profile defaults to routed. */
+	public static void main(String[] args) {
+		GridProfile profile = GridProfile.ROUTED;
+		String dir = null;
+		for (int i = 0; i < args.length; i++) {
+			switch (args[i]) {
+				case "--dir" -> dir = value(args, ++i);
+				case "--profile" -> profile = GridProfile.valueOf(value(args, ++i).toUpperCase(Locale.ROOT));
+				default -> throw new IllegalArgumentException("Unknown argument " + args[i]
+					+ "; usage: --dir <dir> [--profile fixed|routed|learning]");
+			}
+		}
+		if (dir == null) {
+			throw new IllegalArgumentException("usage: --dir <dir> [--profile fixed|routed|learning]");
+		}
+		writeScenario(Path.of(dir), profile);
+	}
+
+	private static String value(String[] args, int i) {
+		if (i >= args.length) {
+			throw new IllegalArgumentException("Missing value after " + args[i - 1]);
+		}
+		return args[i];
 	}
 
 	/** The base scenario plus the cable car supply generated from the configured cablecar.xml. */
