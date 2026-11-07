@@ -1,12 +1,12 @@
 # Internals 5: config, wiring, samples, runner and dashboard
 
-This page covers everything around the simulation model: the `cablecar` config group and its checks, the wiring of a run (`Cablecar.install`, `CablecarModule`), the population sample (`--sample`), the runner `RunCablecarSiouxFalls`, and the separate SimWrapper module that turns the analysis files into a dashboard. Package names are relative to `org.matsim.contrib.cablecar` unless a path starts with `simwrapper/` (Maven module `simwrapper/`, package `...cablecar.simwrapper`) or `ch/sbb/`. User-level explanations: [configuration.md](../configuration.md), [samples.md](../samples.md), [dashboard.md](../dashboard.md). "Design" means `docs/superpowers/specs/2026-10-29-cablecar-v2-design.md`.
+This page covers everything around the simulation model: the `cablecar` config group and its checks, the wiring of a run (`Cablecar.install`, `CablecarModule`), the population sample (`--sample`), the runner `RunCablecar`, and the separate SimWrapper module that turns the analysis files into a dashboard. Package names are relative to `org.matsim.contrib.cablecar` unless a path starts with `simwrapper/` (Maven module `simwrapper/`, package `...cablecar.simwrapper`) or `ch/sbb/`. User-level explanations: [configuration.md](../configuration.md), [samples.md](../samples.md), [dashboard.md](../dashboard.md). "Design" means [`specs/2026-10-29-cablecar-v2-design.md`](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/specs/2026-10-29-cablecar-v2-design.md) in the design history of the Sioux Falls study.
 
 ## In plain words
 
 You start a simulation of a town with a cable car. First you give it a settings file (the *config*: which cable car file, which outputs, how big a sample). The program checks the settings and refuses silly ones, such as a sample of minus 5 %. Then it plugs the cable car into MATSim (the traffic simulation this contrib extends). Plugging in is called *wiring*; one helper call does it all.
 
-Simulating 84,110 people is slow. So you can simulate a *sample*, say 10 %. Each person is kept or dropped by a repeatable dice roll, roads and buses shrink to 10 % of their capacity, but the cable car cabin stays a real cabin (in the Sioux Falls example, 10 seats). To make that cabin as full as in real life, every simulated person who queues brings 9 invisible companions. Example: at 10 %, 1/0.1 - 1 = 9 companions per person.
+Simulating a whole city is slow. So you can simulate a *sample*, say 10 %. Each person is kept or dropped by a repeatable dice roll, roads and buses shrink to 10 % of their capacity, but the cable car cabin stays a real cabin (in the grid example, 10 seats). To make that cabin as full as in real life, every simulated person who queues brings 9 invisible companions. Example: at 10 %, 1/0.1 - 1 = 9 companions per person.
 
 When the run ends, a *dashboard* (a web page in SimWrapper, a viewer for MATSim results) shows the results in seven tabs. The dashboard does not read the raw result files directly. A small program first computes a few extra files from them (for example "people waiting per minute, summed over all stations"), and the dashboard shows those.
 
@@ -23,7 +23,8 @@ When the run ends, a *dashboard* (a web page in SimWrapper, a viewer for MATSim 
 | `routing/RaptorOccupancyFixModule` | Binds the normalizer when capacity learning and the fix are on | `install` |
 | `ch/sbb/matsim/routing/pt/raptor/CablecarOccupancyNormalizer` | Workaround for matsim-libs#5236 | `notifyIterationEnds`, `priority` |
 | `fare/FareModule`, `costs/CostModule` | Bind fare handler and cost analysis (computations: page 4) | `install` |
-| `examples/RunCablecarSiouxFalls` | `MATSimApplication` runner | `prepareConfig`, `prepareScenario`, `prepareControler`, `createConfig`, `applySample`, `keepSample`, `scaleVehicleTypes`, `checkYaml`, `rejectReplacedOverrides` |
+| `examples/RunCablecar` | `MATSimApplication` runner | `prepareConfig`, `prepareScenario`, `prepareControler`, `createConfig`, `applyToScenario`, `checkYaml`, `rejectReplacedOverrides` |
+| `sample/PopulationSample` | The population sample (`--sample`) | `apply`, `keep`, `scaleVehicleTypes` |
 | `simwrapper/CablecarDashboardProvider` | SimWrapper `DashboardProvider` | `getDashboards`, `hasCablecar` |
 | `simwrapper/DashboardPlan` | What the dashboard can count on; two implementations | `live`, `finished`, `commandArgs` |
 | `simwrapper/RunFiles` | Locates files and settings of a finished run | `overFile`, `iterationFile`, `shownIteration`, `lastIteration`, `runFile`, `analysisSettings`, `dashboardSettings` |
@@ -261,15 +262,15 @@ Take a 10 % sample. A person stays if their personal dice roll (fixed by their i
 
 ### Under the hood
 
-*Where.* `examples/RunCablecarSiouxFalls#prepareConfig`, `#createConfig`, `#applySample`, `#applyToScenario`, `#keepSample`, `#scaleVehicleTypes`; consumers `qsim/Companions`, `qsim/CablecarTransitStopHandlerFactory`, `costs/CostModel`, `supply/CablecarScenarioValidator`.
+*Where.* `examples/RunCablecar#prepareConfig`, `#createConfig` and `#applyToScenario` call `sample/PopulationSample#apply`, `#keep` and `#scaleVehicleTypes`; consumers `qsim/Companions`, `qsim/CablecarTransitStopHandlerFactory`, `costs/CostModel`, `supply/CablecarScenarioValidator`.
 
 *How it is computed.*
 
 1. `prepareConfig` checks `CablecarConfigGroup.isValidSampleSize(f)`, else `--sample must lie in [0.001, 1], but is <f>`.
-2. `applySample(config, f, noCablecar)`: `qsim.flowCapacityFactor = qsim.storageCapacityFactor = f` (Java setters `setFlowCapFactor`, `setStorageCapFactor`); `cablecar.sampleSize = f` unless `--no-cablecar`; if `f < 1` and `swissRailRaptor.useCapacityConstraints` is true, set it false and log INFO. `--config:` overrides are applied after this, so an explicit `true` stays and `CablecarModule` fails with code SAMPLE_SIZE (`cablecar.sampleSize f is below 1 while swissRailRaptor.useCapacityConstraints is on ...`).
-3. `prepareScenario` calls `applyToScenario(scenario, noCablecar, sample)`: with a sample, `keepSample` then `scaleVehicleTypes`; then, unless `--no-cablecar`, `CablecarSupplyBuilder.addCablecars`. Cable car vehicle types are added afterwards and keep their capacity.
-4. `keepSample(population, f, seed)`, `seed = global.randomSeed`: for each person `u = KeyedRandomDurationSource.uniform(seed, "sample|" + personId)`; removed if `u >= f`. `uniform(seed, text)`: FNV-1a 64-bit hash `h` of the UTF-8 bytes (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`, `h = (h XOR byte) * prime`), then `u = SplitMix64(seed = h XOR globalSeed).nextDouble()` in [0, 1). The draw ignores population order and other persons; f = 1 removes nobody. The kept share is f with binomial spread. INFO: `Sample f: kept K persons, removed R`.
-5. `scaleVehicleTypes`: for every vehicle type of `scenario.getTransitVehicles()`: `scaled(v, f) = 0 if v == 0, else max(1, (int) Math.round(v * f))` (half up), for seats and standing room. 38 * 0.1 = 3.8 gives 4; 52 * 0.1 = 5.2 gives 5. Each type is logged; if both end at 0 (only if both were 0), WARN.
+2. `PopulationSample.apply(config, f, noCablecar)` (called by `createConfig`): `qsim.flowCapacityFactor = qsim.storageCapacityFactor = f` (Java setters `setFlowCapFactor`, `setStorageCapFactor`); `cablecar.sampleSize = f` unless `--no-cablecar`; if `f < 1` and `swissRailRaptor.useCapacityConstraints` is true, set it false and log INFO. `--config:` overrides are applied after this, so an explicit `true` stays and `CablecarModule` fails with code SAMPLE_SIZE (`cablecar.sampleSize f is below 1 while swissRailRaptor.useCapacityConstraints is on ...`).
+3. `prepareScenario` calls `applyToScenario(scenario, noCablecar, sample)`: with a sample, `PopulationSample.keep` then `PopulationSample.scaleVehicleTypes`; then, unless `--no-cablecar`, `CablecarSupplyBuilder.addCablecars`. Cable car vehicle types are added afterwards and keep their capacity.
+4. `PopulationSample.keep(population, f, seed)`, `seed = global.randomSeed`: for each person `u = KeyedRandomDurationSource.uniform(seed, "sample|" + personId)`; removed if `u >= f`. `uniform(seed, text)`: FNV-1a 64-bit hash `h` of the UTF-8 bytes (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`, `h = (h XOR byte) * prime`), then `u = SplitMix64(seed = h XOR globalSeed).nextDouble()` in [0, 1). The draw ignores population order and other persons; f = 1 removes nobody. The kept share is f with binomial spread. INFO: `Sample f: kept K persons, removed R`.
+5. `PopulationSample.scaleVehicleTypes(scenario, f)`: for every vehicle type of `scenario.getTransitVehicles()`: `scaled(v, f) = 0 if v == 0, else max(1, (int) Math.round(v * f))` (half up), for seats and standing room. 38 * 0.1 = 3.8 gives 4; 52 * 0.1 = 5.2 gives 5. Each type is logged; if both end at 0 (only if both were 0), WARN.
 6. Companions at run time (`qsim/Companions#count`, page 1): mean `m = 1/f - 1`. If `|m - round(m)| < WHOLE_TOLERANCE`: `round(m)` without a draw (f = 1 gives 0). Else `n = floor(m)` and the count is `n + 1` if the keyed uniform (key person, legIndex, station, `"companions"`) `< m - n`, else `n`, so the mean is exactly m. Example f = 0.3: m = 2.333, so 2 or 3 companions, 3 with probability 0.333. The agent's place in the group: `min(groupSize - 1, floor(u * groupSize))` (key `"position"`). Companion ids are `<agentId>#c<k>`; their service-time keys append `|c<k>`, so the agent's own draws do not depend on f.
 7. `CostModel#compute` scales the passengers and passenger-km of bus lines and the fare revenue of every line (cable car lines included) by `1 / sampleSize`; cable car passengers come from the ride analysis, which already counts the companions (page 4); `CablecarReanalysis` passes the sample size of its effective config to `CostModel` (page 3).
 
@@ -277,19 +278,19 @@ Take a 10 % sample. A person stays if their personal dice roll (fixed by their i
 
 *When it runs.* Config in `prepareConfig`; scenario in `prepareScenario` (loaded, before the controller exists); companions in the mobsim.
 
-*Pinned by.* `RunCablecarSiouxFallsTest`: `theSampleKeepsAboutTheShareOfPersonsAndIsDeterministic`, `theDrawIsIndependentOfThePopulationOrder`, `busCapacitiesAreScaled`, `aSampleSetsTheFactorsAndSwitchesCapacityLearningOff`, `anExplicitCapacityLearningStaysAndTheValidatorRefusesIt`, `aSampleWorksWithoutACableCarAndRejectsValuesOutOfRange`; `examples/GridSampleTest#aQuarterSampleReproducesTheStationLoad`; companions: page 1.
+*Pinned by.* `sample/PopulationSampleTest`: `theSampleKeepsAboutTheShareOfPersonsAndIsDeterministic`, `theDrawIsIndependentOfThePopulationOrder`, `busCapacitiesAreScaled`, `aSampleSetsTheFactorsAndSwitchesCapacityLearningOff`, `anExplicitCapacityLearningStaysAndTheValidatorRefusesIt`, `aSampleWorksWithoutACableCarAndRejectsValuesOutOfRange`; `examples/RunCablecarTest#theSampleOptionReachesTheConfigAndTheScenario` (the option reaches config and scenario); `examples/GridSampleTest#aQuarterSampleReproducesTheStationLoad`; companions: page 1.
 
 *Limits.* Capacity learning is unsupported below f = 1. `qsim.flowCapacityFactor` and `cablecar.sampleSize` are not forced equal: a difference only logs WARN (`CablecarScenarioValidator#sampleSizeWarnings`, logged by `addCablecars`: `cablecar.sampleSize f differs from qsim.flowCapacityFactor g`). A one-seat bus type stays at 1 seat. See [limitations.md](../limitations.md).
 
-## 10. The runner `RunCablecarSiouxFalls`
+## 10. The runner `RunCablecar`
 
 ### In plain words
 
-The runner is the "start" button for the Sioux Falls example. You give it an output folder and a number of iterations (days to simulate); it reads the settings file, applies your options and starts MATSim. It refuses mistakes early: a typo in a YAML settings file, or an override that its own option would silently overwrite.
+The runner is the "start" button for any scenario with a cable car. You give it a settings file (the MATSim config), an output folder and a number of iterations (days to simulate); it reads the settings file, applies your options and starts MATSim. It refuses mistakes early: a typo in a YAML settings file, or an override that its own option would silently overwrite.
 
 ### Under the hood
 
-*What it does.* A picocli `MATSimApplication`: command `run` (may be left out), standard options `--config` (default `scenarios/siouxfalls/config.xml`), `--output`, `--iterations`, `--runId`, `--yaml`, `--config:<module>.<param>=<value>`, plus:
+*What it does.* A picocli `MATSimApplication`: command `run` (may be left out), standard options `--config` (required, no default: without it the runner stops before it writes anything), `--output`, `--iterations`, `--runId`, `--yaml`, `--config:<module>.<param>=<value>`, plus:
 
 | Option | Meaning |
 |---|---|
@@ -298,7 +299,7 @@ The runner is the "start" button for the Sioux Falls example. You give it an out
 | `--plans <file>` | replaces `plans.inputPlansFile`; made absolute |
 | `--sample <f>` | section 9 |
 
-*Where.* `examples/RunCablecarSiouxFalls#main` (`MATSimApplication.runWithDefaults`), `#prepareConfig`, `#createScenario`, `#prepareScenario`, `#prepareControler`.
+*Where.* `examples/RunCablecar#main` (`MATSimApplication.runWithDefaults`), `#prepareConfig`, `#createScenario`, `#prepareScenario`, `#prepareControler`.
 
 *How it is computed (`prepareConfig`, in order).*
 1. `--output` required (`--output <dir> is required`).
@@ -306,21 +307,21 @@ The runner is the "start" button for the Sioux Falls example. You give it an out
 3. `--cablecar` with `--no-cablecar` refused.
 4. `--sample` range.
 5. `rejectReplacedOverrides`: a `--config:` or `-c:` override of `controller.lastIteration`, `controller.outputDirectory` (module name `controller` or `controler`) or, if `--runId` is given, `controller.runId` is refused, because MATSimApplication applies `--iterations`, `--output`, `--runId` after the overrides. Message: `<arg> would be replaced by <option>; use <option> instead`.
-6. `createConfig(loaded.getContext(), cablecar, noCablecar, plans, sample)`: new config with `CablecarConfigGroup` and `SBBTransitConfigGroup`; runner defaults `RUNNER_DEFAULTS`: `controller.overwriteFiles=deleteDirectoryIfExists`, `controller.compressionType=gzip`, `controller.writeEventsInterval=50`, `controller.writePlansInterval=50`, `cablecar.writeAnalysisInterval=10`; then the config file is parsed on top (a value in the file wins); `config.setContext(file)`; then `SBBPt.deterministicServiceModes = {cablecar}` (replaces the file's value); `--cablecar`; `transit.routingAlgorithmType = SwissRailRaptor`; the `swissRailRaptor` group is registered (so `--config:swissRailRaptor.*` finds it); `--plans`; `applySample`.
+6. `createConfig(loaded.getContext(), cablecar, noCablecar, plans, sample)` (the config file is the one given with `--config`): new config with `CablecarConfigGroup` and `SBBTransitConfigGroup`; runner defaults `RUNNER_DEFAULTS`: `controller.overwriteFiles=deleteDirectoryIfExists`, `controller.compressionType=gzip`, `controller.writeEventsInterval=50`, `controller.writePlansInterval=50`, `cablecar.writeAnalysisInterval=10`; then the config file is parsed on top (a value in the file wins); `config.setContext(file)`; then `cablecar` added to the file's deterministic service modes `SBBPt.deterministicServiceModes` (the others stay; logged when the file lists others); `--cablecar`; the file's routing algorithm `transit.routingAlgorithmType` is kept, SwissRailRaptor being the default (another algorithm is only warned about); the `swissRailRaptor` group is registered (so `--config:swissRailRaptor.*` finds it); `--plans`; `PopulationSample.apply`.
 7. With `--yaml`, `checkYaml`.
 8. MATSimApplication then applies `--yaml`, the `--config:` overrides, `--iterations`, `--output`, `--runId`.
 
 `checkYaml(config, file)` (before the YAML is applied): each top-level key must be a module (aliases resolved via `ConfigAliases`); each key below must be a parameter of that group; a list of objects is a list of parameter sets whose type must exist (`parameterSet`: existing set or `createParameterSet`; a typed group falling back to a plain `ConfigGroup` does not know the type); an empty list sets nothing; the file must contain at least one value; a value that an option replaces is refused (`The yaml file sets <path>, which <option> replaces`). Unknown keys give `The yaml file <file> has keys that the config does not know: [...]` (a typo would otherwise create a new module and change nothing). An unreadable file throws `UncheckedIOException`.
 
-`createScenario` logs `Mode constants after --yaml ...` (sorted map mode to constant) when a YAML was given. `prepareControler` calls `Cablecar.install`. The public `createConfig(String output, int iterations)` builds the same config with output directory and last iteration (for tools and tests).
+`createScenario` logs `Mode constants after --yaml ...` (sorted map mode to constant) when a YAML was given. `prepareControler` calls `Cablecar.install`. The public `createConfig(URL file, String output, int iterations)` builds the same config from a config file with output directory and last iteration (for tools and tests).
 
 *Inputs and outputs.* In: options, config file, YAML. Out: a normal MATSim output directory; the runner writes nothing of its own.
 
 *When it runs.* Picocli parse, then MATSimApplication's order: config, scenario, controller.
 
-*Pinned by.* `RunCablecarSiouxFallsTest`: `helpPrintsTheOptionsAndDoesNotRun`, `unknownArgumentFailsAndDoesNotRun`, `outputAndIterationsAreRequired`, `theDefaultConfigIsSiouxFallsWithWhatTheCableCarNeeds`, `yamlSetsTheModeConstants`, `noCablecarSkipsTheSupply`, `theCableCarSupplyIsAdded`, `configOverridesApply`, `theConfigFileWinsOverTheRunnersOutputSettings`, `outputIsGzipAndPrefixedByTheRunId`, `theCapacityLearningOverrideReachesTheRaptorModule`, `theCommandLineOfTheCalibrationToolWorks`, `cablecarAndNoCablecarExcludeEachOther`, `relativePlansAndCablecarPathsBecomeAbsolute`, `cablecarOptionReplacesTheFileOfTheConfig`, `noCablecarKeepsTheFare`, `anOverrideThatAnOptionWouldReplaceIsRejected`, `aYamlKeyTheConfigDoesNotKnowIsRejected`, `aYamlWithoutValuesOrWithAValueAnOptionReplacesIsRejected`, `aYamlWithKnownKeysOfSeveralModulesApplies`, `negativeIterationsAreRejected`, `executeFailsOnABadOptionValueAndOnAnInvalidOption`, `mainExitsNonZeroAfterAnErrorAndZeroAfterTheHelp`; input data: `SiouxFallsInputsTest`, `SiouxFallsCablecarInputTest`.
+*Pinned by.* `RunCablecarTest` (with the nested `Probe` class, a runner that stops before the simulation): `helpPrintsTheOptionsAndDoesNotRun`, `unknownArgumentFailsAndDoesNotRun`, `outputAndIterationsAreRequired`, `aMissingConfigIsRefused`, `theGridConfigGetsWhatTheCableCarNeeds`, `yamlSetsTheModeConstants`, `noCablecarSkipsTheSupply`, `theCableCarSupplyIsAdded`, `configOverridesApply`, `theConfigFileWinsOverTheRunnersOutputSettings`, `outputIsPrefixedByTheRunId`, `theCapacityLearningOverrideReachesTheRaptorModule`, `cablecarAndNoCablecarExcludeEachOther`, `relativePlansAndCablecarPathsBecomeAbsolute`, `cablecarOptionReplacesTheFileOfTheConfig`, `noCablecarKeepsTheFare`, `theSampleOptionReachesTheConfigAndTheScenario`, `anOverrideThatAnOptionWouldReplaceIsRejected`, `aYamlKeyTheConfigDoesNotKnowIsRejected`, `aYamlWithoutValuesOrWithAValueAnOptionReplacesIsRejected`, `aYamlWithKnownKeysOfSeveralModulesApplies`, `negativeIterationsAreRejected`, `executeFailsOnABadOptionValueAndOnAnInvalidOption`, `mainExitsNonZeroAfterAnErrorAndZeroAfterTheHelp`. The grid runner `examples/RunCablecarGrid` is pinned by `RunCablecarGridTest`.
 
-*Limits.* Sioux Falls only; an example, not API.
+*Limits.* An example, not API. The runner takes no scenario of its own: everything comes from the config file.
 
 ## 11. SimWrapper module and dashboard provider
 
@@ -384,7 +385,7 @@ After a run, result files sit in folders like `ITERS/it.50/`, often with a run i
 *Where.* `simwrapper/RunFiles`.
 
 *How it is computed.*
-- `find(dir, name, compressionAllowed)`: regular files whose name equals `name` or ends with `"." + name` (for `runFile` also with `.zst` or `.gz`), sorted by name, first match. Example: `siouxfalls.cablecar_stats.csv` matches `cablecar_stats.csv`.
+- `find(dir, name, compressionAllowed)`: regular files whose name equals `name` or ends with `"." + name` (for `runFile` also with `.zst` or `.gz`), sorted by name, first match. Example: `grid.cablecar_stats.csv` matches `cablecar_stats.csv`.
 - `overFile(name)` = `find(data, name, false)`; `runFile(base)` = `find(run, base, true)`. `data` is the run itself or `cablecar-reanalysis`.
 - Iteration directories: `it.N` (pattern `it\.(\d+)`) in `data/ITERS` and `data`.
 - `lastIteration()`: the highest N with a `cablecar_stations.csv`. `shownIteration()`: the iteration the object was made with if its directory has the station file; if none was given, `lastIteration()`; else empty. `iterationFile(name)`: `find` in the shown iteration's directory.
@@ -536,9 +537,9 @@ Argument errors (`IllegalArgumentException` with usage text): unknown option or 
 config file / --config: / --yaml
       | Config.checkConsistency (CablecarConfigGroup + sets)
       v
-RunCablecarSiouxFalls  (--sample f)
-  prepareConfig  : flow/storage factor = f, cablecar.sampleSize = f, capacity learning off if f<1
-  prepareScenario: keepSample (keyed draw) -> scaleVehicleTypes -> CablecarSupplyBuilder.addCablecars
+RunCablecar  (--sample f)
+  prepareConfig  : PopulationSample.apply: flow/storage factor = f, cablecar.sampleSize = f, capacity learning off if f<1
+  prepareScenario: PopulationSample.keep (keyed draw) -> scaleVehicleTypes -> CablecarSupplyBuilder.addCablecars
   prepareControler: Cablecar.install
       v
 Cablecar.install -> SBBTransitModule + SBB engine + CablecarModule

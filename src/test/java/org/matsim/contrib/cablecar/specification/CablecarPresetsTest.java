@@ -386,7 +386,7 @@ class CablecarPresetsTest {
 		assertThat(ac.stops().get(2).ropeCoupling()).isEmpty();
 
 		CablecarSpecification sioux = CablecarPresets
-				.expand(CablecarReaderXMLv1.readRaw(url(new File("scenarios/siouxfalls/cablecar.xml"))));
+				.expand(CablecarReaderXMLv1.readRaw(CablecarPresetsTest.class.getResource("/cablecar/siouxfalls-line.xml")));
 		assertThat(sioux.technologies()).isEmpty();
 		assertThat(sioux.cabinTypes()).containsExactly(new CablecarSpecification.CabinType("cabin10", 10));
 		assertThat(sioux.profile("alight"))

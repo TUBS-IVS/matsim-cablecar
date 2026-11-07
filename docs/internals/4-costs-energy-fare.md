@@ -2,7 +2,7 @@
 
 [Internals index](../README.md) | User pages: [Costs](../costs.md), [Configuration: Pt fare](../configuration.md#pt-fare)
 
-Package names are relative to `org.matsim.contrib.cablecar`. "Design" means `docs/superpowers/specs/2026-10-29-cablecar-v2-design.md`.
+Package names are relative to `org.matsim.contrib.cablecar`. "Design" means [`specs/2026-10-29-cablecar-v2-design.md`](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/specs/2026-10-29-cablecar-v2-design.md) in the design history of the Sioux Falls study.
 
 ## In plain words
 

@@ -17,7 +17,7 @@ labels:
 skip_drafts: true
 
 # Paths whose changes can alter simulation behaviour or results of the cable car
-# contrib or its Sioux Falls example, the build, the CI checks, or this review gate
+# contrib or its grid example, the build, the CI checks, or this review gate
 # itself. Glob syntax: "**" matches across directories, "*" and "?" stay within one
 # path segment (not fnmatch semantics).
 critical_paths:

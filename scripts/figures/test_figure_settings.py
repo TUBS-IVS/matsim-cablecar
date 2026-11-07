@@ -1,46 +1,36 @@
-"""The figures take the peak window and the wait bounds of the run's analysis settings (cablecar.evaluation), not fixed values."""
+"""The figures that need no run: the registry, the drawing and the CLI of make_figures.py."""
 
-from types import SimpleNamespace
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 import make_figures
-import runio
-import samples
-from runio import RunDir, RunError
+import neon
 
-CONFIG = """<?xml version="1.0" encoding="UTF-8"?>
-<config>
-	<module name="cablecar">
-		<parameterset type="evaluation">
-			<param name="waitBoundsMinutes" value="{bounds}" />
-			<param name="peakWindowMinutes" value="30" />
-		</parameterset>
-	</module>
-</config>
-"""
+KEPT = ["architecture", "sharing-rule", "los-scales"]
 
 
-def run_dir(path, bounds="4,8,12,16,24"):
-    path.mkdir(parents=True, exist_ok=True)
-    (path / "output_config.xml").write_text(CONFIG.format(bounds=bounds), encoding="utf-8")
-    return RunDir(path)
+def test_the_registry_holds_exactly_the_figures_that_need_no_run():
+    assert sorted(make_figures.FIGURES) == sorted(KEPT)
 
 
-def test_the_peak_window_of_the_run_shades_and_names_the_peak(tmp_path):
-    run = SimpleNamespace(los=runio.analysis_settings(run_dir(tmp_path)))
-    assert make_figures.peak_span(run, 100) == (100, 130)
-    assert make_figures.peak_words(run) == "peak window (30 min)"
-    default = SimpleNamespace(los=runio.AnalysisSettings())
-    assert make_figures.peak_span(default, 100) == (100, 160)
+@pytest.mark.parametrize("name", KEPT)
+def test_a_figure_is_drawn_to_a_png_in_the_out_directory(name, tmp_path):
+    neon.setup()
+    make_figures.FIGURES[name](tmp_path)
+    png = tmp_path / f"{name}.png"
+    assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert [p.name for p in tmp_path.iterdir()] == [png.name]
 
 
-def test_the_samples_legend_takes_the_wait_bounds_of_the_runs(tmp_path):
-    spec = {"lines": [], "routes": [], "capacity": {}}
-    full = SimpleNamespace(run=run_dir(tmp_path / "full"), spec=spec)
-    comparison = SimpleNamespace(full=full)
-    assert samples.wait_labels(comparison) == ["< 4 min", "< 8", "< 12", "< 16", "< 24", "≥ 24"]
-
-    other = SimpleNamespace(run=run_dir(tmp_path / "sample", bounds="5,10,15,20,30"), spec=spec)
-    with pytest.raises(RunError, match="grade the waits differently"):
-        samples.compare(full, other)
+def test_only_draws_the_named_figures_and_rejects_unknown_ones(tmp_path):
+    script = Path(make_figures.__file__)
+    ok = subprocess.run([sys.executable, str(script), "--out", str(tmp_path), "--only", "sharing-rule,los-scales"],
+                        capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["los-scales.png", "sharing-rule.png"]
+    bad = subprocess.run([sys.executable, str(script), "--out", str(tmp_path), "--only", "queue-day"],
+                         capture_output=True, text=True)
+    assert bad.returncode != 0 and "unknown figure queue-day" in bad.stderr

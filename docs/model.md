@@ -42,7 +42,7 @@ At the last station of a route boarding is off and only alighting happens. The c
 
 ![Five consecutive cabin visits at station S in the evening peak: boarding windows, every passenger's service time, rope coupling](img/station-visit.png)
 
-*Five consecutive cabin visits at station S in the evening peak of the Sioux Falls example: the boarding windows, the service time of every passenger and the rope coupling. The windows overlap, so two cabins board at once (see [Parallel boarding](#parallel-boarding)).*
+*Five consecutive cabin visits at station S in the evening peak of a run of the [Sioux Falls study](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar): the boarding windows, the service time of every passenger and the rope coupling. The windows overlap, so two cabins board at once (see [Parallel boarding](#parallel-boarding)).*
 
 ## Alighting, then boarding
 
@@ -183,7 +183,7 @@ The planned departure of a cabin at a stop that boards is its boarding close (a 
 
 SwissRailRaptor's planned boarding time is therefore a timetable bound, not a guarantee: a traveler who reaches the queue shortly before the close can take the next cabin when the boarding cannot finish in time, by up to one service time plus 1 s. See also [Known limitations](limitations.md#the-raptor-timetable-bound).
 
-Passengers are routed by SwissRailRaptor on the standard controller path: `transit.useTransit=true`, `transit.routingAlgorithmType=SwissRailRaptor`, passenger mode `pt`, service mode `cablecar`. There is no extra Raptor module and no router of its own. Transfers between a feeder stop and a cable car stop come from Raptor's beeline transfer search, so the stop facilities must lie within its radius (the `transitRouter` settings). In the Sioux Falls example every station has a bus stop within 100 m, inside `transitRouter.maxBeelineWalkConnectionDistance` = 300 m. Capacity learning is off by default, see [Known limitations](limitations.md#capacity-learning).
+Passengers are routed by SwissRailRaptor on the standard controller path: `transit.useTransit=true`, `transit.routingAlgorithmType=SwissRailRaptor`, passenger mode `pt`, service mode `cablecar`. There is no extra Raptor module and no router of its own. Transfers between a feeder stop and a cable car stop come from Raptor's beeline transfer search, so the stop facilities must lie within its radius (the `transitRouter` settings). In the [Sioux Falls study](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) every station has a bus stop within 100 m, inside `transitRouter.maxBeelineWalkConnectionDistance` = 300 m. Capacity learning is off by default, see [Known limitations](limitations.md#capacity-learning).
 
 ## Station access
 

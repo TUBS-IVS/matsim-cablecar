@@ -25,8 +25,10 @@ jobs:
       # the contrib and the dashboard module (simwrapper/) in one reactor, see aggregator/pom.xml
       - run: ./mvnw -B -f aggregator/pom.xml verify
 
+  # A signal against the next MATSim version, not a gate: it runs only on the schedule and on demand, so it never
+  # blocks a pull request, and a red run fails the workflow and notifies. What a red run means: docs/limitations.md.
   matsim-weekly:
-    if: ${{ vars.MATSIM_WEEKLY_VERSION != '' }}
+    if: ${{ vars.MATSIM_WEEKLY_VERSION != '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +39,7 @@ jobs:
           cache: maven
       - run: ./mvnw -B verify -Dmatsim.version=${{ vars.MATSIM_WEEKLY_VERSION }}
 
-  siouxfalls-smoke:
+  grid-smoke:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
@@ -48,12 +50,12 @@ jobs:
           java-version: '25'
           cache: maven
       - run: ./mvnw -B -Prunner -DskipTests package
-      - run: java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out --iterations 1
-      - run: scripts/ci/check-siouxfalls-smoke.sh out
+      - run: java -Xmx2g -cp target/cablecar-*-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output out --iterations 1
+      - run: scripts/ci/check-grid-smoke.sh out/run
       - run: |
-          java -Xmx6g -jar target/cablecar-*-runner.jar run --config scenarios/siouxfalls/config.xml --output out-sample --iterations 1 --sample 0.1 2>&1 | tee out-sample.log
-          grep -q "Sample 0.1: kept" out-sample.log || { echo "the sample was not applied: no 'Sample 0.1: kept' line in the log" >&2; exit 1; }
-      - run: scripts/ci/check-siouxfalls-smoke.sh out-sample
+          java -Xmx2g -cp target/cablecar-*-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output out-sample --iterations 1 --sample 0.5 2>&1 | tee out-sample.log
+          grep -q "Sample 0.5: kept" out-sample.log || { echo "the sample was not applied: no 'Sample 0.5: kept' line in the log" >&2; exit 1; }
+      - run: scripts/ci/check-grid-smoke.sh out-sample/run
 
   python-tests:
     if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
@@ -66,6 +68,5 @@ jobs:
           cache: pip
           cache-dependency-path: |
             scripts/figures/requirements.txt
-            scripts/calibration/requirements.txt
-      - run: pip install -r scripts/figures/requirements.txt -r scripts/calibration/requirements.txt
-      - run: python -m pytest scripts/figures scripts/calibration -q
+      - run: pip install -r scripts/figures/requirements.txt
+      - run: python -m pytest scripts/figures -q

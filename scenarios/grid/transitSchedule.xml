@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE transitSchedule SYSTEM "http://www.matsim.org/files/dtd/transitSchedule_v2.dtd">
+
+<transitSchedule>
+	<attributes>
+		<attribute name="coordinateReferenceSystem" class="java.lang.String">Atlantis</attribute>
+	</attributes>
+
+	<transitStops>
+		<stopFacility id="1" x="1050.0" y="1050.0" linkRefId="11" isBlocking="false"/>
+		<stopFacility id="2a" x="2050.0" y="2940.0" linkRefId="12" isBlocking="false"/>
+		<stopFacility id="2b" x="2050.0" y="2960.0" linkRefId="32" isBlocking="false"/>
+		<stopFacility id="3" x="3950.0" y="1050.0" linkRefId="33" isBlocking="false"/>
+		<stopFacility id="DA" x="1010.0" y="2000.0" linkRefId="1222" name="DA" isBlocking="false"/>
+		<stopFacility id="DC" x="3990.0" y="3000.0" linkRefId="3343" name="DC" isBlocking="false"/>
+		<stopFacility id="F0" x="1010.0" y="1000.0" linkRefId="2111" name="F0" isBlocking="false"/>
+		<stopFacility id="FA" x="1000.0" y="1980.0" linkRefId="1112" name="FA" isBlocking="false"/>
+	</transitStops>
+	<transitLine id="Blue Line">
+		<transitRoute id="1to3">
+			<transportMode>train</transportMode>
+			<routeProfile>
+				<stop refId="1" departureOffset="00:00:00" awaitDeparture="false"/>
+				<stop refId="2a" arrivalOffset="00:03:20" departureOffset="00:04:00" awaitDeparture="false"/>
+				<stop refId="3" arrivalOffset="00:09:00" awaitDeparture="false"/>
+			</routeProfile>
+			<route>
+				<link refId="11"/>
+				<link refId="12"/>
+				<link refId="23"/>
+				<link refId="33"/>
+			</route>
+			<departures>
+				<departure id="01" departureTime="06:00:00" vehicleRefId="tr_1to3_01"/>
+				<departure id="02" departureTime="06:15:00" vehicleRefId="tr_1to3_02"/>
+				<departure id="03" departureTime="06:30:00" vehicleRefId="tr_1to3_03"/>
+				<departure id="04" departureTime="06:40:00" vehicleRefId="tr_1to3_04"/>
+				<departure id="05" departureTime="06:50:00" vehicleRefId="tr_1to3_05"/>
+				<departure id="06" departureTime="07:00:00" vehicleRefId="tr_1to3_06"/>
+				<departure id="07" departureTime="07:10:00" vehicleRefId="tr_1to3_07"/>
+				<departure id="08" departureTime="07:20:00" vehicleRefId="tr_1to3_08"/>
+				<departure id="09" departureTime="07:30:00" vehicleRefId="tr_1to3_09"/>
+				<departure id="10" departureTime="07:40:00" vehicleRefId="tr_1to3_10"/>
+				<departure id="11" departureTime="07:50:00" vehicleRefId="tr_1to3_11"/>
+				<departure id="12" departureTime="08:00:00" vehicleRefId="tr_1to3_12"/>
+				<departure id="13" departureTime="08:15:00" vehicleRefId="tr_1to3_13"/>
+				<departure id="14" departureTime="08:30:00" vehicleRefId="tr_1to3_14"/>
+				<departure id="15" departureTime="09:00:00" vehicleRefId="tr_1to3_15"/>
+				<departure id="16" departureTime="09:30:00" vehicleRefId="tr_1to3_16"/>
+				<departure id="17" departureTime="10:00:00" vehicleRefId="tr_1to3_17"/>
+				<departure id="18" departureTime="10:30:00" vehicleRefId="tr_1to3_18"/>
+				<departure id="19" departureTime="11:00:00" vehicleRefId="tr_1to3_19"/>
+				<departure id="20" departureTime="12:00:00" vehicleRefId="tr_1to3_20"/>
+				<departure id="21" departureTime="13:00:00" vehicleRefId="tr_1to3_21"/>
+				<departure id="22" departureTime="14:00:00" vehicleRefId="tr_1to3_22"/>
+				<departure id="23" departureTime="15:00:00" vehicleRefId="tr_1to3_23"/>
+				<departure id="24" departureTime="15:30:00" vehicleRefId="tr_1to3_24"/>
+				<departure id="25" departureTime="16:00:00" vehicleRefId="tr_1to3_25"/>
+				<departure id="26" departureTime="16:15:00" vehicleRefId="tr_1to3_26"/>
+				<departure id="27" departureTime="16:30:00" vehicleRefId="tr_1to3_27"/>
+				<departure id="28" departureTime="16:40:00" vehicleRefId="tr_1to3_28"/>
+				<departure id="29" departureTime="16:50:00" vehicleRefId="tr_1to3_29"/>
+				<departure id="30" departureTime="17:00:00" vehicleRefId="tr_1to3_30"/>
+				<departure id="31" departureTime="17:10:00" vehicleRefId="tr_1to3_31"/>
+				<departure id="32" departureTime="17:20:00" vehicleRefId="tr_1to3_32"/>
+				<departure id="33" departureTime="17:30:00" vehicleRefId="tr_1to3_33"/>
+				<departure id="34" departureTime="17:40:00" vehicleRefId="tr_1to3_34"/>
+				<departure id="35" departureTime="17:50:00" vehicleRefId="tr_1to3_35"/>
+				<departure id="36" departureTime="18:00:00" vehicleRefId="tr_1to3_36"/>
+				<departure id="37" departureTime="18:10:00" vehicleRefId="tr_1to3_37"/>
+				<departure id="38" departureTime="18:20:00" vehicleRefId="tr_1to3_38"/>
+				<departure id="39" departureTime="18:30:00" vehicleRefId="tr_1to3_39"/>
+				<departure id="40" departureTime="18:40:00" vehicleRefId="tr_1to3_40"/>
+				<departure id="41" departureTime="18:50:00" vehicleRefId="tr_1to3_41"/>
+				<departure id="42" departureTime="19:00:00" vehicleRefId="tr_1to3_42"/>
+				<departure id="43" departureTime="19:15:00" vehicleRefId="tr_1to3_43"/>
+				<departure id="44" departureTime="19:30:00" vehicleRefId="tr_1to3_44"/>
+				<departure id="45" departureTime="19:45:00" vehicleRefId="tr_1to3_45"/>
+				<departure id="46" departureTime="20:00:00" vehicleRefId="tr_1to3_46"/>
+				<departure id="47" departureTime="20:30:00" vehicleRefId="tr_1to3_47"/>
+				<departure id="48" departureTime="21:00:00" vehicleRefId="tr_1to3_48"/>
+				<departure id="49" departureTime="22:00:00" vehicleRefId="tr_1to3_49"/>
+				<departure id="50" departureTime="23:00:00" vehicleRefId="tr_1to3_50"/>
+			</departures>
+		</transitRoute>
+		<transitRoute id="3to1">
+			<transportMode>pt</transportMode>
+			<routeProfile>
+				<stop refId="3" departureOffset="00:00:00" awaitDeparture="false"/>
+				<stop refId="2b" arrivalOffset="00:05:00" departureOffset="00:05:40" awaitDeparture="false"/>
+				<stop refId="1" arrivalOffset="00:09:00" awaitDeparture="false"/>
+			</routeProfile>
+			<route>
+				<link refId="33"/>
+				<link refId="32"/>
+				<link refId="21"/>
+				<link refId="11"/>
+			</route>
+			<departures>
+				<departure id="01" departureTime="06:00:00" vehicleRefId="tr_3to1_01"/>
+				<departure id="02" departureTime="06:15:00" vehicleRefId="tr_3to1_02"/>
+				<departure id="03" departureTime="06:30:00" vehicleRefId="tr_3to1_03"/>
+				<departure id="04" departureTime="06:40:00" vehicleRefId="tr_3to1_04"/>
+				<departure id="05" departureTime="06:50:00" vehicleRefId="tr_3to1_05"/>
+				<departure id="06" departureTime="07:00:00" vehicleRefId="tr_3to1_06"/>
+				<departure id="07" departureTime="07:10:00" vehicleRefId="tr_3to1_07"/>
+				<departure id="08" departureTime="07:20:00" vehicleRefId="tr_3to1_08"/>
+				<departure id="09" departureTime="07:30:00" vehicleRefId="tr_3to1_09"/>
+				<departure id="10" departureTime="07:40:00" vehicleRefId="tr_3to1_10"/>
+				<departure id="11" departureTime="07:50:00" vehicleRefId="tr_3to1_11"/>
+				<departure id="12" departureTime="08:00:00" vehicleRefId="tr_3to1_12"/>
+				<departure id="13" departureTime="08:15:00" vehicleRefId="tr_3to1_13"/>
+				<departure id="14" departureTime="08:30:00" vehicleRefId="tr_3to1_14"/>
+				<departure id="15" departureTime="09:00:00" vehicleRefId="tr_3to1_15"/>
+				<departure id="16" departureTime="09:30:00" vehicleRefId="tr_3to1_16"/>
+				<departure id="17" departureTime="10:00:00" vehicleRefId="tr_3to1_17"/>
+				<departure id="18" departureTime="10:30:00" vehicleRefId="tr_3to1_18"/>
+				<departure id="19" departureTime="11:00:00" vehicleRefId="tr_3to1_19"/>
+				<departure id="20" departureTime="12:00:00" vehicleRefId="tr_3to1_20"/>
+				<departure id="21" departureTime="13:00:00" vehicleRefId="tr_3to1_21"/>
+				<departure id="22" departureTime="14:00:00" vehicleRefId="tr_3to1_22"/>
+				<departure id="23" departureTime="15:00:00" vehicleRefId="tr_3to1_23"/>
+				<departure id="24" departureTime="15:30:00" vehicleRefId="tr_3to1_24"/>
+				<departure id="25" departureTime="16:00:00" vehicleRefId="tr_3to1_25"/>
+				<departure id="26" departureTime="16:15:00" vehicleRefId="tr_3to1_26"/>
+				<departure id="27" departureTime="16:30:00" vehicleRefId="tr_3to1_27"/>
+				<departure id="28" departureTime="16:40:00" vehicleRefId="tr_3to1_28"/>
+				<departure id="29" departureTime="16:50:00" vehicleRefId="tr_3to1_29"/>
+				<departure id="30" departureTime="17:00:00" vehicleRefId="tr_3to1_30"/>
+				<departure id="31" departureTime="17:10:00" vehicleRefId="tr_3to1_31"/>
+				<departure id="32" departureTime="17:20:00" vehicleRefId="tr_3to1_32"/>
+				<departure id="33" departureTime="17:30:00" vehicleRefId="tr_3to1_33"/>
+				<departure id="34" departureTime="17:40:00" vehicleRefId="tr_3to1_34"/>
+				<departure id="35" departureTime="17:50:00" vehicleRefId="tr_3to1_35"/>
+				<departure id="36" departureTime="18:00:00" vehicleRefId="tr_3to1_36"/>
+				<departure id="37" departureTime="18:10:00" vehicleRefId="tr_3to1_37"/>
+				<departure id="38" departureTime="18:20:00" vehicleRefId="tr_3to1_38"/>
+				<departure id="39" departureTime="18:30:00" vehicleRefId="tr_3to1_39"/>
+				<departure id="40" departureTime="18:40:00" vehicleRefId="tr_3to1_40"/>
+				<departure id="41" departureTime="18:50:00" vehicleRefId="tr_3to1_41"/>
+				<departure id="42" departureTime="19:00:00" vehicleRefId="tr_3to1_42"/>
+				<departure id="43" departureTime="19:15:00" vehicleRefId="tr_3to1_43"/>
+				<departure id="44" departureTime="19:30:00" vehicleRefId="tr_3to1_44"/>
+				<departure id="45" departureTime="19:45:00" vehicleRefId="tr_3to1_45"/>
+				<departure id="46" departureTime="20:00:00" vehicleRefId="tr_3to1_46"/>
+				<departure id="47" departureTime="20:30:00" vehicleRefId="tr_3to1_47"/>
+				<departure id="48" departureTime="21:00:00" vehicleRefId="tr_3to1_48"/>
+				<departure id="49" departureTime="22:00:00" vehicleRefId="tr_3to1_49"/>
+				<departure id="50" departureTime="23:00:00" vehicleRefId="tr_3to1_50"/>
+			</departures>
+		</transitRoute>
+	</transitLine>
+	<transitLine id="direct">
+		<transitRoute id="D">
+			<transportMode>bus</transportMode>
+			<routeProfile>
+				<stop refId="DA" departureOffset="00:00:00" awaitDeparture="true"/>
+				<stop refId="DC" arrivalOffset="00:15:00" awaitDeparture="true"/>
+			</routeProfile>
+			<route>
+				<link refId="1222"/>
+				<link refId="2232"/>
+				<link refId="3233"/>
+				<link refId="3343"/>
+			</route>
+			<departures>
+				<departure id="0" departureTime="06:00:00" vehicleRefId="bus_D_0"/>
+				<departure id="1" departureTime="06:15:00" vehicleRefId="bus_D_1"/>
+				<departure id="10" departureTime="08:30:00" vehicleRefId="bus_D_10"/>
+				<departure id="11" departureTime="08:45:00" vehicleRefId="bus_D_11"/>
+				<departure id="12" departureTime="09:00:00" vehicleRefId="bus_D_12"/>
+				<departure id="13" departureTime="09:15:00" vehicleRefId="bus_D_13"/>
+				<departure id="14" departureTime="09:30:00" vehicleRefId="bus_D_14"/>
+				<departure id="15" departureTime="09:45:00" vehicleRefId="bus_D_15"/>
+				<departure id="16" departureTime="10:00:00" vehicleRefId="bus_D_16"/>
+				<departure id="2" departureTime="06:30:00" vehicleRefId="bus_D_2"/>
+				<departure id="3" departureTime="06:45:00" vehicleRefId="bus_D_3"/>
+				<departure id="4" departureTime="07:00:00" vehicleRefId="bus_D_4"/>
+				<departure id="5" departureTime="07:15:00" vehicleRefId="bus_D_5"/>
+				<departure id="6" departureTime="07:30:00" vehicleRefId="bus_D_6"/>
+				<departure id="7" departureTime="07:45:00" vehicleRefId="bus_D_7"/>
+				<departure id="8" departureTime="08:00:00" vehicleRefId="bus_D_8"/>
+				<departure id="9" departureTime="08:15:00" vehicleRefId="bus_D_9"/>
+			</departures>
+		</transitRoute>
+	</transitLine>
+	<transitLine id="feeder">
+		<transitRoute id="F">
+			<transportMode>bus</transportMode>
+			<routeProfile>
+				<stop refId="F0" departureOffset="00:00:00" awaitDeparture="true"/>
+				<stop refId="FA" arrivalOffset="00:03:30" awaitDeparture="true"/>
+			</routeProfile>
+			<route>
+				<link refId="2111"/>
+				<link refId="1112"/>
+			</route>
+			<departures>
+				<departure id="0" departureTime="06:00:00" vehicleRefId="bus_F_0"/>
+				<departure id="1" departureTime="06:05:00" vehicleRefId="bus_F_1"/>
+				<departure id="10" departureTime="06:50:00" vehicleRefId="bus_F_10"/>
+				<departure id="11" departureTime="06:55:00" vehicleRefId="bus_F_11"/>
+				<departure id="12" departureTime="07:00:00" vehicleRefId="bus_F_12"/>
+				<departure id="13" departureTime="07:05:00" vehicleRefId="bus_F_13"/>
+				<departure id="14" departureTime="07:10:00" vehicleRefId="bus_F_14"/>
+				<departure id="15" departureTime="07:15:00" vehicleRefId="bus_F_15"/>
+				<departure id="16" departureTime="07:20:00" vehicleRefId="bus_F_16"/>
+				<departure id="17" departureTime="07:25:00" vehicleRefId="bus_F_17"/>
+				<departure id="18" departureTime="07:30:00" vehicleRefId="bus_F_18"/>
+				<departure id="19" departureTime="07:35:00" vehicleRefId="bus_F_19"/>
+				<departure id="2" departureTime="06:10:00" vehicleRefId="bus_F_2"/>
+				<departure id="20" departureTime="07:40:00" vehicleRefId="bus_F_20"/>
+				<departure id="21" departureTime="07:45:00" vehicleRefId="bus_F_21"/>
+				<departure id="22" departureTime="07:50:00" vehicleRefId="bus_F_22"/>
+				<departure id="23" departureTime="07:55:00" vehicleRefId="bus_F_23"/>
+				<departure id="24" departureTime="08:00:00" vehicleRefId="bus_F_24"/>
+				<departure id="25" departureTime="08:05:00" vehicleRefId="bus_F_25"/>
+				<departure id="26" departureTime="08:10:00" vehicleRefId="bus_F_26"/>
+				<departure id="27" departureTime="08:15:00" vehicleRefId="bus_F_27"/>
+				<departure id="28" departureTime="08:20:00" vehicleRefId="bus_F_28"/>
+				<departure id="29" departureTime="08:25:00" vehicleRefId="bus_F_29"/>
+				<departure id="3" departureTime="06:15:00" vehicleRefId="bus_F_3"/>
+				<departure id="30" departureTime="08:30:00" vehicleRefId="bus_F_30"/>
+				<departure id="31" departureTime="08:35:00" vehicleRefId="bus_F_31"/>
+				<departure id="32" departureTime="08:40:00" vehicleRefId="bus_F_32"/>
+				<departure id="33" departureTime="08:45:00" vehicleRefId="bus_F_33"/>
+				<departure id="34" departureTime="08:50:00" vehicleRefId="bus_F_34"/>
+				<departure id="35" departureTime="08:55:00" vehicleRefId="bus_F_35"/>
+				<departure id="36" departureTime="09:00:00" vehicleRefId="bus_F_36"/>
+				<departure id="37" departureTime="09:05:00" vehicleRefId="bus_F_37"/>
+				<departure id="38" departureTime="09:10:00" vehicleRefId="bus_F_38"/>
+				<departure id="39" departureTime="09:15:00" vehicleRefId="bus_F_39"/>
+				<departure id="4" departureTime="06:20:00" vehicleRefId="bus_F_4"/>
+				<departure id="40" departureTime="09:20:00" vehicleRefId="bus_F_40"/>
+				<departure id="41" departureTime="09:25:00" vehicleRefId="bus_F_41"/>
+				<departure id="42" departureTime="09:30:00" vehicleRefId="bus_F_42"/>
+				<departure id="43" departureTime="09:35:00" vehicleRefId="bus_F_43"/>
+				<departure id="44" departureTime="09:40:00" vehicleRefId="bus_F_44"/>
+				<departure id="45" departureTime="09:45:00" vehicleRefId="bus_F_45"/>
+				<departure id="46" departureTime="09:50:00" vehicleRefId="bus_F_46"/>
+				<departure id="47" departureTime="09:55:00" vehicleRefId="bus_F_47"/>
+				<departure id="48" departureTime="10:00:00" vehicleRefId="bus_F_48"/>
+				<departure id="5" departureTime="06:25:00" vehicleRefId="bus_F_5"/>
+				<departure id="6" departureTime="06:30:00" vehicleRefId="bus_F_6"/>
+				<departure id="7" departureTime="06:35:00" vehicleRefId="bus_F_7"/>
+				<departure id="8" departureTime="06:40:00" vehicleRefId="bus_F_8"/>
+				<departure id="9" departureTime="06:45:00" vehicleRefId="bus_F_9"/>
+			</departures>
+		</transitRoute>
+	</transitLine>
+</transitSchedule>
