@@ -4,10 +4,6 @@
 
 The alignment, towers and heights of a cable car line are exported as GeoJSON, and every cabin run as a trajectory for animation. Both exports are for display only. This page also shows how to load the files in kepler.gl and QGIS and how to regenerate the figures of this documentation.
 
-![The cable car line on the Sioux Falls network](img/siouxfalls-line.png)
-
-*The line of the Sioux Falls study on the Sioux Falls network.*
-
 ## Geometry
 
 Geometry is for display only and never changes operations: the same specification with and without `<geometry>` gives identical events, routes and scores (T19). With `writeGeometry` on, the run writes `cablecar_geometry.geojson` to the output directory at startup, a GeoJSON `FeatureCollection` in WGS84 with three layers:
@@ -34,12 +30,6 @@ In the same iterations that write the analysis files, `CablecarVehicleAnimationW
 - The properties are `vehicle`, `line`, `route`, `complete` and `heightsKnown`. A run whose last event is a departure without a following arrival ends at that departure and has `complete=false`.
 
 The trajectories come from the vehicle arrival and departure events and are for display only.
-
-![Space-time diagram of all cabins in the evening peak, brightness by occupancy](img/space-time.png)
-
-*Space-time diagram of all cabins in the evening peak. The brightness of a cabin shows its occupancy.*
-
-The diagram draws the cabin runs of the evening peak from the trajectories file of iteration 100 of a run of the Sioux Falls study, each as a line over time and position along the line. The occupancy comes from the `cablecarStopVisitClosed` events.
 
 ## Loading the files
 
@@ -68,24 +58,8 @@ python scripts/figures/make_figures.py [--out docs/img] [--only architecture,sha
 
 The script writes the PNG files to `docs/img/`. It needs Python 3.11 or later and the packages that `scripts/figures/requirements.txt` lists: `matplotlib`, `numpy`, `scipy`, `pillow` and `pytest`. `python scripts/figures/make_figures.py --help` lists the options. `scripts/figures/hero.py` draws `docs/img/hero.svg`, the banner of the README.
 
-The other figures are illustrations of the Sioux Falls study ([TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar)). They are drawn by the `scripts/figures/make_figures.py` of the study from its runs, and the PNG files in `docs/img/` are copies. To redraw one, run the script of the study on a run of the study.
-
 | Figure | Drawn by | Shown on |
 |---|---|---|
 | `architecture.png` | This repository, `make_figures.py` | The [README](../README.md) and the [documentation index](README.md) |
 | `sharing-rule.png` | This repository, `make_figures.py` | [Model](model.md#sharing-rule) |
 | `los-scales.png` | This repository, `make_figures.py` | [Analysis](analysis.md#flesser-level-of-service) |
-| `siouxfalls-line.png` | The study, from its scenario | This page |
-| `siouxfalls-why-here.png`, `siouxfalls-travel-times.png`, `siouxfalls-transfers.png` | The study, from its scenario and run | Not shown here; the study's pages use them |
-| `space-time.png` | The study, from a run | This page |
-| `station-visit.png` | The study, from a run | The [README](../README.md) and [Model](model.md#timeline-of-a-cabin-visit) |
-| `los-overview.png`, `arrivals-capacity.png` | The study, from a run | [Analysis](analysis.md#reading-the-results-sioux-falls-study) |
-| `ridership-iterations.png` | The study, from a run | Not shown here |
-| `queue-day.png`, `waits-by-minute.png`, `wait-heatmap.png` | The study, from a run | Drawn, but not shown: the study's run has no queues to speak of |
-| `stop-chart-siouxfalls-stress.png` | The study, from a stress run | [Analysis](analysis.md#the-stop-chart) |
-
-The scripts that compare samples against the 100 % run (`samples.py`) and that tabulate cable car runs against a base run (`v2runs.py`) live in the study as well.
-
-### Tests of the scripts
-
-The tests of the figure scripts need the `pytest` line of `requirements.txt`: `python -m pytest scripts/figures`. CI runs them with Python 3.13 on every push and pull request.

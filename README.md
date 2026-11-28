@@ -39,29 +39,6 @@ as cabin trajectories for kepler.gl.
 | **Costs and energy** | Daily cost and energy of every transit line, with the status and source of every parameter. (v2) |
 | **Dashboard** | A SimWrapper dashboard with seven tabs and a cabin animation, in the module `simwrapper/`. (v2) |
 
-## The station, up close
-
-<p align="center">
-  <img src="docs/img/station-visit.png" width="100%" alt="Five consecutive cabin visits at one station: boarding windows of 24 s open every 12 s, so two cabins board at once">
-</p>
-
-Each cabin has fixed windows relative to its arrival: alighting first, then boarding, then rope coupling. People
-board one at a time per door, each with their own service time. A station is built so that a full cabin can board:
-the windows last 24 s for 10 seats and at most 2 s per person, a new cabin arrives every 12 s, so two cabins board at
-once, and the next person takes the cabin whose door is free first. See [the station model](docs/model.md).
-
-## Applied to Sioux Falls
-
-The extension has been applied to the calibrated Sioux Falls scenario: one cable car line with three stations, each at
-a stop of a different bus line, so that buses feed the line at every station. The study repository
-[TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) holds its inputs, runs
-and results. Cabin, headway, windows and service times are synthetic placeholders there as well, so the figure shows
-what the analysis draws, not a finding about cable cars.
-
-<p align="center">
-  <img src="docs/img/siouxfalls-transfers.png" width="100%" alt="How riders reach and leave each station of the line, by the mode before and after the cable car">
-</p>
-
 ## How the pieces fit
 
 <p align="center">
@@ -100,6 +77,8 @@ MATSim's own one, and installs the cable car module. The pt router needs nothing
 default. [Getting started](docs/getting-started.md) has the full setup and the runners.
 
 ## Documentation
+
+For a city-scale application, see the [Sioux Falls study](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar).
 
 | Page | What you find there |
 |---|---|

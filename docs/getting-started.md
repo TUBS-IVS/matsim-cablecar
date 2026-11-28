@@ -181,10 +181,6 @@ The config file wins over the runner. Before it reads the file, the runner sets 
 
 Besides `run`, MATSimApplication offers the commands `gui` (the MATSim GUI), `help <command>` and `generate-completion` (a bash/zsh completion script). The word `run` may be left out. A wrong option or value, or a refused `--yaml` or `--config:` value, stops the runner before the simulation with a non-zero exit code.
 
-### Sioux Falls example
-
-The run on the calibrated Sioux Falls scenario is no longer part of the contrib. Its inputs, runner, runs and results are in the study repository [TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar).
-
 ## Where the outputs land
 
 Everything goes to the controller output directory, the `--output` of `RunCablecar`:

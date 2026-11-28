@@ -6,8 +6,6 @@
 draws architecture, sharing-rule and los-scales to --out (default docs/img). They show how the pieces fit, the
 sharing rule and the Flesser scales, all from constants in this file. hero.py draws docs/img/hero.svg.
 
-The run-based figures of docs/img (the station visit, the line, the queue, the waits, ...) are illustrations of the
-Sioux Falls study; they are drawn from its runs by scripts/figures/make_figures.py in TUBS-IVS/matsim-siouxfalls-cablecar.
 """
 
 from __future__ import annotations

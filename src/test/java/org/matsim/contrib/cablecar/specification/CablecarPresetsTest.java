@@ -71,16 +71,16 @@ class CablecarPresetsTest {
 
 	private static final String STATIONS = """
 			<station id="S" name="South" x="0" y="0"/>
-			<station id="M" name="Middle" x="0" y="1606"/>
-			<station id="N" name="North" x="0" y="3847"/>
+			<station id="M" name="Middle" x="0" y="1501"/>
+			<station id="N" name="North" x="0" y="3602"/>
 			""";
 
-	/** The line of design section 7.1: a technology and distances only. */
+	/** A synthetic line with only a technology and section distances specified. */
 	private static String line(String lineAttributes, String routeAttributes) {
 		return """
 				<line id="L1" %s>
-					<section id="SM" from="S" to="M" distanceMeters="1606"/>
-					<section id="MN" from="M" to="N" distanceMeters="2241"/>
+					<section id="SM" from="S" to="M" distanceMeters="1501"/>
+					<section id="MN" from="M" to="N" distanceMeters="2101"/>
 					<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00"%s>
 						<stop station="S"/>
 						<stop station="M"/>
@@ -139,8 +139,8 @@ class CablecarPresetsTest {
 		assertThat(line.technology()).contains("MDG");
 		assertThat(line.cabinTypeId()).isEqualTo("MDG");
 		assertThat(spec.cabinType("MDG").capacity()).isEqualTo(8);
-		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(268.0); // ceil(1606 / 6)
-		assertThat(line.sections().get(1).travelTimeSeconds()).isEqualTo(374.0); // ceil(2241 / 6)
+		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(251.0); // ceil(1501 / 6)
+		assertThat(line.sections().get(1).travelTimeSeconds()).isEqualTo(351.0); // ceil(2101 / 6)
 		for (Route route : line.routes()) {
 			assertThat(route.headwaySeconds()).isEqualTo(8.0);
 			RouteStop first = route.stops().get(0);
@@ -176,8 +176,8 @@ class CablecarPresetsTest {
 	void explicitAttributesWin() throws IOException {
 		String line = """
 				<line id="L1" technology="MDG">
-					<section id="SM" from="S" to="M" travelTimeSeconds="100" distanceMeters="1606"/>
-					<section id="MN" from="M" to="N" distanceMeters="2241"/>
+					<section id="SM" from="S" to="M" travelTimeSeconds="100" distanceMeters="1501"/>
+					<section id="MN" from="M" to="N" distanceMeters="2101"/>
 					<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
 						<stop station="S"/>
 						<stop station="M" boardingClose="24"/>
@@ -189,7 +189,7 @@ class CablecarPresetsTest {
 		Route route = l.routes().get(0);
 		assertThat(route.headwaySeconds()).isEqualTo(12.0);
 		assertThat(l.sections().get(0).travelTimeSeconds()).isEqualTo(100.0);
-		assertThat(l.sections().get(1).travelTimeSeconds()).isEqualTo(374.0);
+		assertThat(l.sections().get(1).travelTimeSeconds()).isEqualTo(351.0);
 		RouteStop middle = route.stops().get(1);
 		assertThat(middle.boardingClose()).hasValue(24.0);
 		assertThat(middle.boardingOpen()).hasValue(10.0);
@@ -218,7 +218,7 @@ class CablecarPresetsTest {
 		Line line = spec.lines().get(0);
 		assertThat(spec.cabinType("small").capacity()).isEqualTo(4);
 		assertThat(line.routes().get(0).headwaySeconds()).isEqualTo(6.0);
-		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(268.0); // the rope speed of MDG
+		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(251.0); // the rope speed of MDG
 		assertThat(line.routes().get(0).stops().get(0).boardingClose()).hasValue(8.0); // ceil(4 x 2.0)
 		assertThat(line.routes().get(0).stops().get(0).ropeCoupling()).hasValue(12.0);
 		assertThat(spec.technologies()).extracting(Technology::id).containsExactly("small", "MDG");
@@ -236,7 +236,7 @@ class CablecarPresetsTest {
 		Line line = spec.lines().get(0);
 		assertThat(spec.cabinType("MDG").capacity()).isEqualTo(10);
 		assertThat(line.routes().get(0).headwaySeconds()).isEqualTo(10.0);
-		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(322.0); // ceil(1606 / 5)
+		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(301.0); // ceil(1501 / 5)
 		RouteStop first = line.routes().get(0).stops().get(0);
 		assertThat(first.boardingClose()).hasValue(10.0);
 		assertThat(first.ropeCoupling()).hasValue(12.0);
@@ -258,10 +258,10 @@ class CablecarPresetsTest {
 	@Test
 	void cabinsGiveTheHeadway() throws IOException {
 		CablecarSpecification spec = CablecarPresets.expand(raw("cabins.xml", "", line("technology=\"MDG\" cabins=\"5\"", "")));
-		// per route: arrival at M = 20 + 268, arrival at the last stop = 288 + 30 + 374 = 692; two routes give 1384;
-		// 1384 / 5 = 276.8
+		// per route: arrival at M = 20 + 251, arrival at the last stop = 271 + 30 + 351 = 652; two routes give 1304;
+		// 1304 / 5 = 260.8
 		for (Route route : spec.lines().get(0).routes()) {
-			assertThat(route.headwaySeconds()).isEqualTo(277.0);
+			assertThat(route.headwaySeconds()).isEqualTo(261.0);
 		}
 	}
 
@@ -269,8 +269,8 @@ class CablecarPresetsTest {
 	void aSingleRouteLineCountsItsRouteTwice() throws IOException {
 		String oneRoute = """
 				<line id="L1" technology="MDG" cabins="5">
-					<section id="SM" from="S" to="M" distanceMeters="1606"/>
-					<section id="MN" from="M" to="N" distanceMeters="2241"/>
+					<section id="SM" from="S" to="M" distanceMeters="1501"/>
+					<section id="MN" from="M" to="N" distanceMeters="2101"/>
 					<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00">
 						<stop station="S"/>
 						<stop station="M"/>
@@ -279,9 +279,9 @@ class CablecarPresetsTest {
 				</line>
 				""";
 		CablecarSpecification spec = CablecarPresets.expand(raw("single.xml", "", oneRoute));
-		// the route arrives at its last stop 692 s after the first (see cabinsGiveTheHeadway); its cabins come back on the
-		// same rope, so the round trip is 2 x 692 = 1384 and the headway is ceil(1384 / 5) = 277
-		assertThat(spec.lines().get(0).routes().get(0).headwaySeconds()).isEqualTo(277.0);
+		// the route arrives at its last stop 652 s after the first (see cabinsGiveTheHeadway); its cabins come back on the
+		// same rope, so the round trip is 2 x 652 = 1304 and the headway is ceil(1304 / 5) = 261
+		assertThat(spec.lines().get(0).routes().get(0).headwaySeconds()).isEqualTo(261.0);
 	}
 
 	@Test
@@ -364,44 +364,30 @@ class CablecarPresetsTest {
 	}
 
 	@Test
-	void v1FilesExpandToTheirV1Specification() {
-		// literal values of the files as committed before the technologies (fefdf18)
+	void theGridV1FileRetainsItsExplicitOperation() {
+		// Literal values of the Grid file as committed before technologies (fefdf18).
 		CablecarSpecification grid = CablecarPresets
 				.expand(CablecarReaderXMLv1.readRaw(CablecarPresetsTest.class.getResource("/cablecar/grid-cablecar.xml")));
 		assertThat(grid.technologies()).isEmpty();
 		assertThat(grid.cabinTypes()).containsExactly(new CablecarSpecification.CabinType("cabin10", 10));
 		assertThat(grid.profile("board"))
 				.isEqualTo(new CablecarSpecification.Triangular("board", 1.0, 1.4, 2.0, Optional.empty()));
+		assertThat(grid.profile("alight"))
+				.isEqualTo(new CablecarSpecification.Triangular("alight", 0.6, 0.9, 1.2, Optional.empty()));
 		Line gl = grid.lines().get(0);
 		assertThat(gl.technology()).isEmpty();
 		assertThat(gl.cabinTypeId()).isEqualTo("cabin10");
-		assertThat(gl.sections().get(0).travelTimeSeconds()).isEqualTo(240.0);
+		assertThat(gl.sections()).extracting(Section::travelTimeSeconds).containsExactly(240.0, 240.0);
 		Route ac = gl.routes().get(0);
 		assertThat(ac.headwaySeconds()).isEqualTo(12.0);
 		assertThat(ac.stops().get(0).boardingClose()).hasValue(24.0);
 		assertThat(ac.stops().get(0).ropeCoupling()).hasValue(28.0);
 		assertThat(ac.stops().get(1).alightingClose()).isEqualTo(12.0);
+		assertThat(ac.stops().get(1).boardingClose()).hasValue(36.0);
 		assertThat(ac.stops().get(1).ropeCoupling()).hasValue(40.0);
 		assertThat(ac.stops().get(2).alightingClose()).isEqualTo(12.0);
 		assertThat(ac.stops().get(2).boardingClose()).isEmpty();
 		assertThat(ac.stops().get(2).ropeCoupling()).isEmpty();
-
-		CablecarSpecification sioux = CablecarPresets
-				.expand(CablecarReaderXMLv1.readRaw(CablecarPresetsTest.class.getResource("/cablecar/siouxfalls-line.xml")));
-		assertThat(sioux.technologies()).isEmpty();
-		assertThat(sioux.cabinTypes()).containsExactly(new CablecarSpecification.CabinType("cabin10", 10));
-		assertThat(sioux.profile("alight"))
-				.isEqualTo(new CablecarSpecification.Triangular("alight", 0.6, 0.9, 1.2, Optional.empty()));
-		Line sl = sioux.lines().get(0);
-		assertThat(sl.technology()).isEmpty();
-		assertThat(sl.sections()).extracting(CablecarSpecification.Section::travelTimeSeconds).containsExactly(268.0, 374.0);
-		Route sn = sl.routes().get(0);
-		assertThat(sn.headwaySeconds()).isEqualTo(12.0);
-		assertThat(sn.stops().get(0).boardingClose()).hasValue(24.0);
-		assertThat(sn.stops().get(0).ropeCoupling()).hasValue(28.0);
-		assertThat(sn.stops().get(1).boardingClose()).hasValue(36.0);
-		assertThat(sn.stops().get(1).ropeCoupling()).hasValue(40.0);
-		assertThat(sn.stops().get(2).alightingClose()).isEqualTo(12.0);
 	}
 
 	/** A line whose sections give no travel time; SM has a bent geometry, MN neither distance nor geometry. */
@@ -430,7 +416,7 @@ class CablecarPresetsTest {
 	@Test
 	void theDistanceFallsBackToTheLengthOfTheGeometry() throws IOException {
 		// 2-D segments in vertex order, as CablecarGeometry measures them; the z of the third vertex does not count
-		double length = Math.hypot(300, 400) + 600 + Math.hypot(300, 1606 - 1000);
+		double length = Math.hypot(300, 400) + 600 + Math.hypot(300, 1501 - 1000);
 		assertThat(fallbackLine().lines().get(0).sections().get(0).travelTimeSeconds())
 				.isEqualTo(Math.ceil(length / 6.0));
 	}
@@ -473,7 +459,7 @@ class CablecarPresetsTest {
 	@Test
 	void theDistanceFallsBackToTheBeeline() throws IOException {
 		assertThat(fallbackLine().lines().get(0).sections().get(1).travelTimeSeconds())
-				.isEqualTo(Math.ceil((3847 - 1606) / 6.0));
+				.isEqualTo(Math.ceil((3602 - 1501) / 6.0));
 	}
 
 	/** Spec part 2: the rope speed of a line is the first on its technology chain, resolved as the expansion resolves it. */
@@ -496,8 +482,8 @@ class CablecarPresetsTest {
 		CablecarSpecification fallback = fallbackLine();
 		List<Section> sections = fallback.lines().get(0).sections();
 		assertThat(CablecarPresets.sectionLengthMeters(fallback, sections.get(0)))
-				.isCloseTo(Math.hypot(300, 400) + 600 + Math.hypot(300, 1606 - 1000), within(1e-9));
-		assertThat(CablecarPresets.sectionLengthMeters(fallback, sections.get(1))).isCloseTo(3847 - 1606, within(1e-9));
+				.isCloseTo(Math.hypot(300, 400) + 600 + Math.hypot(300, 1501 - 1000), within(1e-9));
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, sections.get(1))).isCloseTo(3602 - 1501, within(1e-9));
 		assertThat(CablecarPresets.sectionLengthMeters(fallback, new Section("X", "S", "M", 100, OptionalDouble.of(1234), Optional.empty())))
 				.isEqualTo(1234.0);
 		assertThat(CablecarPresets.sectionLengthMeters(fallback, new Section("Y", "S", "nowhere", 100, OptionalDouble.empty(), Optional.empty())))
@@ -515,7 +501,7 @@ class CablecarPresetsTest {
 				roundTrip += route.getStops().getLast().getArrivalOffset().seconds();
 			}
 		}
-		assertThat(roundTrip).isEqualTo(1384.0);
+		assertThat(roundTrip).isEqualTo(1304.0);
 		assertThat(spec.lines().get(0).routes().get(0).headwaySeconds()).isEqualTo(Math.ceil(roundTrip / 5));
 	}
 
@@ -526,7 +512,7 @@ class CablecarPresetsTest {
 		Line line = spec.lines().get(0);
 		assertThat(spec.cabinType("MDG").capacity()).isEqualTo(6);
 		assertThat(line.routes().get(0).headwaySeconds()).isEqualTo(8.0); // from the built-in
-		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(268.0);
+		assertThat(line.sections().get(0).travelTimeSeconds()).isEqualTo(251.0);
 		assertThat(line.routes().get(0).stops().get(0).boardingClose()).hasValue(12.0); // ceil(6 x 2.0)
 		assertThat(spec.technologies()).extracting(Technology::id).containsExactly("MDG");
 		assertThat(spec.profiles()).extracting(CablecarSpecification.ProfileSpec::id).contains("v1-board", "v1-alight");

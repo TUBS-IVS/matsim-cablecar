@@ -105,8 +105,6 @@ All numbers in the examples are synthetic placeholders, because no empirical boa
 - **Waiting areas.** The waiting areas of the grid example (60 m² and 40 m²) are placeholders.
 - **Sharing rule.** Its values are placeholders until observations are available. The grid example defines one for illustration and uses none.
 
-The Sioux Falls study ([TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar)) runs the extension on a realistic scenario. It makes no claim about the effect of a cable car either: its cabin, headway and profiles are placeholders, and its runs are no calibrated equilibrium.
-
 ## Not part of the extension
 
 The design spec of v1 (section 2.2 and appendix C) left these out on purpose. Population samples (v2, [Samples](samples.md)) and the cost and energy model (v2, [Costs](costs.md)) have been added since:
