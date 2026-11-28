@@ -49,6 +49,35 @@ Two options change that. `--iteration N` shows iteration N instead of the last i
 
 The LOS lines of the wait chart and its bin come from the run's settings of the analysis, the parameter set `cablecar.evaluation` ([Configuration](configuration.md#parameter-set-evaluation)): from the config for a run that starts, from `output_config.xml` for a finished run (a reanalysis writes its own, which wins over the run's), and the defaults (5, 10, 15, 20 and 30 min; 15 min) without one. A run that starts with `cablecar.writeVehicleAnimation` off gets a text block in place of the cabin animation. The chart of the LOS shares in the peak is titled "peak window" with the length of the run's `cablecar.evaluation.peakWindowMinutes` ("peak window (60 min)" by default).
 
+### Open the Grid dashboard locally
+
+From the repository root, build the modules and generate the dashboard from your [finished Grid run](tutorial.md#first-run).
+
+```powershell
+. .\scripts\env.ps1
+.\mvnw.cmd -f aggregator/pom.xml -DskipTests install
+.\mvnw.cmd -f simwrapper/pom.xml org.codehaus.mojo:exec-maven-plugin:3.5.0:java "-Dmatsim.preferLocalDtds=true" "-Dexec.mainClass=org.matsim.contrib.cablecar.simwrapper.CablecarDashboardCli" "-Dexec.args=--run output/grid/run"
+```
+
+```sh
+./mvnw -f aggregator/pom.xml -DskipTests install
+./mvnw -f simwrapper/pom.xml org.codehaus.mojo:exec-maven-plugin:3.5.0:java -Dmatsim.preferLocalDtds=true -Dexec.mainClass=org.matsim.contrib.cablecar.simwrapper.CablecarDashboardCli "-Dexec.args=--run output/grid/run"
+```
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run the SimWrapper app on the loopback
+interface. These two commands work in PowerShell and POSIX shells.
+
+```sh
+cd output/grid/run
+uvx --from simwrapper uvicorn simwrapper.ApiApp:app --host 127.0.0.1 --port 4999
+```
+
+Open [SimWrapper on this computer](http://127.0.0.1:4999), select **Server**, then open **Cable car** and select
+**Live**. Scrub to **07:00** to see the boarding pulse from the default run. The animation uses the run's cabin
+positions and passenger counts. The Grid uses synthetic geography, so the station positions on a geographic
+basemap are illustrative. Use the [offline cabin replay](visualization.md#replay-a-grid-run-offline) when external
+map resources are unavailable. SimWrapper documents [other local installation options](https://docs.simwrapper.app/docs/running-locally).
+
 ### Settings of the dashboard
 
 The dashboard itself is set by the parameter set `cablecar.dashboard` ([Configuration](configuration.md#parameter-set-dashboard)): whether a run gets it, the zoom of the flow map, the radius and the breakpoints of the waiting points, and the colors of the cable car and of the other pt lines in the pt network view. The provider reads them from the config of the run that starts and adds no dashboard if `enabled` is false. The command reads them from the `output_config.xml` of the run (or of the reanalysis, which wins), like the settings of the analysis; it writes the dashboard whatever `enabled` says, because it was asked to. With the defaults the dashboard file is the one it was before the settings existed, except for the title of the peak chart. The other colors (the grades A to F, magenta, violet, the grey of an empty queue) are the palette of the dashboard and stay fixed.

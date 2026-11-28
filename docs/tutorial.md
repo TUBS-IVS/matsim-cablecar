@@ -104,7 +104,8 @@ The run directory also has `cablecar_geometry.geojson` (stations, sections and t
 
 ## The dashboard
 
-The SimWrapper dashboard of a run is a separate module, `simwrapper/`. Build it and run its command `CablecarDashboardCli` with `--run output/grid/run`; [Dashboard](dashboard.md#writing-the-dashboard-of-a-finished-run) has the build, the command with its options and the files it writes into the run directory, where SimWrapper shows the dashboard.
+[Open the Grid dashboard locally](dashboard.md#open-the-grid-dashboard-locally) to replay the cabins and inspect
+the station and rider charts. The dashboard module reads your finished run and writes its views beside the results.
 
 ## Changing the line
 
