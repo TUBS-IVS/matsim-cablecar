@@ -4,7 +4,7 @@ A population sample runs a share *f* of the persons, 10 % for example, and scale
 
 ## Running a sample
 
-`RunCablecar` takes the option `--sample <f>`, with *f* from 0.001 to 1. The command runs the grid example of the repository with half of its persons; the Sioux Falls study runs its samples the same way:
+`RunCablecar` takes the option `--sample <f>`, with *f* from 0.001 to 1. The command runs the grid example of the repository with half of its persons:
 
 ```
 run --config scenarios/grid/config.xml --output out --iterations 0 --sample 0.5

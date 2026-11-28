@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-An events analysis measures the queue of every station and direction during the run and writes files and charts for the cable car. This page lists every column and chart, explains how a passenger and the KPIs are measured and which Flesser level-of-service (LOS) classes apply, and shows how to read the charts of the Sioux Falls study.
+An events analysis measures the queue of every station and direction during the run and writes files and charts for the cable car. This page lists every column and chart, explains how a passenger and the KPIs are measured and which Flesser level-of-service (LOS) classes apply.
 
 ## Files
 
@@ -34,7 +34,7 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 
 **Last scheduled boarding close.** Each boarding facility has its own cutoff, the last scheduled MATSim departure of its route plus the departure offset at that stop. The actual queue entry must be strictly earlier to count towards the operational queue, waiting times and LOS. This applies to station and line figures, the peak-hour window, area occupancy, minute profiles and wait bins. If all entries are late, the wait and area grades and LOS shares are empty. Observed boardings, alightings and cabin occupancy still describe actual vehicle use.
 
-Entries at or after the cutoff appear in the passenger file with an empty LOS. The iteration history counts distinct real agents who arrived late. In a sample, each affected agent counts once regardless of group size. For a positive count, the passenger ID, route and queue-entry time identify the event for tracing the trip and any feeder connection. The target for the final iteration of the 500-iteration Sioux Falls study is zero affected agents.
+Entries at or after the cutoff appear in the passenger file with an empty LOS. The iteration history counts distinct real agents who arrived late. In a sample, each affected agent counts once regardless of group size. For a positive count, the passenger ID, route and queue-entry time identify the event for tracing the trip and any feeder connection.
 
 Each operational wait contributes to its queue-entry minute. For boarded passengers, the trip end determines whether the wait is eligible for LOS. For someone still waiting when the mobsim ends, the elapsed time since queue entry gives a lower bound. For someone already in service, the service start fixes the wait. Both cases contribute to the station and line maximum wait and LOS shares, even if the final cabin has already closed. The analysis uses the simulation time of the `MobsimBeforeCleanupEvent` as its end time. Means, medians and percentiles use completed boardings.
 
@@ -358,11 +358,7 @@ The charts are in the same directory, 1024 × 768 px, one per line, with the tit
 
 ### The stop chart
 
-Every boarding stop gets two charts: `cablecar_stop_<line>_<route>_<station>.png` for the service day and `cablecar_stop_peak_<line>_<route>_<station>.png` for the peak hour with a third of its length before and after it, for example `cablecar_stop_L1_NS_M.png`. Both are 1024 × 1120 px. The peak chart is missing for a stop without a queue entry, because that stop has no peak hour. The title ends in `, it.N`, with `, peak hour` before it in the peak chart. The subtitle gives the boardings, the mean and the longest wait, the most people waiting, and the cabin size and headway.
-
-![Stop chart of boarding stop M, route NS, Sioux Falls stress run](img/stop-chart-siouxfalls-stress.png)
-
-The chart shows stop M, route NS, of a stress run of the Sioux Falls study (the figure is drawn by the study's scripts, see [Visualization](visualization.md#regenerating-the-figures)): line L1, 2-seat cabins every 60 s, iteration 100.
+Every boarding stop gets two charts: `cablecar_stop_<line>_<route>_<station>.png` for the service day and `cablecar_stop_peak_<line>_<route>_<station>.png` for the peak hour with a third of its length before and after it, for example `cablecar_stop_L1_AC_A.png`. Both are 1024 × 1120 px. The peak chart is missing for a stop without a queue entry, because that stop has no peak hour. The title ends in `, it.N`, with `, peak hour` before it in the peak chart. The subtitle gives the boardings, the mean and the longest wait, the most people waiting, and the cabin size and headway.
 
 Four panels share one time axis in clock times:
 
@@ -459,24 +455,6 @@ The paper takes LOS D, a maximum wait of 20 min, as its benchmark (p. 5). `waits
 | `cablecar_passengers.csv.gz` | `los` (grade of an eligible wait, including the lower bound for a person still waiting) |
 
 The peak hour of a facility is its 60-minute window with the most operational queue entries (`cablecar.evaluation.peakWindowMinutes` sets another length; the columns keep their names). The stations file gives the LOS shares for the whole day and for the peak hour, the queue at the end of the peak hour and the minutes until the queue first empties.
-
-## Reading the results (Sioux Falls study)
-
-These charts are drawn from iteration 100 of a run of the Sioux Falls study ([TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar), which has its setup and numbers); [Visualization](visualization.md#regenerating-the-figures) says where the figures come from. The cabin, the headway and the service times of that run are placeholders.
-
-![LOS shares per station and direction, whole day and peak hour, Sioux Falls study](img/los-overview.png)
-
-*Waiting-time LOS shares at every boarding station and direction, with the area grade.*
-
-For each boarding station and direction, two bars show the shares of waits per Flesser grade: one for the whole day (`losA` to `losF`) and one for the peak hour (`peakLosA` to `peakLosF`), both over trips under 60 min. Next to the bars, the chart gives the number of boardings, the mean, P95 and maximum wait, and the grade of the waiting area per person (`areaLos`). In this run every wait is in grade A: nobody waits longer than 2 s.
-
-![Queue entries per minute against nominal and achieved service rate at station S](img/arrivals-capacity.png)
-
-*Queue entries per minute at station S, against the nominal and the achieved service rate.*
-
-Per minute at station S, the bars are the people who enter the queue (λ, `queueEntries`) and the line is the boardings started (achieved μ, `servicesStarted`). The horizontal rule is the nominal service rate μ (`nominalMu`), which is 50 persons per minute for this line. Here the line follows the bars: everybody starts boarding in the minute they arrive, because arrivals stay well below the nominal rate. Where arrivals exceed what the station boards, the line stays below the bars and a queue builds.
-
-The script that draws these figures also draws the waits of every passenger by queue-entry minute (`waits-by-minute`) and a heatmap of the mean wait per minute and station (`wait-heatmap`). Both show only zeros in this run, so they are not part of the documentation; they become useful in a run with queues.
 
 ## Reference
 

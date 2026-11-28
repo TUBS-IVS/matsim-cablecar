@@ -427,63 +427,57 @@ TIME_STEP at config qsim: qsim.timeStepSize must be 1, but is 0.1
 
 The format has version 1. A file declares it after the XML declaration with `<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">`; the shipped files and the files the contrib writes have this line. A file without it is read as well. How the file is checked is on the [reference page](reference.md#how-the-cable-car-file-is-read).
 
-### Annotated example
+### Grid example
 
-This is the line of the Sioux Falls study (the private repository [TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar)), with comments added; the contrib keeps a copy as the test fixture `src/test/resources/cablecar/siouxfalls-line.xml`. It describes one line with three stations and one route per direction. Cabin, headway, windows and profiles are synthetic placeholders.
+The [Grid input](../scenarios/grid/cablecar.xml) defines one line with three stations and one route per direction.
+The cabin, headway, windows and profiles are synthetic placeholders.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">
 <cablecar>
-	<!-- A cabin type: an id and the number of seats. -->
+	<geoAnchor lon="10.5268" lat="52.2689"/>
 	<cabinType id="cabin10" capacity="10"/>
-
-	<!-- Service time profiles: the time in seconds that one person needs to board or to alight. -->
 	<serviceTimeProfile id="board" type="triangular" min="1.0" mode="1.4" max="2.0"/>
 	<serviceTimeProfile id="alight" type="triangular" min="0.6" mode="0.9" max="1.2"/>
-
-	<!-- Stations: x and y are in the scenario's coordinate system, here EPSG:26914. -->
-	<station id="S" name="South" x="681360" y="4822060"/>
-	<station id="M" name="Middle" x="681220" y="4823660"/>
-	<station id="N" name="North" x="681150" y="4825900"/>
-
+	<!-- defined for illustration only: a route stop switches it on with sharingRule="leisure" -->
+	<sharingRule id="leisure" partySize="2" aloneUpToQueue="5" fullFromQueue="20"/>
+	<station id="A" name="Valley" x="1050" y="2000" z="80.0"/>
+	<station id="B" name="Middle" x="2500" y="2500" z="95.0"/>
+	<station id="C" name="Hill" x="3900" y="3000"/>
 	<line id="L1" cabinType="cabin10">
-		<!-- Sections: the travel time in whole seconds and the operational distance in meters. -->
-		<section id="SM" from="S" to="M" travelTimeSeconds="268" distanceMeters="1606"/>
-		<section id="MN" from="M" to="N" travelTimeSeconds="374" distanceMeters="2241"/>
-
-		<!-- A route is one direction. The first cabin leaves S (its boarding close) at 06:00:00, then
-		     one every 12 s until 20:00:00. All offsets are seconds after the cabin's arrival. -->
-		<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
-			<!-- First station: boarding only, from 0 s to 24 s. Rope coupling at 28 s. -->
-			<stop station="S" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
+		<section id="AB" from="A" to="B" travelTimeSeconds="240" distanceMeters="1540">
+			<geometry>
+				<vertex station="A"/>
+				<vertex x="1800" y="2260" z="112.0"><support height="30.0"/></vertex>
+				<vertex station="B"/>
+			</geometry>
+		</section>
+		<section id="BC" from="B" to="C" travelTimeSeconds="240"/>
+		<route id="AC" firstDeparture="06:00:00" lastDeparture="10:00:00" headwaySeconds="12">
+			<stop station="A" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
 				  waitingAreaSquareMeters="60"/>
-			<!-- Middle station: alighting until 12 s, boarding from 12 s to 36 s, rope coupling at 40 s. -->
-			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
-				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
-			<!-- Last station: alighting only, so no boarding attributes. -->
-			<stop station="N" alightingClose="12" alightingProfile="alight"/>
+			<stop station="B" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
+				  alightingProfile="alight" boardingProfile="board"/>
+			<stop station="C" alightingClose="12" alightingProfile="alight"/>
 		</route>
-		<!-- The opposite direction uses the same sections. -->
-		<route id="NS" firstDeparture="06:00:00" lastDeparture="20:00:00" headwaySeconds="12">
-			<stop station="N" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
-				  waitingAreaSquareMeters="60"/>
-			<stop station="M" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
-				  alightingProfile="alight" boardingProfile="board" waitingAreaSquareMeters="60"/>
-			<stop station="S" alightingClose="12" alightingProfile="alight"/>
+		<route id="CA" firstDeparture="06:00:00" lastDeparture="10:00:00" headwaySeconds="12">
+			<stop station="C" boardingOpen="0" boardingClose="24" ropeCoupling="28" boardingProfile="board"
+				  waitingAreaSquareMeters="40"/>
+			<stop station="B" alightingClose="12" boardingOpen="12" boardingClose="36" ropeCoupling="40"
+				  alightingProfile="alight" boardingProfile="board"/>
+			<stop station="A" alightingClose="12" alightingProfile="alight"/>
 		</route>
 	</line>
 </cablecar>
 ```
 
-Reading the example:
-
 - A 10-seat cabin every 12 s gives a nominal capacity of 3,000 persons per hour and direction.
-- The boarding windows fit a full cabin: 10 seats × 2.0 s longest boarding = 20 s, and the windows last 24 s. With a cabin every 12 s, two cabins board at the same time, see [Parallel boarding](model.md#parallel-boarding).
-- `firstDeparture` and `lastDeparture` are the departures that passengers see at the first station, that is its boarding close.
-- At the first station the alighting window is empty (`alightingClose` is left out, its default is 0). At the last station boarding is off.
-- The file has no `geoAnchor` and no geometry. The coordinate system of the scenario can be transformed to WGS84, and the sections are drawn as straight lines.
-- The waiting area is given at the stops that board. It is the area of that station and direction, and areas of different directions are never added up.
+- The boarding windows fit a full cabin: 10 seats × 2.0 s longest boarding = 20 s, and the windows last 24 s. With a cabin every 12 s, two cabins board at the same time. See [Parallel boarding](model.md#parallel-boarding).
+- `firstDeparture` and `lastDeparture` are the departures that passengers see at the first station, at the boarding close. Stop offsets are seconds after the cabin arrives.
+- At the first station the alighting window is empty (`alightingClose` defaults to 0). The last station only alights.
+- Section AB has explicit geometry with a tower. Section BC is drawn as a straight line. The `geoAnchor` locates the synthetic grid for display.
+- Stations A and C declare waiting areas for their boarding directions. Areas in different directions are never added up.
 
 ### Station access and egress times
 
@@ -588,11 +582,12 @@ A line may name a `technology`, which fills in what the file leaves out. The fil
 
 ```xml
 <line id="L1" technology="MDG">
-	<section id="SM" from="S" to="M" distanceMeters="1606"/>
-	<route id="SN" firstDeparture="06:00:00" lastDeparture="20:00:00">
-		<stop station="S"/>
-		<stop station="M"/>
-		<stop station="N"/>
+	<section id="AB" from="A" to="B" distanceMeters="1540"/>
+	<section id="BC" from="B" to="C" distanceMeters="1490"/>
+	<route id="AC" firstDeparture="06:00:00" lastDeparture="10:00:00">
+		<stop station="A"/>
+		<stop station="B"/>
+		<stop station="C"/>
 	</route>
 </line>
 ```
