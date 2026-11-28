@@ -122,9 +122,7 @@ records the v1 and v2 designs and implementation plans.
 
 The [Sioux Falls cable car study](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) is maintained in its own
 repository, with [provenance for the scenario and figure scripts](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/PROVENANCE.md).
-The study and [Sioux Falls PT optimisation](https://github.com/TUBS-IVS/matsim-siouxfalls-ptopt) aligned their
-scenario inputs at the shared [Sioux Falls 2026 base release v2026.2](https://github.com/TUBS-IVS/matsim-siouxfalls-2026/releases/tag/v2026.2)
-(`0badf15`). The study's [historical run results](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/siouxfalls-v2-runs.md)
+The study's [historical run results](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/siouxfalls-v2-runs.md)
 record their own run context.
 
 ## Status
