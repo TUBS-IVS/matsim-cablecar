@@ -39,10 +39,11 @@ import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.FacilityRides;
 import org.matsim.contrib.cablecar.analysis.CablecarRideAnalysis.OdRides;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
 import org.matsim.contrib.cablecar.events.CloseReason;
+import org.matsim.contrib.cablecar.evaluation.FeederArrivals.ArrivalRow;
 import org.matsim.contrib.cablecar.evaluation.WaitBins.WaitBin;
 
 /**
- * Writes the six one-day detail files of an analysis iteration (§6.2) into the iteration's directory. Cells are separated
+ * Writes the one-day detail files of an analysis iteration (§6.2) into the iteration's directory. Cells are separated
  * by the given delimiter; unknown values are empty cells. Boardings, waits and section loads run without gaps over the
  * line's range of bins or hours; a gap gets zero counts.
  */
@@ -54,6 +55,7 @@ public final class CablecarDayWriter {
 	public static final String TRANSFERS_FILE = "cablecar_transfers.csv";
 	public static final String OD_FILE = "cablecar_od.csv";
 	public static final String OPERATION_FILE = "cablecar_operation.csv";
+	public static final String FEEDER_ARRIVALS_FILE = "cablecar_feeder_arrivals.csv";
 
 	static final String[] BOARDINGS_COLUMNS = { "line", "route", "station", "stopFacility", "time", "boardings",
 			"alightings" };
@@ -66,6 +68,8 @@ public final class CablecarDayWriter {
 	static final String[] OPERATION_COLUMNS = { "line", "route", "station", "stopFacility", "visits", "full",
 			"headDidNotFit", "sharingLimit", "queueEmpty", "terminus", "leftWithFreeSeatsWhileWaiting",
 			"meanOccupancyAtDeparture", "walkIn" };
+	static final String[] FEEDER_ARRIVALS_COLUMNS = { "line", "route", "station", "stopFacility", "feederStop", "distance",
+			"transitLine", "transitRoute", "vehicle", "arrival", "departure", "alighting", "transferring" };
 	/** The close reasons of v1, in the column order of {@link #OPERATION_COLUMNS}; later reasons come at the end. */
 	private static final List<CloseReason> V1_REASONS = List.of(CloseReason.FULL, CloseReason.HEAD_DID_NOT_FIT,
 			CloseReason.SHARING_LIMIT, CloseReason.QUEUE_EMPTY, CloseReason.TERMINUS);
@@ -219,6 +223,23 @@ public final class CablecarDayWriter {
 				row.add(Csv.number(f.meanOccupancyAtDeparture()));
 				row.add(f.visitsByReason().getOrDefault(CloseReason.WALK_IN, 0));
 				out.printRecord(row);
+			}
+		} catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+	}
+
+	/**
+	 * Writes one row per arrival of a pt visit at a feeder stop of a boarding stop ({@link FeederArrivals#finish}, §6.2). The
+	 * distance is rounded to whole meters, the departure is empty for an open visit, the alighting is the scaled count.
+	 */
+	public static void writeFeederArrivals(List<ArrivalRow> rows, String file, String delimiter) {
+		try (CSVPrinter out = Csv.printer(file, delimiter, FEEDER_ARRIVALS_COLUMNS)) {
+			for (ArrivalRow r : rows) {
+				out.printRecord(r.lineId(), r.routeId(), r.stationId(), r.stopFacility(), r.feederStop(),
+						Math.round(r.distance()), r.transitLine(), r.transitRoute(), r.vehicle(), Csv.time(r.arrival()),
+						Double.isNaN(r.departure()) ? "" : Csv.time(r.departure()), Csv.number(r.alighting()),
+						r.transferring());
 			}
 		} catch (IOException ex) {
 			throw new UncheckedIOException(ex);

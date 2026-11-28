@@ -21,6 +21,8 @@ package org.matsim.contrib.cablecar;
 
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
 import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.costs.CostModule;
 import org.matsim.contrib.cablecar.fare.FareModule;
@@ -42,6 +44,8 @@ import org.matsim.vehicles.Vehicles;
  */
 public final class Cablecar {
 
+	private static final Logger LOG = LogManager.getLogger(Cablecar.class);
+
 	private Cablecar() {
 	}
 
@@ -62,10 +66,13 @@ public final class Cablecar {
 			VehicleCapacity capacity = type.getCapacity();
 			long total = (long) capacity.getSeats() + capacity.getStandingRoom();
 			if (total == 0) {
+				LOG.warn("Sample {}: vehicle type {} has no seats and no standing room left", sampleSize, type.getId());
 				continue;
 			}
 			long places = Math.max(1, Math.round(total * sampleSize));
 			int seats = (int) ((places * capacity.getSeats() + total / 2) / total);
+			LOG.info("Sample {}: vehicle type {} seats {} -> {}, standing room {} -> {}", sampleSize, type.getId(),
+				capacity.getSeats(), seats, capacity.getStandingRoom(), places - seats);
 			capacity.setSeats(seats);
 			capacity.setStandingRoom((int) (places - seats));
 		}

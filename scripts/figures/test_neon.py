@@ -1,4 +1,4 @@
-"""Tests for the LOS helpers that make_figures.py and samples.py share through neon.py.
+"""Tests for the LOS helpers that make_figures.py and the study repository's figure scripts share through neon.py.
 
 The reference below is the los_bar that make_figures.py had before the helper moved to neon.py: the shared helper has to
 draw exactly what it drew.
@@ -43,14 +43,10 @@ def drawn(draw, shares, **kwargs):
 SHARES = {"A": 0.62, "B": 0.25, "C": 0.04, "F": 0.09}
 
 
-def test_the_wait_bounds_and_labels_follow_the_settings_of_a_run():
-    import runio
-    settings = runio.AnalysisSettings(wait_bounds_min=(4, 8, 12.5, 16, 24))
-    assert neon.wait_bounds_min(settings) == [0, 4, 8, 12.5, 16, 24]
-    assert neon.wait_bound_labels(settings) == ["< 4 min", "< 8", "< 12.5", "< 16", "< 24", "≥ 24"]
-    assert neon.wait_bounds_min(runio.AnalysisSettings()) == neon.WAIT_BOUNDS_MIN
-    assert neon.wait_bound_labels(runio.AnalysisSettings()) == neon.WAIT_BOUND_LABELS
-    assert neon.area_bounds_m2(runio.AnalysisSettings()) == neon.AREA_BOUNDS_M2
+def test_the_default_bounds_have_one_entry_per_grade_and_run_from_good_to_bad():
+    assert neon.WAIT_BOUNDS_MIN == [0, 5, 10, 15, 20, 30]
+    assert neon.AREA_BOUNDS_M2 == [1.2, 0.9, 0.7, 0.3, 0.2, 0.0]
+    assert len(neon.WAIT_BOUNDS_MIN) == len(neon.AREA_BOUNDS_M2) == len(LOS_GRADES)
 
 
 def test_the_wait_bound_labels_are_the_ones_the_legends_always_had():

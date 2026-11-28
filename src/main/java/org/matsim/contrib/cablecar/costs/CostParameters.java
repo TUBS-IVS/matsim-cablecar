@@ -62,6 +62,11 @@ public final class CostParameters {
 	public static final String INSURANCE_SHARE_OF_CAPEX_PER_YEAR = "insuranceShareOfCapexPerYear";
 	public static final String OVERHEAD_SHARE_OF_DIRECT_COSTS = "overheadShareOfDirectCosts";
 	public static final String ELECTRICITY_PRICE_PER_KWH = "electricityPricePerKWh";
+	public static final String CABIN_PRICE = "cabinPrice";
+	public static final String REFERENCE_CABINS_PER_KM = "referenceCabinsPerKm";
+	public static final String CABIN_SPARE_RATIO = "cabinSpareRatio";
+	public static final String CABIN_LIFETIME_YEARS = "cabinLifetimeYears";
+	public static final String CABIN_MAINTENANCE_SHARE_OF_PRICE_PER_YEAR = "cabinMaintenanceShareOfPricePerYear";
 
 	// cable car, inputs of the energy model (design section 12.3); a block needs those of its energy mode (cablecarEnergyParameters);
 	// the calibration factor is set by the energy model (Task 32)
@@ -114,7 +119,8 @@ public final class CostParameters {
 	public static final Set<String> REQUIRED_CABLECAR = Set.of(CAPEX_PER_KM_ALL_IN, STRUCTURES_SHARE, STRUCTURES_LIFETIME_YEARS,
 			ELECTROMECHANICAL_SHARE, ELECTROMECHANICAL_LIFETIME_YEARS, VEHICLES_AND_ROPES_SHARE, VEHICLES_AND_ROPES_LIFETIME_YEARS,
 			STATION_STAFF_ON_DUTY, STAFF_COST_PER_HOUR, MAINTENANCE_SHARE_OF_CAPEX_PER_YEAR, INSURANCE_SHARE_OF_CAPEX_PER_YEAR,
-			OVERHEAD_SHARE_OF_DIRECT_COSTS, ELECTRICITY_PRICE_PER_KWH);
+			OVERHEAD_SHARE_OF_DIRECT_COSTS, ELECTRICITY_PRICE_PER_KWH, CABIN_PRICE, REFERENCE_CABINS_PER_KM, CABIN_SPARE_RATIO,
+			CABIN_LIFETIME_YEARS, CABIN_MAINTENANCE_SHARE_OF_PRICE_PER_YEAR);
 
 	/** The inputs of the physics energy model, without regeneration (design section 12.3). */
 	public static final List<String> PHYSICS_INPUTS = List.of(ROLLING_RESISTANCE_BASE, ROLLING_RESISTANCE_PER_MPS, DRIVE_EFFICIENCY,
@@ -298,6 +304,31 @@ public final class CostParameters {
 
 		public Param vehiclesAndRopesLifetimeYears() {
 			return param(VEHICLES_AND_ROPES_LIFETIME_YEARS);
+		}
+
+		/** USD per cabin. */
+		public Param cabinPrice() {
+			return param(CABIN_PRICE);
+		}
+
+		/** Installed cabins per km of line that the all-in capex already holds. */
+		public Param referenceCabinsPerKm() {
+			return param(REFERENCE_CABINS_PER_KM);
+		}
+
+		/** Share of the cabins in service that is added as spare cabins. */
+		public Param cabinSpareRatio() {
+			return param(CABIN_SPARE_RATIO);
+		}
+
+		/** Years. */
+		public Param cabinLifetimeYears() {
+			return param(CABIN_LIFETIME_YEARS);
+		}
+
+		/** Share of the cabin price per year. */
+		public Param cabinMaintenanceShareOfPricePerYear() {
+			return param(CABIN_MAINTENANCE_SHARE_OF_PRICE_PER_YEAR);
 		}
 
 		// inputs of the energy model (design section 12.3); which of them a block needs depends on its energy mode

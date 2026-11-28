@@ -6,7 +6,7 @@
 
 	<groupId>org.matsim.contrib</groupId>
 	<artifactId>cablecar</artifactId>
-	<version>2.0.0-SNAPSHOT</version>
+	<version>2.0.0</version>
 	<name>matsim-cablecar</name>
 	<description>Urban aerial cable cars (gondola lifts) for MATSim</description>
 
@@ -94,12 +94,6 @@
 			<artifactId>matsim</artifactId>
 			<version>${matsim.version}</version>
 			<type>test-jar</type>
-			<scope>test</scope>
-		</dependency>
-		<dependency>
-			<groupId>org.matsim</groupId>
-			<artifactId>matsim-examples</artifactId>
-			<version>${matsim.version}</version>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
@@ -236,7 +230,7 @@
 									<transformers>
 										<transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
 										<transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-											<mainClass>org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls</mainClass>
+											<mainClass>org.matsim.contrib.cablecar.examples.RunCablecar</mainClass>
 										</transformer>
 									</transformers>
 								</configuration>

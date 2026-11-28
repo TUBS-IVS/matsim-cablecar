@@ -1,6 +1,6 @@
 # 3. Analysis and KPIs
 
-Package paths below are relative to `org.matsim.contrib.cablecar`. User-level pages: [analysis.md](../analysis.md) (every column and chart), [configuration.md](../configuration.md), [limitations.md](../limitations.md). "Design" means `docs/superpowers/specs/2026-10-29-cablecar-v2-design.md`.
+Package paths below are relative to `org.matsim.contrib.cablecar`. User-level pages: [analysis.md](../analysis.md) (every column and chart), [configuration.md](../configuration.md), [limitations.md](../limitations.md). "Design" means [`specs/2026-10-29-cablecar-v2-design.md`](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/design-history/matsim-cablecar/specs/2026-10-29-cablecar-v2-design.md) in the design history of the Sioux Falls study.
 
 ## In plain words
 
@@ -29,6 +29,8 @@ Worked example used below: station `A`, cabin with 10 seats, one cabin every 120
 | `analysis/CablecarIterationWriter` | Finishes all analyses, evaluates, computes KPIs, writes all files; shared by live run and reanalysis | `startIteration`, `finishIteration` |
 | `analysis/CablecarEventsAnalysis` | Queue per station and minute, waits, passenger rows | `handleEvent(...)`, `startIteration`, `finish`, `complete`, `integrateOutside` |
 | `analysis/CablecarRideAnalysis` | Rides, trips, transfers, OD, passenger-km, mode before | `handleEvent(...)`, `startIteration`, `finish`, `readReferenceTrips` |
+| `analysis/FeederStops` | The boarding stops and, for each, the feeder stops within the transfer radius | `find`, `boardingStops` |
+| `analysis/FeederVisitAnalysis` | Pt visits at the feeder stops with their alightings | `handleEvent(...)`, `startIteration`, `finish` |
 | `analysis/CablecarOperationAnalysis` | Cabin runs, cabin-km, cabin-hours, close reasons, section loads | `handleEvent(...)`, `finish` |
 | `analysis/CablecarTrajectoryExporter` | Cabin runs as GeoJSON and as animation input | `write`, `writeVehicles`, `trajectory` |
 | `analysis/CablecarVehicleAnimationWriter` | Writes `cablecar_vehicles.json.gz` | `write`, `colourCode` |
@@ -40,8 +42,10 @@ Worked example used below: station `A`, cabin with 10 seats, one cabin every 120
 | `evaluation/CablecarKpis` | Per line and station KPI records | `compute` |
 | `evaluation/CablecarStatsWriter` | History of KPIs, writes the three over-iteration CSVs | `add`, `write` |
 | `evaluation/CablecarReportWriter` | Stations, queue-per-minute and passengers files | `writeStations`, `writeQueuePerMinute`, `openPassengers` |
-| `evaluation/CablecarDayWriter` | The six day CSVs | `writeBoardings`, `writeWaits`, `writeSectionLoads`, `writeTransfers`, `writeOd`, `writeOperation` |
-| `evaluation/CablecarCharts`, `ChartStyle` | All PNG charts | `writeStatsCharts`, `writeDayCharts`, `ChartStyle#save` |
+| `evaluation/CablecarDayWriter` | The seven day CSVs | `writeBoardings`, `writeWaits`, `writeSectionLoads`, `writeTransfers`, `writeOd`, `writeOperation`, `writeFeederArrivals` |
+| `evaluation/FeederArrivals` | Matches the queue entries to the visits: the feeder arrival rows and the data of the stop charts | `accept`, `finish` |
+| `evaluation/StopChart` | The two stop charts of a boarding stop | `write` |
+| `evaluation/CablecarCharts`, `ChartStyle` | All PNG charts | `writeStatsCharts`, `writeDayCharts`, `ChartStyle#save`, `ChartStyle#clock`, `ChartStyle#saveWithLogo` |
 | `evaluation/Csv` | CSV printer, number and time formats | `printer`, `number`, `time` |
 | `config/AnalysisSettings` | Immutable settings record read from the config | `of`, `DEFAULTS`, `checkBounds`, `checkBin` |
 | `events/CablecarEventsReaders` | Events reader that knows the two cablecar events | `createEventsReader` |
@@ -71,7 +75,7 @@ At the start of each iteration the analyses wipe their notebooks clean. During t
   5. Costs (`costs.finish`) give the costs of the cable car lines by line id (page 4).
   6. `CablecarKpis.compute`, then `stats.add`, then rewrite `cablecar_stats.csv`, `cablecar_station_stats.csv`, `cablecar_mode_shift.csv` in the output root. **Every iteration, whatever `writeAnalysisInterval` is.**
   7. If `charts` and the history has >= 2 iterations: `CablecarCharts.writeStatsCharts`.
-  8. If not `writing`: stop. Else write into `ITERS/it.N`: `cablecar_stations.csv`, `cablecar_queue_per_minute.csv`, trajectories (if `writeTrajectories`), vehicle animation (if `writeVehicleAnimation`), the six day CSVs, the two cost files; then, if `charts`, `writeDayCharts`.
+  8. If not `writing`: stop. Else write into `ITERS/it.N`: `cablecar_stations.csv`, `cablecar_queue_per_minute.csv`, trajectories (if `writeTrajectories`), vehicle animation (if `writeVehicleAnimation`), the seven day CSVs, the two cost files; then, if `charts`, `writeDayCharts` and the stop charts (`StopChart.write`).
 - *Inputs and outputs*: config `cablecar.analysis`, `writeAnalysisInterval` (default 1, `DEFAULT_WRITE_ANALYSIS_INTERVAL`), `writePassengerFile`, `writeTrajectories`, `writeVehicleAnimation` (all default true), `controller.createGraphsInterval`, `controller.firstIteration`, `global.defaultDelimiter`. File names come from `OutputDirectoryHierarchy` (so a `controller.runId` prefixes them).
 - *Pinned by*: `OutputGatesTest#analysisIterationsAreFirstLastAndMultiples`, `#chartsFollowCreateGraphsInterval`; `GridAnalysisTest#filesAreWrittenInFirstLastAndEveryNthIteration`, `#theLiveEndIsTheMobsimEndNotTheLastEvent`, `#analysisFalseWritesNoCablecarAnalysisFiles`; `GridKpiTest#writeAnalysisIntervalZeroWritesTheHistoryButNoAnalysisFiles` (despite the name it sets `writeAnalysisInterval` 0: history files exist, no per-iteration files), `#graphsOffWritesCsvsButNoCharts`, `#earlyEndThroughTheTerminationCriterion`, `#commaDelimiterReachesEveryFile`.
 - *Limits*: a chart that fails to draw is logged and never stops the run.
@@ -317,15 +321,15 @@ All CSVs use `Csv.printer` (delimiter `global.defaultDelimiter`, record separato
 
 *`cablecar_queue_per_minute.csv`*: one row per facility and minute of `MinuteStats`. Columns: `station, route, minute, queueEntries, servicesStarted, rho, meanWaiting, maxWaiting, waitingAtEnd, meanInService, meanWait, maxWait, waitsAtLeast20Min, losA..F (counts), waitingInside, waitingOutside`. `rho = queueEntries / nominalMu`.
 
-*`cablecar_passengers.csv.gz`* (`PassengerFile`, written row by row as they complete; gzip because of the `.gz` suffix): `person, station, route, stopFacility, vehicle, queueEntry, serviceStart, serviceEnd, boarded, cabinDeparture, wait, tripDuration, los, state, censored`. `censored` is true for `WAITING_AT_END` and `IN_SERVICE_AT_END`.
+*`cablecar_passengers.csv.gz`* (`PassengerFile`, gzip because of the `.gz` suffix): `person, station, route, stopFacility, vehicle, queueEntry, serviceStart, serviceEnd, boarded, cabinDeparture, wait, tripDuration, los, state, censored, feeder, feederVehicle, feederLeft` (the feeder columns are in [analysis.md](../analysis.md#cablecar_passengerscsvgz); the rows are kept and written when the file is closed after the mobsim). `censored` is true for `WAITING_AT_END` and `IN_SERVICE_AT_END`.
 
 *Pinned by* `CablecarStatsWriterTest#historyIsRewrittenWithEveryIteration`, `#newColumnsComeLastAndOldColumnsKeepTheirOrder`, `#stationFileHasItsColumnsAndFacilityIds`, `#modeShiftListsEveryModeOfTheLineHistoryInOrder`; `CsvTest#numbersAndTimes`, `#timeIgnoresTheProcessGlobalFormat`, `#reportWriterUsesTheGivenDelimiter`; `GridKpiTest#overIterationAndDayOutputs`, `#outputSwitchesLeaveTheirFilesOut`.
 
-## 10. The six day files
+## 10. The seven day files
 
 ### In plain words
 
-Six tables describe one day: boardings and alightings every 15 minutes, waits by arrival time, passengers per hour and section, where people came from and went to, between which stations they rode, and how stop visits ended. Hours or bins in which nothing happened appear as zero rows, so a chart has no holes.
+Seven tables describe one day: boardings and alightings every 15 minutes, waits by arrival time, passengers per hour and section, where people came from and went to, between which stations they rode, how stop visits ended, and the pt arrivals at the stops next to each station with the persons who transfer from them. Hours or bins in which nothing happened appear as zero rows, so a chart has no holes.
 
 ### Under the hood
 
@@ -338,6 +342,7 @@ Six tables describe one day: boardings and alightings every 15 minutes, waits by
 | `cablecar_section_loads.csv` | section and direction x hour | `line, route, section, fromStation, toStation, time, passengers, cabinRuns, seats, capacity, loadRatio` | per line first to last hour with a visit; gap rows: 0 passengers, the route's capacity, loadRatio 0; `loadRatio = passengers / capacity`, NaN if capacity 0 |
 | `cablecar_transfers.csv` | facility, side, category with rides > 0 | `line, route, station, stopFacility, side, category, rides` | per facility (in the order of the ride analysis): its `access` rows, then its `egress` rows, categories alphabetical |
 | `cablecar_od.csv` | route, from, to | `line, route, fromStation, toStation, rides, passengerKm` | order of the ride analysis |
+| `cablecar_feeder_arrivals.csv` | boarding stop x pt visit at one of its feeder stops | `line, route, station, stopFacility, feederStop, distance, transitLine, transitRoute, vehicle, arrival, departure, alighting, transferring` | in the order of the specification's routes and their boarding stops, then by arrival, feeder stop and vehicle; the rules and the consistency checks are in [analysis.md](../analysis.md#cablecar_feeder_arrivalscsv) |
 | `cablecar_operation.csv` | facility | `line, route, station, stopFacility, visits, full, headDidNotFit, sharingLimit, queueEmpty, terminus, leftWithFreeSeatsWhileWaiting, meanOccupancyAtDeparture, walkIn` | `walkIn` (reason `WALK_IN`) comes last so that the v1 columns keep their order |
 
 The section load ratio uses the nominal hourly capacity, not the seats of the visits, so a late hour with a single cabin cannot fake a peak.
@@ -348,7 +353,7 @@ The section load ratio uses the nominal hourly capacity, not the seats of the vi
 
 ### In plain words
 
-Pictures of the same numbers: six per line over the iterations, six per line for one day. A dashed line marks the grade borders (for example "LOS C from 10 min").
+Pictures of the same numbers: six per line over the iterations, six per line for one day, and two per boarding stop (the stop chart). A dashed line marks the grade borders (for example "LOS C from 10 min").
 
 ### Under the hood
 
@@ -357,6 +362,8 @@ Pictures of the same numbers: six per line over the iterations, six per line for
 *Over the iterations* (`writeStatsCharts`, 800 x 600, drawn when `charts` is on and the history has >= 2 iterations; one set per line with data): `cablecar_stats_rides_<line>.png` (rides), `_waits_` (mean, 95th percentile, maximum in minutes, markers at the wait bounds labeled for example "LOS B from 5 min"), `_los_` (stacked bars, % per grade, NaN as 0), `_queue_` (`maxQueue`, with the area marker), `_transfers_` (`transferShare` and `ptTripShare` in %), `_load_` (`loadFactor` and `peakSectionLoad` in %).
 
 *One day* (`writeDayCharts`, 1024 x 768, title ends `, it.N`; every line gets all six, empty if there is no data): `cablecar_boardings_<line>.png` (boardings per bin, one series per boarding stop, x = bin start in hours), `_queue_` (`maxWaiting` per minute per boarding stop; at a stop with `maxOutside > 0` two more series, mean inside and mean outside), `_waits_` (mean wait per queue-entry bin in minutes, with LOS markers), `_section_loads_` (passengers per hour per section and direction, plotted at hour + 0.5, a marker per distinct nominal capacity; the axis reaches max(1.05 * data, 1.1 * highest capacity)), `_transfers_` (horizontal 100 % bars per station for boarding and alighting; the 8 biggest categories by total, ties by name, the rest as "other" in gray (110,110,110)), `_los_` (horizontal bars, day and peak hour per boarding stop, the area grade in the label).
+
+*Stop chart* (`StopChart#write`, 1024 x 1120): `cablecar_stop_<line>_<route>_<station>.png` and `cablecar_stop_peak_<line>_<route>_<station>.png` per boarding stop, drawn from the `FeederArrivals` result. The peak chart is skipped for a stop without a peak hour. A failure to draw is logged and the run goes on. The panels, bins and colors are described in [analysis.md](../analysis.md#the-stop-chart). The chart comes from a throwaway spike that drew it from CSVs of a stress run; only its drawing code was ported, and the design document fixes the rest. The palette constants are in `ChartStyle`, and no other chart uses them.
 
 *Area marker* (`areaMarker`): the smallest `waitingAreaSquareMeters` of the line; `persons = floor(area / areaBounds[3] + 1e-9)`; a dashed line labeled "<persons> waiting on <area> m²: LOS D/E limit"; axis from 0 to max(1.05 * data, 1.1 * persons). Nothing is drawn if no stop has an area. Example: 12 m² and 0.30 m² per person: marker at 40 people.
 

@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<vehicleDefinitions xmlns="http://www.matsim.org/files/dtd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.matsim.org/files/dtd http://www.matsim.org/files/dtd/vehicleDefinitions_v2.0.xsd">
+
+	<vehicleType id="1">
+
+		<description>Small Train</description>
+		<capacity seats="50" standingRoomInPersons="30">
+
+		</capacity>
+		<length meter="50.0"/>
+		<width meter="1.0"/>
+		<costInformation>
+
+		</costInformation>
+		<passengerCarEquivalents pce="1.0"/>
+		<networkMode networkMode="car"/>
+		<flowEfficiencyFactor factor="1.0"/>
+	</vehicleType>
+
+	<vehicleType id="bus">
+
+		<capacity seats="50" standingRoomInPersons="30">
+
+		</capacity>
+		<length meter="7.5"/>
+		<width meter="1.0"/>
+		<costInformation>
+
+		</costInformation>
+		<passengerCarEquivalents pce="1.0"/>
+		<networkMode networkMode="car"/>
+		<flowEfficiencyFactor factor="1.0"/>
+	</vehicleType>
+
+	<vehicle id="bus_D_0" type="bus"/>
+	<vehicle id="bus_D_1" type="bus"/>
+	<vehicle id="bus_D_10" type="bus"/>
+	<vehicle id="bus_D_11" type="bus"/>
+	<vehicle id="bus_D_12" type="bus"/>
+	<vehicle id="bus_D_13" type="bus"/>
+	<vehicle id="bus_D_14" type="bus"/>
+	<vehicle id="bus_D_15" type="bus"/>
+	<vehicle id="bus_D_16" type="bus"/>
+	<vehicle id="bus_D_2" type="bus"/>
+	<vehicle id="bus_D_3" type="bus"/>
+	<vehicle id="bus_D_4" type="bus"/>
+	<vehicle id="bus_D_5" type="bus"/>
+	<vehicle id="bus_D_6" type="bus"/>
+	<vehicle id="bus_D_7" type="bus"/>
+	<vehicle id="bus_D_8" type="bus"/>
+	<vehicle id="bus_D_9" type="bus"/>
+	<vehicle id="bus_F_0" type="bus"/>
+	<vehicle id="bus_F_1" type="bus"/>
+	<vehicle id="bus_F_10" type="bus"/>
+	<vehicle id="bus_F_11" type="bus"/>
+	<vehicle id="bus_F_12" type="bus"/>
+	<vehicle id="bus_F_13" type="bus"/>
+	<vehicle id="bus_F_14" type="bus"/>
+	<vehicle id="bus_F_15" type="bus"/>
+	<vehicle id="bus_F_16" type="bus"/>
+	<vehicle id="bus_F_17" type="bus"/>
+	<vehicle id="bus_F_18" type="bus"/>
+	<vehicle id="bus_F_19" type="bus"/>
+	<vehicle id="bus_F_2" type="bus"/>
+	<vehicle id="bus_F_20" type="bus"/>
+	<vehicle id="bus_F_21" type="bus"/>
+	<vehicle id="bus_F_22" type="bus"/>
+	<vehicle id="bus_F_23" type="bus"/>
+	<vehicle id="bus_F_24" type="bus"/>
+	<vehicle id="bus_F_25" type="bus"/>
+	<vehicle id="bus_F_26" type="bus"/>
+	<vehicle id="bus_F_27" type="bus"/>
+	<vehicle id="bus_F_28" type="bus"/>
+	<vehicle id="bus_F_29" type="bus"/>
+	<vehicle id="bus_F_3" type="bus"/>
+	<vehicle id="bus_F_30" type="bus"/>
+	<vehicle id="bus_F_31" type="bus"/>
+	<vehicle id="bus_F_32" type="bus"/>
+	<vehicle id="bus_F_33" type="bus"/>
+	<vehicle id="bus_F_34" type="bus"/>
+	<vehicle id="bus_F_35" type="bus"/>
+	<vehicle id="bus_F_36" type="bus"/>
+	<vehicle id="bus_F_37" type="bus"/>
+	<vehicle id="bus_F_38" type="bus"/>
+	<vehicle id="bus_F_39" type="bus"/>
+	<vehicle id="bus_F_4" type="bus"/>
+	<vehicle id="bus_F_40" type="bus"/>
+	<vehicle id="bus_F_41" type="bus"/>
+	<vehicle id="bus_F_42" type="bus"/>
+	<vehicle id="bus_F_43" type="bus"/>
+	<vehicle id="bus_F_44" type="bus"/>
+	<vehicle id="bus_F_45" type="bus"/>
+	<vehicle id="bus_F_46" type="bus"/>
+	<vehicle id="bus_F_47" type="bus"/>
+	<vehicle id="bus_F_48" type="bus"/>
+	<vehicle id="bus_F_5" type="bus"/>
+	<vehicle id="bus_F_6" type="bus"/>
+	<vehicle id="bus_F_7" type="bus"/>
+	<vehicle id="bus_F_8" type="bus"/>
+	<vehicle id="bus_F_9" type="bus"/>
+	<vehicle id="tr_1to3_01" type="1"/>
+	<vehicle id="tr_1to3_02" type="1"/>
+	<vehicle id="tr_1to3_03" type="1"/>
+	<vehicle id="tr_1to3_04" type="1"/>
+	<vehicle id="tr_1to3_05" type="1"/>
+	<vehicle id="tr_1to3_06" type="1"/>
+	<vehicle id="tr_1to3_07" type="1"/>
+	<vehicle id="tr_1to3_08" type="1"/>
+	<vehicle id="tr_1to3_09" type="1"/>
+	<vehicle id="tr_1to3_10" type="1"/>
+	<vehicle id="tr_1to3_11" type="1"/>
+	<vehicle id="tr_1to3_12" type="1"/>
+	<vehicle id="tr_1to3_13" type="1"/>
+	<vehicle id="tr_1to3_14" type="1"/>
+	<vehicle id="tr_1to3_15" type="1"/>
+	<vehicle id="tr_1to3_16" type="1"/>
+	<vehicle id="tr_1to3_17" type="1"/>
+	<vehicle id="tr_1to3_18" type="1"/>
+	<vehicle id="tr_1to3_19" type="1"/>
+	<vehicle id="tr_1to3_20" type="1"/>
+	<vehicle id="tr_1to3_21" type="1"/>
+	<vehicle id="tr_1to3_22" type="1"/>
+	<vehicle id="tr_1to3_23" type="1"/>
+	<vehicle id="tr_1to3_24" type="1"/>
+	<vehicle id="tr_1to3_25" type="1"/>
+	<vehicle id="tr_1to3_26" type="1"/>
+	<vehicle id="tr_1to3_27" type="1"/>
+	<vehicle id="tr_1to3_28" type="1"/>
+	<vehicle id="tr_1to3_29" type="1"/>
+	<vehicle id="tr_1to3_30" type="1"/>
+	<vehicle id="tr_1to3_31" type="1"/>
+	<vehicle id="tr_1to3_32" type="1"/>
+	<vehicle id="tr_1to3_33" type="1"/>
+	<vehicle id="tr_1to3_34" type="1"/>
+	<vehicle id="tr_1to3_35" type="1"/>
+	<vehicle id="tr_1to3_36" type="1"/>
+	<vehicle id="tr_1to3_37" type="1"/>
+	<vehicle id="tr_1to3_38" type="1"/>
+	<vehicle id="tr_1to3_39" type="1"/>
+	<vehicle id="tr_1to3_40" type="1"/>
+	<vehicle id="tr_1to3_41" type="1"/>
+	<vehicle id="tr_1to3_42" type="1"/>
+	<vehicle id="tr_1to3_43" type="1"/>
+	<vehicle id="tr_1to3_44" type="1"/>
+	<vehicle id="tr_1to3_45" type="1"/>
+	<vehicle id="tr_1to3_46" type="1"/>
+	<vehicle id="tr_1to3_47" type="1"/>
+	<vehicle id="tr_1to3_48" type="1"/>
+	<vehicle id="tr_1to3_49" type="1"/>
+	<vehicle id="tr_1to3_50" type="1"/>
+	<vehicle id="tr_3to1_01" type="1"/>
+	<vehicle id="tr_3to1_02" type="1"/>
+	<vehicle id="tr_3to1_03" type="1"/>
+	<vehicle id="tr_3to1_04" type="1"/>
+	<vehicle id="tr_3to1_05" type="1"/>
+	<vehicle id="tr_3to1_06" type="1"/>
+	<vehicle id="tr_3to1_07" type="1"/>
+	<vehicle id="tr_3to1_08" type="1"/>
+	<vehicle id="tr_3to1_09" type="1"/>
+	<vehicle id="tr_3to1_10" type="1"/>
+	<vehicle id="tr_3to1_11" type="1"/>
+	<vehicle id="tr_3to1_12" type="1"/>
+	<vehicle id="tr_3to1_13" type="1"/>
+	<vehicle id="tr_3to1_14" type="1"/>
+	<vehicle id="tr_3to1_15" type="1"/>
+	<vehicle id="tr_3to1_16" type="1"/>
+	<vehicle id="tr_3to1_17" type="1"/>
+	<vehicle id="tr_3to1_18" type="1"/>
+	<vehicle id="tr_3to1_19" type="1"/>
+	<vehicle id="tr_3to1_20" type="1"/>
+	<vehicle id="tr_3to1_21" type="1"/>
+	<vehicle id="tr_3to1_22" type="1"/>
+	<vehicle id="tr_3to1_23" type="1"/>
+	<vehicle id="tr_3to1_24" type="1"/>
+	<vehicle id="tr_3to1_25" type="1"/>
+	<vehicle id="tr_3to1_26" type="1"/>
+	<vehicle id="tr_3to1_27" type="1"/>
+	<vehicle id="tr_3to1_28" type="1"/>
+	<vehicle id="tr_3to1_29" type="1"/>
+	<vehicle id="tr_3to1_30" type="1"/>
+	<vehicle id="tr_3to1_31" type="1"/>
+	<vehicle id="tr_3to1_32" type="1"/>
+	<vehicle id="tr_3to1_33" type="1"/>
+	<vehicle id="tr_3to1_34" type="1"/>
+	<vehicle id="tr_3to1_35" type="1"/>
+	<vehicle id="tr_3to1_36" type="1"/>
+	<vehicle id="tr_3to1_37" type="1"/>
+	<vehicle id="tr_3to1_38" type="1"/>
+	<vehicle id="tr_3to1_39" type="1"/>
+	<vehicle id="tr_3to1_40" type="1"/>
+	<vehicle id="tr_3to1_41" type="1"/>
+	<vehicle id="tr_3to1_42" type="1"/>
+	<vehicle id="tr_3to1_43" type="1"/>
+	<vehicle id="tr_3to1_44" type="1"/>
+	<vehicle id="tr_3to1_45" type="1"/>
+	<vehicle id="tr_3to1_46" type="1"/>
+	<vehicle id="tr_3to1_47" type="1"/>
+	<vehicle id="tr_3to1_48" type="1"/>
+	<vehicle id="tr_3to1_49" type="1"/>
+	<vehicle id="tr_3to1_50" type="1"/>
+		
+
+</vehicleDefinitions>

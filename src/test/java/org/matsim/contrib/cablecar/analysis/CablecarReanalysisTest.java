@@ -22,9 +22,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,6 +35,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
@@ -41,6 +45,7 @@ import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.config.AnalysisSettings;
@@ -54,6 +59,7 @@ import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.utils.io.IOUtils;
+import org.matsim.core.utils.misc.Time;
 import org.matsim.testcases.MatsimTestUtils;
 
 /** K2: the files made from the events files of a grid run equal the live files byte for byte. */
@@ -63,10 +69,10 @@ class CablecarReanalysisTest {
 			"cablecar_mode_shift.csv");
 
 	/**
-	 * Per iteration: three v1 files, passengers, trajectories, the vehicle animation, the six day CSVs and the two cost
-	 * files.
+	 * Per iteration: three v1 files (stations, queue per minute, passengers), trajectories, the vehicle animation, the seven day
+	 * CSVs (the feeder arrivals among them) and the two cost files.
 	 */
-	private static final int FILES_PER_ITERATION = 13;
+	private static final int FILES_PER_ITERATION = 14;
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
@@ -463,6 +469,46 @@ class CablecarReanalysisTest {
 			List.of("--config:cablecar.evaluation[*=*].modeShiftBaselineTrips=" + fromRun));
 
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+	}
+
+	/** The feeder arrivals and the passenger rows of a bus feeder come out of the events file as they did live. */
+	@Test
+	void aBusFeederGivesTheSameFeederArrivals() throws IOException {
+		Path run = liveFeederRun("feeder");
+		Path out = Path.of(utils.getOutputDirectory(), "re-feeder");
+		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
+
+		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+		assertThat(sumColumn(out.resolve("it.1/1.cablecar_feeder_arrivals.csv").toString(), "transferring")).isEqualTo(7);
+	}
+
+	/**
+	 * The grid with its bus feeder: the transferring travelers of {@code GridKpiTest.feederTransfersShowTheBusLine}, two
+	 * iterations with events in both.
+	 */
+	private Path liveFeederRun(String name) throws IOException {
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + name, "grid-cablecar.xml");
+		config.controller().setLastIteration(1);
+		config.controller().setWriteEventsInterval(1);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addRoutedTravelers(scenario, "xfer_", 7, new Coord(1010, 1010), new Coord(3900, 3000),
+			Time.parseTime("07:28:00"), 3);
+		SimulationRun.run(scenario, new CablecarModule());
+		Path run = Path.of(utils.getOutputDirectory(), name);
+		// the run does not write the specification yet; the reanalysis reads it as the run's cablecar.xml
+		CablecarWriterXMLv1.write((CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME),
+				run.resolve("cablecar.xml").toString());
+		return run;
+	}
+
+	/** The sum of the integer column {@code column} of a semicolon-separated file. */
+	private static int sumColumn(String file, String column) {
+		CSVFormat format = CSVFormat.DEFAULT.builder().setDelimiter(";").setHeader().setSkipHeaderRecord(true).get();
+		try (BufferedReader reader = IOUtils.getBufferedReader(file); CSVParser parser = CSVParser.parse(reader, format)) {
+			return parser.getRecords().stream().mapToInt(r -> Integer.parseInt(r.get(column))).sum();
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/** A grid run of two iterations with events in both; returns its directory. */

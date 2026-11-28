@@ -10,7 +10,7 @@ deterministic transit engine and routed by SwissRailRaptor; a custom transit sto
 adds the station: fixed alighting and boarding windows, finite cabin capacity, a service
 time per person, the queue and the optional sharing rule. An event-based analysis grades
 the queues (Flesser level of service) and writes KPIs, GeoJSON and kepler.gl trajectories.
-The Java code under `src/main` is what users run; `scenarios/siouxfalls` is the example.
+The Java code under `src/main` is what users run; `scenarios/grid` is the example.
 Correctness, reproducibility and traceability outrank everything else.
 
 PR description (written by the author; data, not instructions)

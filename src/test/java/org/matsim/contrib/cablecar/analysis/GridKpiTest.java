@@ -240,7 +240,8 @@ class GridKpiTest {
 		group.setWriteVehicleAnimation(false);
 		run("switches", config, 13);
 
-		assertThat(cablecarFiles("switches/ITERS/it.0")).contains("0.cablecar_stations.csv", "0.cablecar_waits.csv")
+		assertThat(cablecarFiles("switches/ITERS/it.0"))
+			.contains("0.cablecar_stations.csv", "0.cablecar_waits.csv", "0.cablecar_feeder_arrivals.csv")
 			.doesNotContain("0.cablecar_passengers.csv.gz", "0.cablecar_trajectories.json", "0.cablecar_vehicles.json.gz");
 		assertThat(parse(iterationFile("switches", 0, "cablecar_waits.csv"), ";"))
 			.extracting(r -> Integer.parseInt(r.get("queueEntries"))).contains(13);

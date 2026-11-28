@@ -21,6 +21,7 @@ package org.matsim.contrib.cablecar.specification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.File;
 import java.io.IOException;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -50,6 +52,7 @@ import org.matsim.contrib.cablecar.io.RawCablecarFile;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Section;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
 import org.matsim.contrib.cablecar.supply.CablecarIds;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
@@ -315,6 +318,39 @@ class CablecarPresetsTest {
 		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives no capacity"));
 		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives no ropeSpeedMps"));
 		assertThat(missing.problems()).anyMatch(p -> p.message().contains("gives none"));
+
+		// a rope speed that is not above 0 would be divided by: the computed times and the TRAVEL_TIME rule
+		for (String speed : List.of("0", "-6")) {
+			String stopped = "<technology id=\"stopped\" basedOn=\"MDG\" ropeSpeedMps=\"" + speed + "\"/>\n";
+			CablecarValidationException zero = catchThrowableOfType(CablecarValidationException.class,
+					() -> CablecarPresets.expand(raw("stopped" + speed + ".xml", stopped, line("technology=\"stopped\"", ""))));
+			assertThat(zero.problems()).extracting(ValidationProblem::code).containsOnly(Code.TECHNOLOGY);
+			assertThat(zero.problems()).filteredOn(p -> p.location().equals("technology stopped")).singleElement()
+					.satisfies(p -> assertThat(p.message()).contains("ropeSpeedMps " + speed + ".0").contains("must be above 0"));
+		}
+	}
+
+	/** The rope speed helper is empty, and ends, where the expansion reports the chain: a cycle or an unknown id. */
+	@Test
+	void theRopeSpeedOfABrokenChainIsEmpty() throws IOException {
+		CablecarSpecification base = mdg();
+		Line l = base.lines().get(0);
+		Technology a = new Technology("a", Optional.of("b"), OptionalInt.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
+				Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		Technology b = new Technology("b", Optional.of("a"), OptionalInt.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
+				Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		for (String technology : List.of("a", "unknown")) {
+			Line onIt = new Line(l.id(), l.cabinTypeId(), Optional.of(technology), l.sections(), l.routes());
+			CablecarSpecification spec = new CablecarSpecification(base.geoAnchor(), base.cabinTypes(), base.profiles(),
+					base.sharingRules(), base.stations(), List.of(onIt), List.of(a, b));
+			assertThat(CablecarPresets.ropeSpeedMps(spec, onIt)).as(technology).isEmpty();
+		}
+		// a file technology based on itself that is no built-in is a cycle, not a continuation
+		Technology self = new Technology("own", Optional.of("own"), OptionalInt.empty(), OptionalDouble.empty(), OptionalDouble.empty(),
+				Optional.empty(), Optional.empty(), OptionalDouble.empty());
+		Line onSelf = new Line(l.id(), l.cabinTypeId(), Optional.of("own"), l.sections(), l.routes());
+		assertThat(CablecarPresets.ropeSpeedMps(new CablecarSpecification(base.geoAnchor(), base.cabinTypes(), base.profiles(),
+				base.sharingRules(), base.stations(), List.of(onSelf), List.of(self)), onSelf)).isEmpty();
 	}
 
 	@Test
@@ -351,7 +387,7 @@ class CablecarPresetsTest {
 		assertThat(ac.stops().get(2).ropeCoupling()).isEmpty();
 
 		CablecarSpecification sioux = CablecarPresets
-				.expand(CablecarReaderXMLv1.readRaw(url(new File("scenarios/siouxfalls/cablecar.xml"))));
+				.expand(CablecarReaderXMLv1.readRaw(CablecarPresetsTest.class.getResource("/cablecar/siouxfalls-line.xml")));
 		assertThat(sioux.technologies()).isEmpty();
 		assertThat(sioux.cabinTypes()).containsExactly(new CablecarSpecification.CabinType("cabin10", 10));
 		assertThat(sioux.profile("alight"))
@@ -438,6 +474,34 @@ class CablecarPresetsTest {
 	void theDistanceFallsBackToTheBeeline() throws IOException {
 		assertThat(fallbackLine().lines().get(0).sections().get(1).travelTimeSeconds())
 				.isEqualTo(Math.ceil((3847 - 1606) / 6.0));
+	}
+
+	/** Spec part 2: the rope speed of a line is the first on its technology chain, resolved as the expansion resolves it. */
+	@Test
+	void theRopeSpeedOfALineIsTheFirstOnItsTechnologyChain() throws IOException {
+		CablecarSpecification builtIn = mdg();
+		assertThat(CablecarPresets.ropeSpeedMps(builtIn, builtIn.lines().get(0))).hasValue(6.0);
+		CablecarSpecification slow = CablecarPresets.expand(raw("slow.xml",
+				"<technology id=\"slow\" basedOn=\"MDG\" ropeSpeedMps=\"4\"/>\n", line("technology=\"slow\"", "")));
+		assertThat(CablecarPresets.ropeSpeedMps(slow, slow.lines().get(0))).hasValue(4.0);
+		// review focus 3: a file MDG based on MDG continues with the built-in MDG
+		CablecarSpecification self = CablecarPresets.expand(raw("self-speed.xml",
+				"<technology id=\"MDG\" basedOn=\"MDG\" capacity=\"6\"/>\n", line("technology=\"MDG\"", "")));
+		assertThat(CablecarPresets.ropeSpeedMps(self, self.lines().get(0))).hasValue(6.0);
+	}
+
+	/** The length that a computed travel time uses: distanceMeters, else the geometry, else the beeline. */
+	@Test
+	void theSectionLengthIsItsDistanceElseItsGeometryElseTheBeeline() throws IOException {
+		CablecarSpecification fallback = fallbackLine();
+		List<Section> sections = fallback.lines().get(0).sections();
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, sections.get(0)))
+				.isCloseTo(Math.hypot(300, 400) + 600 + Math.hypot(300, 1606 - 1000), within(1e-9));
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, sections.get(1))).isCloseTo(3847 - 1606, within(1e-9));
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, new Section("X", "S", "M", 100, OptionalDouble.of(1234), Optional.empty())))
+				.isEqualTo(1234.0);
+		assertThat(CablecarPresets.sectionLengthMeters(fallback, new Section("Y", "S", "nowhere", 100, OptionalDouble.empty(), Optional.empty())))
+				.isNaN();
 	}
 
 	@Test

@@ -270,7 +270,7 @@ The contrib reads these keys of other MATSim modules and never changes them sile
 | `global.coordinateSystem` | Places the geometry on the map; if it cannot be transformed to WGS84, the cable car file needs a `geoAnchor`. |
 | `qsim.startTime`, `qsim.endTime` | The start is checked against the first cabin arrival; the end closes the iteration of the reanalysis. |
 | `qsim.flowCapacityFactor`, `qsim.storageCapacityFactor` | Should equal `cablecar.sampleSize`. The option `--sample` sets all three, including with `--no-cablecar`. |
-| `transitRouter.additionalTransferTime`, `transitRouter.maxBeelineWalkConnectionDistance` | The shortest walk time and the radius of the transfers at stations that have access or egress times. |
+| `transitRouter.additionalTransferTime`, `transitRouter.maxBeelineWalkConnectionDistance` | The shortest walk time and the radius of the transfers at stations that have access or egress times. The radius is also that of the feeder stops of the stop charts and `cablecar_feeder_arrivals.csv`, which add no parameter. |
 | `routing` walk parameters (`teleportedModeSpeed`, `beelineDistanceFactor` of `transit_walk`, `non_network_walk` or `walk`) | The walk speed of the same station transfers. |
 | `swissRailRaptor.useCapacityConstraints` | Capacity learning; needs `cablecar.sampleSize` 1 and decides whether `raptorOccupancyFix` acts. |
 | `swissRailRaptor.transferCalculation` | Must be `Initial`. |
@@ -280,19 +280,19 @@ The contrib reads these keys of other MATSim modules and never changes them sile
 
 A `--config:<module>.<param>=<value>` argument sets a value as `config.xml` does; for a parameter set the form is `--config:cablecar.evaluation[*=*].<param>=<value>`, as in the notes above.
 
-### `RunCablecarSiouxFalls`
+### `RunCablecar`
 
-The runner of the Sioux Falls example, a `MATSimApplication`:
+The generic runner: it runs any scenario with a cable car from its config. It is a `MATSimApplication`:
 
 ```
-[run] [--config <file>] [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
+[run] --config <file> [--cablecar <file>] [--no-cablecar] [--yaml <file>] [--plans <file>] --output <dir>
       [--runId <id>] [--sample <f>] --iterations <n> [--config:<module>.<param>=<value> ...]
 ```
 
 | Option | Meaning |
 |---|---|
 | `run` | The MATSimApplication command that runs the scenario; the runner adds it when it is missing. |
-| `--config <file>` | The MATSim config; default `scenarios/siouxfalls/config.xml`. |
+| `--config <file>` | The MATSim config; required, no default. |
 | `--output <dir>` | The output directory, `controller.outputDirectory`; required. |
 | `--iterations <n>` | The last iteration, `controller.lastIteration`; required. |
 | `--cablecar <file>` | The cable car file, replaces `cablecarFile`. |
@@ -323,7 +323,7 @@ Things to know about the options:
 | `controller.writePlansInterval` | `50` |
 | `cablecar.writeAnalysisInterval` | `10` |
 
-Where several sources set the same value, the later one wins, in this order: the runner's values above, the config file, the runner's own options (`--cablecar`, `--plans`, `--sample`, plus `transit.routingAlgorithmType` as the file has it, `SwissRailRaptor` being the default of MATSim 2026, and `cablecar` added to the modes of `SBBPt.deterministicServiceModes`; the log says when the runner extends a value of the file or finds another routing algorithm), the `--yaml` file, the `--config:` overrides, and last `--iterations`, `--output` and `--runId`. More in [Getting started](getting-started.md#sioux-falls-example).
+Where several sources set the same value, the later one wins, in this order: the runner's values above, the config file, the runner's own options (`--cablecar`, `--plans`, `--sample`, plus `transit.routingAlgorithmType` as the file has it, `SwissRailRaptor` being the default of MATSim 2026, and `cablecar` added to the modes of `SBBPt.deterministicServiceModes`; the log says when the runner extends a value of the file or finds another routing algorithm), the `--yaml` file, the `--config:` overrides, and last `--iterations`, `--output` and `--runId`. More in the [Tutorial](tutorial.md).
 
 ### `CablecarReanalysis`
 
@@ -355,18 +355,30 @@ org.matsim.contrib.cablecar.simwrapper.CablecarDashboardCli --run <dir> [--out <
 | `--iteration N` | The iteration to show; default the last iteration with analysis files. |
 | `--no-reanalysis` | Fail instead of analysing a run that has no analysis files. |
 
-### `RunCablecarExample`
+### `RunCablecarGrid`
 
-The grid example in the test sources ([Getting started](getting-started.md)):
+The grid example ([Getting started](getting-started.md#grid-example), [Tutorial](tutorial.md)). It writes the scenario of a profile into `<dir>/input/` and runs it into `<dir>/run/`:
 
 ```
-org.matsim.contrib.cablecar.examples.RunCablecarExample --profile fixed|routed|learning --output <dir>
+org.matsim.contrib.cablecar.examples.RunCablecarGrid [--profile fixed|routed|learning] --output <dir> [further RunCablecar arguments]
+```
+
+With Maven:
+
+```
+.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarGrid" "-Dexec.args=--output output/grid"
 ```
 
 | Option | Meaning |
 |---|---|
-| `--profile <name>` | `fixed` (handcrafted routes), `routed` (SwissRailRaptor routes the travelers) or `learning` (capacity learning and ten iterations); required. |
+| `--profile <name>` | `fixed` (handcrafted routes), `routed` (SwissRailRaptor routes the travelers) or `learning` (capacity learning and ten iterations); default `routed`. |
 | `--output <dir>` | The output directory; required. |
+
+Every other argument goes on to `RunCablecar`, after the runner's own, so `--iterations <n>` replaces the iterations of the profile (0, or 10 for `learning`). `RunCablecar` refuses an argument it does not know, for example a misspelled option.
+
+The runner writes the scenario files of the profile into `<dir>/input/` (`config.xml`, `network.xml`, `transitSchedule.xml`, `transitVehicles.xml`, `population.xml` and `cablecar.xml`, which name each other with relative paths) and then runs `RunCablecar run --config <dir>/input/config.xml --output <dir>/run --iterations <n>`. It rewrites `<dir>/input/` on every call: to run edited input files, run `RunCablecar` on them directly.
+
+`RunCablecarGrid` ends with exit code 0 after a successful run, with exit code 2 on a wrong argument of its own (`--profile`, `--output`) and with exit code 1 if `RunCablecar` refuses an argument or the run fails.
 
 ## Fixed in the model
 
@@ -417,7 +429,7 @@ The format has version 1. A file declares it after the XML declaration with `<!D
 
 ### Annotated example
 
-This is the file of the Sioux Falls example, `scenarios/siouxfalls/cablecar.xml`, with comments added. It describes one line with three stations and one route per direction. Cabin, headway, windows and profiles are synthetic placeholders.
+This is the line of the Sioux Falls study (the private repository [TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar)), with comments added; the contrib keeps a copy as the test fixture `src/test/resources/cablecar/siouxfalls-line.xml`. It describes one line with three stations and one route per direction. Cabin, headway, windows and profiles are synthetic placeholders.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -479,7 +491,7 @@ A `station` can take two optional attributes: `accessSeconds`, the time to walk 
 
 ### Geometry, towers and the geo anchor
 
-The grid example, `src/test/resources/cablecar/grid-cablecar.xml`, has a `geoAnchor`, station heights and a section with geometry. These are the parts:
+The cable car file of the grid example, the main resource `src/main/resources/cablecar/grid-cablecar.xml` (written as `scenarios/grid/cablecar.xml`), has a `geoAnchor`, station heights and a section with geometry. These are the parts:
 
 ```xml
 <geoAnchor lon="10.5268" lat="52.2689"/>
@@ -543,7 +555,7 @@ Route ids should be unique in the whole file. The generated ids start with `cc_`
 | `technology` | `id`, optional `basedOn`, `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile`, `ropeCouplingSeconds` | See [Technologies](#technologies). |
 | `station` | `id`, `x`, `y`, optional `name`, `z`, `accessSeconds`, `egressSeconds` | `x` and `y` are in the scenario's coordinate system. `name` defaults to the id. `z` is an absolute height. `accessSeconds` and `egressSeconds` are whole seconds, not negative; see [Station access and egress times](#station-access-and-egress-times). |
 | `line` | `id`, `cabinType`, optional `technology`, `cabins` | `id` is required. `cabinType` is the id of a `cabinType` and is required unless the line names a `technology`. See [Technologies](#technologies). |
-| `section` | `id`, `from`, `to`, optional `travelTimeSeconds`, `distanceMeters` | `from` and `to` are station ids. `travelTimeSeconds` is the travel time in whole seconds; it is required unless the line names a [technology](#technologies), which gives it from the rope speed. `distanceMeters` is the operational distance; without it the distance is the straight line between the two stations. A route may run a section in either direction. |
+| `section` | `id`, `from`, `to`, optional `travelTimeSeconds`, `distanceMeters` | `from` and `to` are station ids. `travelTimeSeconds` is the travel time in whole seconds; it is required unless the line names a [technology](#technologies), which gives it from the rope speed. On a line whose technology gives a rope speed, an explicit `travelTimeSeconds` must agree with it (`TRAVEL_TIME`, see [Travel time](#technologies)). `distanceMeters` is the operational distance; without it the distance is the straight line between the two stations. A route may run a section in either direction. |
 | `geometry` | none | At most one per section. Holds the `vertex` elements, at least two. |
 | `vertex` | `station`, or `x` and `y` with an optional `z` | A station vertex names a station and takes no coordinates. A point vertex needs `x` and `y`; `z` is its absolute height. |
 | `support` | `height` | Required. A tower on a point vertex, with its height above ground. At most one per vertex. |
@@ -596,9 +608,9 @@ A line may name a `technology`, which fills in what the file leaves out. The fil
 
 `v1-board` is triangular 1.0 / 1.4 / 2.0 s and `v1-alight` is triangular 0.6 / 0.9 / 1.2 s. They are added to the expanded specification only if a technology uses them and the file does not define profiles with these ids.
 
-**Own technologies.** A `technology` element has an `id` and any of `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile` and `ropeCouplingSeconds`. `basedOn` names another technology that supplies what this one leaves out. A technology of the file with the id of a built-in replaces it; if it names itself in `basedOn` (for example `<technology id="MDG" basedOn="MDG" capacity="6"/>`), it is based on the built-in with that id, and is not a cycle.
+**Own technologies.** A `technology` element has an `id` and any of `capacity`, `headwaySeconds`, `ropeSpeedMps`, `boardingProfile`, `alightingProfile` and `ropeCouplingSeconds`. `basedOn` names another technology that supplies what this one leaves out. A technology of the file with the id of a built-in replaces it; if it names itself in `basedOn` (for example `<technology id="MDG" basedOn="MDG" capacity="6"/>`), it is based on the built-in with that id, and is not a cycle. A `ropeSpeedMps` on the chain must be above 0 (`TECHNOLOGY`).
 
-**Precedence.** An explicit attribute beats the technology, and a technology beats its `basedOn`: the `cabinType` of the line, the `headwaySeconds` of a route, the `travelTimeSeconds` of a section, and the windows and profiles of a stop.
+**Precedence.** An explicit attribute beats the technology, and a technology beats its `basedOn`: the `cabinType` of the line, the `headwaySeconds` of a route, and the windows and profiles of a stop. The `travelTimeSeconds` of a section does not beat the technology (see Travel time).
 
 **Cabin type.** A technology line without `cabinType` gets a cabin type named like the technology, with the capacity of the technology. If the file already has a cabin type with that id, the line uses it, and the log warns if its capacity differs from the technology's.
 
@@ -612,7 +624,7 @@ A line may name a `technology`, which fills in what the file leaves out. The fil
 
 For MDG (*C* = 8) the first stop boards 0 to 16 with the rope at 20, a middle stop alights 0 to 10 and boards 10 to 26 with the rope at 30. With a 6-seat cabin type on MDG, boarding is 12 s and alighting 8 s. The `ropeCoupling` of a stop is its boarding close plus the coupling, also when `boardingClose` is given. Every middle stop of a technology line boards and alights; a middle stop that only lets people out or in needs explicit attributes. Explicit stop attributes override the windows one by one. A technology whose profile has no finite maximum, or that gives no profile, cannot give windows (`TECHNOLOGY`).
 
-**Travel time.** `travelTimeSeconds` may be left out on a technology line. It is ceil(distance / rope speed), where the distance is `distanceMeters`, else the 2-D length of the geometry, else the straight line between the stations. The resolved section records this distance in `distanceMeters`, so the network link and distance-based costs use the same length.
+**Travel time.** `travelTimeSeconds` may be left out on a technology line. It is ceil(distance / rope speed), where the distance is `distanceMeters`, else the 2-D length of the geometry, else the straight line between the stations. The resolved section records this distance for the network link and distance-based costs. An explicit `travelTimeSeconds` on a line whose technology gives a rope speed must lie within 1 s of distance / rope speed, with the same distance (`TRAVEL_TIME`); the message names the fitting time. Without this rule the timetable would use the time and the energy the rope speed, and lowering `ropeSpeedMps` for a slower variant would change only the energy. A line without a technology, or whose technology gives no rope speed, is not checked. A reanalysis of an older run does not validate: the cost model warns about such a section and costs the energy at the rope speed of the technology.
 
 **Cabins.** A line may give `cabins`, the number of cabins on the rope, instead of the headways of its routes. The round trip is the sum over the routes of the line of the arrival offset of the last stop; a line with a single route counts that route twice, because its cabins come back on the same rope. The dwell and rope coupling at the first stop of each route are already in that offset, and a cabin's arrival at the last stop of one route is its arrival at the first stop of the reverse route, so nothing is added for the turn. The headway is ceil(round trip / `cabins`) and is the same for all routes of the line. `cabins` is resolved into the headway and does not appear in `output_cablecar.xml`.
 

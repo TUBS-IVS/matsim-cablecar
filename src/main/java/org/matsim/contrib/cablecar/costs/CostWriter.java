@@ -44,7 +44,7 @@ public final class CostWriter {
 
 	static final String[] COSTS_COLUMNS = { "mode", "line", "capital", "staff", "maintenance", "insurance", "energy", "overhead",
 			"total", "vehicleKm", "vehicleHours", "passengers", "passengerKm", "costPerPassenger", "costPerPassengerKm", "kWh",
-			"kWhPerPassengerKm", "fareRevenue", "unsourcedShare" };
+			"kWhPerPassengerKm", "fareRevenue", "unsourcedShare", "fleet" };
 
 	static final String[] ENERGY_COLUMNS = { "line", "hour", "P_roll", "P_grav", "P_aux", "P_el", "regenerated", "kWh" };
 
@@ -80,6 +80,7 @@ public final class CostWriter {
 				row.add(Csv.number(ratio(c.kWh(), op.passengerKm())));
 				row.add(Csv.number(c.fareRevenue()));
 				row.add(Csv.number(c.unsourcedShare()));
+				row.add(Csv.number(c.fleet()));
 				out.printRecord(row);
 			}
 		} catch (IOException ex) {

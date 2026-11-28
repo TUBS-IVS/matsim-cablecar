@@ -46,6 +46,7 @@ import org.matsim.contrib.cablecar.io.RawCablecarFile.RawRoute;
 import org.matsim.contrib.cablecar.io.RawCablecarFile.RawSection;
 import org.matsim.contrib.cablecar.io.RawCablecarFile.RawStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.CabinType;
+import org.matsim.contrib.cablecar.specification.CablecarSpecification.Geometry;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.PointVertex;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.ProfileSpec;
@@ -125,6 +126,81 @@ public final class CablecarPresets {
 	/** The built-in technologies by id, in the order MDG, BDG, TDG, TDG_TRI. */
 	public static Map<String, Technology> builtIns() {
 		return BUILT_INS;
+	}
+
+	/**
+	 * The rope speed of a line: the first {@code ropeSpeedMps} on its technology chain, resolved as the expansion resolves
+	 * technologies. A technology of the specification comes before the built-in of the same id, {@code basedOn} is followed,
+	 * and a technology X based on X, where X is a built-in, continues with the built-in X. Empty for a line without a
+	 * technology, for a chain without a rope speed, and where the chain repeats or names an unknown id (the expansion reports
+	 * those).
+	 */
+	public static OptionalDouble ropeSpeedMps(CablecarSpecification spec, Line line) {
+		if (line.technology().isEmpty()) {
+			return OptionalDouble.empty();
+		}
+		Map<String, Technology> fromSpec = new HashMap<>();
+		spec.technologies().forEach(t -> fromSpec.put(t.id(), t));
+		Set<String> seen = new HashSet<>();
+		String current = line.technology().get();
+		while (current != null) {
+			Technology t = fromSpec.getOrDefault(current, BUILT_INS.get(current));
+			if (t == null || !seen.add(current)) {
+				return OptionalDouble.empty();
+			}
+			if (t.ropeSpeedMps().isPresent()) {
+				return t.ropeSpeedMps();
+			}
+			String next = t.basedOn().orElse(null);
+			Technology builtIn = BUILT_INS.get(current);
+			if (next != null && next.equals(current) && builtIn != null && !t.equals(builtIn)) {
+				if (builtIn.ropeSpeedMps().isPresent()) {
+					return builtIn.ropeSpeedMps();
+				}
+				next = builtIn.basedOn().orElse(null);
+			}
+			current = next;
+		}
+		return OptionalDouble.empty();
+	}
+
+	/**
+	 * The length of a section that a computed travel time uses: {@code distanceMeters}, else the 2-D length of the geometry,
+	 * else the straight line between its stations. {@code NaN} if a station that the straight line needs is unknown.
+	 */
+	public static double sectionLengthMeters(CablecarSpecification spec, Section section) {
+		Map<String, Station> stations = new HashMap<>();
+		spec.stations().forEach(s -> stations.put(s.id(), s));
+		return length(section.distanceMeters(), section.geometry(), section.fromStation(), section.toStation(), stations::get);
+	}
+
+	/** An unknown station of a geometry is skipped; an unknown end of the straight line gives {@code NaN}. */
+	private static double length(OptionalDouble distanceMeters, Optional<Geometry> geometry, String from, String to,
+			Function<String, Station> stations) {
+		if (distanceMeters.isPresent()) {
+			return distanceMeters.getAsDouble();
+		}
+		if (geometry.isPresent()) {
+			double length = 0;
+			double[] previous = null;
+			for (Vertex v : geometry.get().vertices()) {
+				double[] at = null;
+				if (v instanceof StationVertex sv) {
+					Station st = stations.apply(sv.stationId());
+					at = st == null ? null : new double[] { st.x(), st.y() };
+				} else if (v instanceof PointVertex pv) {
+					at = new double[] { pv.x(), pv.y() };
+				}
+				if (at != null && previous != null) {
+					length += Math.hypot(at[0] - previous[0], at[1] - previous[1]);
+				}
+				previous = at;
+			}
+			return length;
+		}
+		Station a = stations.apply(from);
+		Station b = stations.apply(to);
+		return a == null || b == null ? Double.NaN : Math.hypot(b.x() - a.x(), b.y() - a.y());
 	}
 
 	/**
@@ -278,6 +354,11 @@ public final class CablecarPresets {
 					firstDouble(chain, Technology::headwaySeconds), firstDouble(chain, Technology::ropeSpeedMps),
 					firstString(chain, Technology::boardingProfile), firstString(chain, Technology::alightingProfile),
 					firstDouble(chain, Technology::ropeCouplingSeconds));
+			if (merged.ropeSpeedMps().isPresent() && !(merged.ropeSpeedMps().getAsDouble() > 0)) {
+				// a computed travel time and the TRAVEL_TIME rule divide by it
+				problem(where, "technology '" + id + "' gives ropeSpeedMps " + merged.ropeSpeedMps().getAsDouble()
+						+ ", which must be above 0");
+			}
 			resolved.put(id, merged);
 			return merged;
 		}
@@ -413,30 +494,8 @@ public final class CablecarPresets {
 
 		/** The distance of a section: distanceMeters, else the geometry length, else the beeline. */
 		private double distance(RawSection s, String where) {
-			if (s.distanceMeters().isPresent()) {
-				return s.distanceMeters().getAsDouble();
-			}
-			if (s.geometry().isPresent()) {
-				double length = 0;
-				double[] previous = null;
-				for (Vertex v : s.geometry().get().vertices()) {
-					double[] at = null;
-					if (v instanceof StationVertex sv) {
-						Station st = station(sv.stationId(), where);
-						at = st == null ? null : new double[] { st.x(), st.y() };
-					} else if (v instanceof PointVertex pv) {
-						at = new double[] { pv.x(), pv.y() };
-					}
-					if (at != null && previous != null) {
-						length += Math.hypot(at[0] - previous[0], at[1] - previous[1]);
-					}
-					previous = at;
-				}
-				return length;
-			}
-			Station from = station(s.fromStation(), where);
-			Station to = station(s.toStation(), where);
-			return from == null || to == null ? 0 : Math.hypot(to.x() - from.x(), to.y() - from.y());
+			double length = length(s.distanceMeters(), s.geometry(), s.fromStation(), s.toStation(), id -> station(id, where));
+			return Double.isNaN(length) ? 0 : length;
 		}
 
 		private Station station(String id, String where) {

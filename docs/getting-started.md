@@ -2,7 +2,7 @@
 
 [← Documentation index](README.md)
 
-Build the project, add the cable car to a MATSim runner and run the two examples: a small grid scenario and the calibrated Sioux Falls scenario. The target is MATSim 2026.0 on Java 25.
+Build the project, add the cable car to a MATSim runner and run the two runners of the contrib: `RunCablecarGrid`, which writes and runs the grid example, and `RunCablecar`, which runs any scenario with a cable car from its config. The [Tutorial](tutorial.md) walks through the grid example step by step. The target is MATSim 2026.0 on Java 25.
 
 ## Requirements
 
@@ -57,14 +57,15 @@ If a release stops half way, with the contrib published and the second job faile
 
 ## Runner jar
 
-The profile `runner` builds a single jar with all dependencies, which runs the Sioux Falls example without Maven:
+The profile `runner` builds a single jar with all dependencies, which runs without Maven. Its main class is `RunCablecar`; the grid example runs from the same jar through `-cp`:
 
 ```powershell
 .\mvnw -Prunner -DskipTests package
-java -jar target/cablecar-2.0.0-SNAPSHOT-runner.jar --help
+java -jar target/cablecar-2.0.0-runner.jar --help
+java -cp target/cablecar-2.0.0-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output output/grid
 ```
 
-The jar does not contain the scenario files. Run it from the repository root, or pass `--config <file>`.
+The jar does not contain the files of `scenarios/grid`. It contains the code that writes them, so `RunCablecarGrid` works in any directory. `RunCablecar` needs a config file: `java -jar target/cablecar-2.0.0-runner.jar run --config scenarios/grid/config.xml --output output/grid-routed --iterations 0` from the repository root, for example.
 
 ## Activation
 
@@ -103,7 +104,7 @@ The cable car and SBB classes of the snippets are:
 - `ch.sbb.matsim.mobsim.qsim.SBBTransitModule`
 - `ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule`
 
-The example runners follow this pattern: [`RunCablecarSiouxFalls`](../src/main/java/org/matsim/contrib/cablecar/examples/RunCablecarSiouxFalls.java) shows it with a loaded config, and the grid runner [`RunCablecarExample`](../src/test/java/org/matsim/contrib/cablecar/examples/RunCablecarExample.java) with a generated one.
+The generic runner [`RunCablecar`](../src/main/java/org/matsim/contrib/cablecar/examples/RunCablecar.java) follows this pattern with a loaded config.
 
 ### What `addCablecars` adds
 
@@ -129,55 +130,64 @@ All generated ids start with `cc_`. If one of them exists already, or is generat
 - Transit runs in the mobsim (`transit.useTransit` and `transit.usingTransitInMobsim`).
 - The outputs have a way to WGS84: a `geoAnchor` in `cablecar.xml`, or a `global.coordinateSystem` that MATSim can transform. Otherwise switch the outputs off.
 
-The table with the validation code of each rule is in [Configuration](configuration.md#required-settings). Passengers are routed by SwissRailRaptor; both examples set `transit.routingAlgorithmType` to `SwissRailRaptor`, see [Model](model.md#departure-time-and-swissrailraptor).
+The table with the validation code of each rule is in [Configuration](configuration.md#required-settings). Passengers are routed by SwissRailRaptor; the grid config sets `transit.routingAlgorithmType` to `SwissRailRaptor`, see [Model](model.md#departure-time-and-swissrailraptor).
 
 ## Run the examples
 
-Both example runners live in the test sources, `src/test/java/org/matsim/contrib/cablecar/examples/`. The POM sets the classpath scope of the exec plugin to `test`, so `exec:java` finds them. Run the commands from the repository root. Both runners delete their output directory if it exists.
+Both runners are in the main sources, `src/main/java/org/matsim/contrib/cablecar/examples/`, so `exec:java` finds them after a build. Run the commands from the repository root. Both runners delete the run's output directory if it exists, unless the config file sets `controller.overwriteFiles` otherwise.
 
 In a POSIX shell, use `./mvnw` instead of `.\mvnw`.
 
 ### Grid example
 
-`RunCablecarExample` runs MATSim's `pt-tutorial` grid (3 × 3 km, 19 nodes and 54 links in the fictional coordinate system `Atlantis`, one train line) with a cable car A-B-C in both directions, a feeder bus to A and a slower direct bus A-C. The cable car comes from `grid-cablecar.xml`: 10-seat cabins, a 12 s headway and 240 s per section. These values are synthetic placeholders.
+`RunCablecarGrid` runs MATSim's `pt-tutorial` grid (3 × 3 km, 19 nodes and 54 links in the fictional coordinate system `Atlantis`, one train line, the "Blue Line") with a cable car A-B-C in both directions, a feeder bus to A and a slower direct bus A-C. The cable car comes from `cablecar.xml`: 10-seat cabins, a 12 s headway and 240 s per section. These values are synthetic placeholders. The [Tutorial](tutorial.md) runs it step by step.
 
 ```powershell
 . .\scripts\env.ps1
-.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarExample" "-Dexec.args=--profile fixed --output output/grid-fixed"
+.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarGrid" "-Dexec.args=--output output/grid"
 ```
 
-`--profile` selects the demand and the routing:
+The runner writes the scenario files of the profile into `<output>/input/` and runs them with `RunCablecar` into `<output>/run/`; [Command line](configuration.md#runcablecargrid) has the files, the rewrite of the input on every call and the exit codes. The repository keeps the files of the `routed` profile in [`scenarios/grid/`](../scenarios/grid/); a test checks them against what the runner writes.
+
+`--output <dir>` is required. `--profile` selects the demand and the routing, `routed` by default:
 
 | Profile | Demand | Iterations | Routing |
 |---|---|---|---|
-| `fixed` | 20 travelers with handcrafted routes on cable car route `AC`, from A to C, one every 4 s from 07:00:00 | 1 | None; the routes are given. |
-| `routed` | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | 1 | SwissRailRaptor. |
-| `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | 11 (iterations 0 to 10), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
+| `fixed` | 20 travelers with handcrafted routes on cable car route `AC`, from A to C, one every 4 s from 07:00:00 | Iteration 0 only | None; the routes are given. |
+| `routed` (default) | 20 travelers whose pt leg has no route, one every 4 s from 07:00:00 | Iteration 0 only | SwissRailRaptor. |
+| `learning` | 100 travelers as in `routed`, one every 2 s from 07:00:00 | Iterations 0 to 10 (eleven), strategies BestScore (0.8) and ReRoute (0.2) | SwissRailRaptor with `swissRailRaptor.useCapacityConstraints` on. |
 
-The `learning` profile switches capacity learning on; `Cablecar.install` then also installs the workaround for matsim-org/matsim-libs#5236 (`cablecar.raptorOccupancyFix`, default true). See [Known limitations](limitations.md#capacity-learning) for what that means on MATSim 2026.0.
+Every other argument goes on to `RunCablecar`, after the runner's own: `--iterations 5` replaces the iterations of the profile, and `--sample 0.5` or `--config:<module>.<param>=<value>` work as described for `RunCablecar` below.
+
+The `learning` profile switches capacity learning on, which on MATSim 2026.0 relies on a workaround with a limit; see [Known limitations](limitations.md#capacity-learning).
+
+To write the files of a profile without running them, call the generator `CreateCablecarGridExample`:
+
+```powershell
+.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.CreateCablecarGridExample" "-Dexec.args=--dir output/grid-files --profile learning"
+```
+
+### Any scenario: `RunCablecar`
+
+`RunCablecar` runs a MATSim scenario with the cable cars of its `cablecar.cablecarFile`. It is a `MATSimApplication` (MATSim's command line for scenarios, built on picocli, as in matsim-berlin's `OpenBerlinScenario`). `--config`, `--output` and `--iterations` are required; there is no default config.
+
+```powershell
+.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecar" "-Dexec.args=run --config scenarios/grid/config.xml --output output/grid-routed --iterations 0"
+```
+
+The options (`--config`, `--output`, `--iterations`, `--cablecar`, `--no-cablecar`, `--yaml`, `--plans`, `--runId`, `--sample`, `--config:<module>.<param>=<value>` and the MATSimApplication ones) are described in [Configuration](configuration.md#command-line). For a large scenario give Maven's JVM more memory first: `$env:MAVEN_OPTS = '-Xmx8g'` in PowerShell, `export MAVEN_OPTS=-Xmx8g` in a POSIX shell.
+
+The config file wins over the runner. Before it reads the file, the runner sets `controller.overwriteFiles` to `deleteDirectoryIfExists`, `controller.compressionType` to `gzip`, `controller.writeEventsInterval` and `controller.writePlansInterval` to 50 and `cablecar.writeAnalysisInterval` to 10; a value the config file gives replaces each of them. After the file the runner sets the values of its own options (`--cablecar`, `--plans`, `--sample`; `--sample` sets the values listed in [Samples](samples.md)) and what the cable car needs: `transit.routingAlgorithmType` as the file has it (`SwissRailRaptor`, the default of MATSim 2026, unless the file names another, which the log warns about), and `cablecar` added to the modes the file lists in `SBBPt.deterministicServiceModes` (the other modes stay; the log says when it extends the file's list). Then MATSimApplication applies, in this order, the `--yaml` file, the `--config:` overrides, and `--iterations`, `--output` and `--runId`; each step wins over the ones before it. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
+
+Besides `run`, MATSimApplication offers the commands `gui` (the MATSim GUI), `help <command>` and `generate-completion` (a bash/zsh completion script). The word `run` may be left out. A wrong option or value, or a refused `--yaml` or `--config:` value, stops the runner before the simulation with a non-zero exit code.
 
 ### Sioux Falls example
 
-`RunCablecarSiouxFalls` runs the calibrated Sioux Falls scenario of `scenarios/siouxfalls` (EPSG:26914, the full population of 84,110 persons) with one cable car line, `L1` with three stations, from `scenarios/siouxfalls/cablecar.xml`. It reads `scenarios/siouxfalls/config.xml` relative to the working directory. Events and plans are written every 50 iterations, the analysis files every 10 iterations and in the first and last iteration. There is no capacity learning. The inputs are copies of the calibrated scenario of the TUBS-IVS repository matsim-siouxfalls-ptopt, see [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
-
-```powershell
-$env:MAVEN_OPTS = '-Xmx8g'
-.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarSiouxFalls" "-Dexec.args=--output output/siouxfalls-example --iterations 100"
-```
-
-`RunCablecarSiouxFalls` is a `MATSimApplication` (MATSim's command line for scenarios, built on picocli, as in matsim-berlin's `OpenBerlinScenario`). Its command line is the protocol of the calibration scripts. The options (`--config`, `--output`, `--iterations`, `--cablecar`, `--no-cablecar`, `--yaml`, `--plans`, `--runId`, `--sample`, `--config:<module>.<param>=<value>` and the MATSimApplication ones) are described in [Configuration](configuration.md#command-line).
-
-The config file wins over the runner. Before it reads the file, the runner sets `controller.overwriteFiles` to `deleteDirectoryIfExists`, `controller.compressionType` to `gzip`, `controller.writeEventsInterval` and `controller.writePlansInterval` to 50 and `cablecar.writeAnalysisInterval` to 10; a value the config file gives replaces each of them (`scenarios/siouxfalls/config.xml` sets the two intervals to 50 and leaves the rest to the runner). After the file the runner sets the values of its own options (`--cablecar`, `--plans`, `--sample`; `--sample` sets the values listed in [Samples](samples.md)) and what the cable car needs: `transit.routingAlgorithmType` as the file has it (`SwissRailRaptor`, the default of MATSim 2026, unless the file names another, which the log warns about), and `cablecar` added to the modes the file lists in `SBBPt.deterministicServiceModes` (the other modes stay; the log says when it extends the file's list). Then MATSimApplication applies, in this order, the `--yaml` file, the `--config:` overrides, and `--iterations`, `--output` and `--runId`; each step wins over the ones before it. The paths of `--cablecar`, `--yaml` and `--plans` are resolved against the working directory. A path in a `--config:` override is passed on as written and is resolved like any config value, relative to the directory of the config file.
-
-Besides `run`, MATSimApplication offers the commands `gui` (the MATSim GUI), `help <command>` and `generate-completion` (a bash/zsh completion script). A wrong option or value, or a refused `--yaml` or `--config:` value, stops the runner before the simulation with a non-zero exit code.
-
-The prices of the config are the v2 prices of design section 9: car `monetaryDistanceRate` -0.00015, a pt fare of 1.5 per trip (`cablecar` module, parameter set `fare`), and the mode constants car -0.246 and pt 0.052. The constants are start values for the calibration (section 9.4), not calibrated ones. See [`PROVENANCE.md`](../scenarios/siouxfalls/PROVENANCE.md).
-
-The documented run used `MAVEN_OPTS=-Xmx8g` and took about 40 minutes for iterations 0 to 100 on the development machine. The [Sioux Falls example](siouxfalls-cablecar-first-line.md#setup-and-command) page has the command in POSIX form, which also uses Maven's offline mode (`-o`), and the results of the run.
+The run on the calibrated Sioux Falls scenario is no longer part of the contrib. Its inputs, runner, runs and results are in the study repository [TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar).
 
 ## Where the outputs land
 
-Everything goes to the directory given by `--output`, the controller output directory:
+Everything goes to the controller output directory, the `--output` of `RunCablecar`:
 
 | File | Location | Written |
 |---|---|---|
@@ -191,6 +201,6 @@ Everything goes to the directory given by `--output`, the controller output dire
 | `N.cablecar_vehicles.json.gz` | `ITERS/it.N/` | In the same iterations as the trajectories; the cabin animation of the [dashboard](dashboard.md). |
 | `N.events.xml.zst` and `output_events.xml.zst` | `ITERS/it.N/` and the output directory | As `controller.writeEventsInterval` says. The analysis files do not depend on it. |
 
-The grid runner also copies `grid-cablecar.xml` into the output directory and points the config to the copy.
+For `RunCablecarGrid` the output directory of the table is `<output>/run/`; the scenario files are in `<output>/input/`.
 
 The columns of the analysis files and the charts are in [Analysis](analysis.md). The geometry file and the trajectories are in [Visualization](visualization.md). The `cablecar.xml` format is in [Configuration](configuration.md).
