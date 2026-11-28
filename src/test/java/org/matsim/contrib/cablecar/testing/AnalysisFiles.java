@@ -51,7 +51,8 @@ public final class AnalysisFiles {
 			double peakLosE, double peakLosF, int waitsAtLeast20Min, int longTrips, int openTrips,
 			double requiredArea, double areaPerPersonAtPeak, String areaLos, double nominalMu, int achievedPeakMu,
 			double seatUtilisation, int cabinsLeftWithFreeSeatsWhileWaiting, int closedBySharingLimit,
-			double meanOccupancyAtDeparture, OptionalInt queueAtPeakHourEnd, OptionalInt drainMinutes, int censored) {
+			double meanOccupancyAtDeparture, OptionalInt queueAtPeakHourEnd, OptionalInt drainMinutes, int censored,
+			int lateArrivalAgents, int freeSeatStopsWithWaiting) {
 	}
 
 	/** One row of {@code cablecar_queue_per_minute.csv}; every column by name. The LOS columns are counts. */
@@ -64,7 +65,7 @@ public final class AnalysisFiles {
 		return read(file, r -> new PassengerRow(r.get("person"), r.get("station"), r.get("route"),
 				r.get("stopFacility"), string(r, "vehicle"), dbl(r, "queueEntry"), dbl(r, "serviceStart"),
 				dbl(r, "serviceEnd"), dbl(r, "boarded"), dbl(r, "cabinDeparture"), dbl(r, "wait"),
-				dbl(r, "tripDuration"), string(r, "los"), State.valueOf(r.get("state"))));
+				dbl(r, "tripDuration"), string(r, "los"), State.valueOf(r.get("state")), dbl(r, "scheduledBoardingClose")));
 	}
 
 	/** The values of one column of the passengers file, by its header name. */
@@ -85,7 +86,7 @@ public final class AnalysisFiles {
 				integer(r, "cabinsLeftWithFreeSeatsWhileWaiting"), integer(r, "closedBySharingLimit"),
 				dbl(r, "meanOccupancyAtDeparture"), optionalInt(r, "queueAtPeakHourEnd"),
 				optionalInt(r, "drainMinutes"),
-				integer(r, "censored")));
+				integer(r, "censored"), integer(r, "lateArrivalAgents"), integer(r, "freeSeatStopsWithWaiting")));
 	}
 
 	public static List<MinuteRow> readMinutes(String file) {

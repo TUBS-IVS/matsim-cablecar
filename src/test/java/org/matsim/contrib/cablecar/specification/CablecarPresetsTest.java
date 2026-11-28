@@ -51,6 +51,7 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification.Line;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Route;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.RouteStop;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.Technology;
+import org.matsim.contrib.cablecar.supply.CablecarIds;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
 import org.matsim.contrib.cablecar.supply.ValidationProblem;
@@ -396,6 +397,41 @@ class CablecarPresetsTest {
 		double length = Math.hypot(300, 400) + 600 + Math.hypot(300, 1606 - 1000);
 		assertThat(fallbackLine().lines().get(0).sections().get(0).travelTimeSeconds())
 				.isEqualTo(Math.ceil(length / 6.0));
+	}
+
+	@Test
+	void bentSectionUsesTheOperatingDistanceAfterXmlRoundTrip() throws IOException {
+		checkBentSection("", 167, 1000);
+		checkBentSection("distanceMeters=\"900\"", 150, 900);
+		checkBentSection("travelTimeSeconds=\"120\"", 120, 800);
+	}
+
+	private void checkBentSection(String attributes, double expectedTime, double expectedLength) throws IOException {
+		String line = """
+				<line id="L1" technology="MDG">
+					<section id="SE" from="S" to="E" %s>
+						<geometry>
+							<vertex station="S"/>
+							<vertex x="400" y="300"/>
+							<vertex station="E"/>
+						</geometry>
+					</section>
+					<route id="SE" firstDeparture="06:00:00" lastDeparture="06:00:08">
+						<stop station="S"/>
+						<stop station="E"/>
+					</route>
+				</line>
+				""".formatted(attributes);
+		var spec = CablecarPresets.expand(raw("bent.xml", "<station id=\"E\" name=\"East\" x=\"800\" y=\"0\"/>", line));
+		var section = spec.lines().getFirst().sections().getFirst();
+		assertThat(section.travelTimeSeconds()).isEqualTo(expectedTime);
+		File output = new File(utils.getOutputDirectory(), "resolved.xml");
+		CablecarWriterXMLv1.write(spec, output.getPath());
+		var restored = CablecarReaderXMLv1.read(url(output));
+		assertThat(restored).isEqualTo(spec);
+		Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+		CablecarSupplyBuilder.build(scenario, restored);
+		assertThat(scenario.getNetwork().getLinks().get(CablecarIds.link("SE", 1)).getLength()).isEqualTo(expectedLength);
 	}
 
 	@Test

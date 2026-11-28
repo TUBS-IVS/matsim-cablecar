@@ -89,6 +89,6 @@ class WaitBinsTest {
 	/** A row at facility {@code cc_AC_A}; the wait is the wait of a boarded row and the minimum wait of a censored one. */
 	private static PassengerRow row(double queueEntry, double wait, State state) {
 		return new PassengerRow("p", "A", "AC", "cc_AC_A", "cc_AC_0", queueEntry, queueEntry, queueEntry + wait,
-				queueEntry + wait, 0, wait, 0, "A", state);
+				queueEntry + wait, 0, wait, 0, "A", state, Double.NaN);
 	}
 }

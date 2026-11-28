@@ -229,13 +229,16 @@ public final class DashboardData {
 		write(HISTORY, List.of("iteration", "rides", "passengerKm", "transferShare", "waitMean", "waitP95", "losA", "losB",
 			"losC", "losD", "losE", "losF", "costPerDay", "kWh"), history);
 
-		List<Map<String, String>> last = byIteration.lastEntry().getValue();
-		Aggregate a = new Aggregate(last);
+		List<Map<String, String>> shown = files.shownIteration().map(byIteration::get).orElse(List.of());
+		if (shown.isEmpty()) {
+			return;
+		}
+		Aggregate a = new Aggregate(shown);
 		List<List<String>> tiles = new ArrayList<>();
 		tiles.add(List.of("Rides a day", num(a.rides)));
 		tiles.add(List.of("Transfer share (%)", pct1(a.weighted("transferShare"))));
 		tiles.add(List.of("Mean wait (s)", one(a.weighted("waitMean"))));
-		tiles.add(List.of("95th-percentile wait (s)", one(a.max("waitP95"))));
+		tiles.add(List.of("Highest line P95 wait (s)", one(a.max("waitP95"))));
 		tiles.add(List.of("LOS A share (%)", pct1(a.weighted("losA"))));
 		tiles.add(List.of("Peak section load (%)", pct1(a.max("peakSectionLoad"))));
 		// cost per ride and kWh per passenger-km come from the cost file of the iteration, so that they cannot drift from
@@ -252,7 +255,7 @@ public final class DashboardData {
 		write(KPI_TILES, List.of("title", "value"), tiles);
 
 		List<List<String>> lines = new ArrayList<>();
-		for (Map<String, String> row : last) {
+		for (Map<String, String> row : shown) {
 			lines.add(List.of(row.get("line"), row.get("rides"), pct1(d(row.get("loadFactor"))), row.get("cabinRuns"),
 				one(d(row.get("cabinKm"))), two(d(row.get("cabinHours"))), pct1(d(row.get("peakSectionLoad"))),
 				row.get("peakHour"), row.get("maxQueue")));
@@ -734,10 +737,10 @@ public final class DashboardData {
 			List<String> cells = new ArrayList<>(List.of(row.get("station") + " (" + row.get("route") + ")",
 				row.get("boardings"), row.get("alightings"), one(d(row.get("waitMean"))), one(d(row.get("waitP95")))));
 			for (String g : LOS) {
-				cells.add(pct1(nz(d(row.get("los" + g)))));
+				cells.add(pct1(d(row.get("los" + g))));
 			}
 			for (String g : LOS) {
-				cells.add(pct1(nz(d(row.get("peakLos" + g)))));
+				cells.add(pct1(d(row.get("peakLos" + g))));
 			}
 			cells.add(num(lambda.getOrDefault(row.get("station") + ";" + row.get("route"), 0.0)));
 			cells.add(num(nz(d(row.get("achievedPeakMu")))));

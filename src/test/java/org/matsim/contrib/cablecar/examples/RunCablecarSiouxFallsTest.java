@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -47,7 +48,11 @@ import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.population.Population;
 import org.matsim.application.MATSimApplication;
+import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CostModel;
+import org.matsim.contrib.cablecar.costs.CostParametersReader;
+import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis.LineOperation;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarScenarioValidator;
 import org.matsim.contrib.cablecar.supply.ValidationProblem;
@@ -57,6 +62,7 @@ import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.population.PopulationUtils;
+import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
 import org.matsim.vehicles.VehicleType;
 
@@ -394,11 +400,18 @@ class RunCablecarSiouxFallsTest {
 	@Test
 	void busCapacitiesAreScaled() {
 		Scenario scaled = RunCablecarSiouxFallsProbe.scenario(false, args("--sample", "0.1"));
+		Scenario baseline = RunCablecarSiouxFallsProbe.scenario(false, args("--sample", "0.1", "--no-cablecar"));
 		Scenario plain = RunCablecarSiouxFallsProbe.scenario(false, args());
 
-		VehicleType bus = scaled.getTransitVehicles().getVehicleTypes().get(Id.create("Bus MAN NL323F", VehicleType.class));
-		assertThat(bus.getCapacity().getSeats()).isEqualTo(4);
-		assertThat(bus.getCapacity().getStandingRoom()).isEqualTo(5);
+		for (Scenario scenario : List.of(scaled, baseline)) {
+			VehicleType bus = scenario.getTransitVehicles().getVehicleTypes().get(Id.create("Bus MAN NL323F", VehicleType.class));
+			assertThat(bus.getCapacity().getSeats()).isEqualTo(4);
+			assertThat(bus.getCapacity().getStandingRoom()).isEqualTo(5);
+			Config config = scenario.getConfig();
+			assertThat(config.qsim().getFlowCapFactor()).isEqualTo(0.1);
+			assertThat(config.qsim().getStorageCapFactor()).isEqualTo(0.1);
+			assertThat(ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getSampleSize()).isEqualTo(0.1);
+		}
 		// the cable car types keep the real cabin capacity
 		assertThat(plain.getTransitVehicles().getVehicleTypes().keySet()).hasSizeGreaterThan(1);
 		for (VehicleType type : plain.getTransitVehicles().getVehicleTypes().values()) {
@@ -407,6 +420,48 @@ class RunCablecarSiouxFallsTest {
 				assertThat(other.getCapacity().getSeats()).isEqualTo(type.getCapacity().getSeats());
 				assertThat(other.getCapacity().getStandingRoom()).isEqualTo(type.getCapacity().getStandingRoom());
 			}
+		}
+	}
+
+	@Test
+	void aSampleScalesBusDemandAndRevenueInBothVariants() {
+		LineOperation bus = new LineOperation("bus", "Line1", 20, 2, 1, 10, 25);
+		var costs = CostParametersReader.readDefaults();
+		for (String[] options : List.of(args("--sample", "0.1"), args("--sample", "0.1", "--no-cablecar"))) {
+			Scenario scenario = RunCablecarSiouxFallsProbe.scenario(false, options);
+			var spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+			double fraction = ConfigUtils.addOrGetModule(scenario.getConfig(), CablecarConfigGroup.class).getSampleSize();
+			var model = new CostModel(costs, spec, scenario.getNetwork(), scenario.getTransitSchedule(),
+				scenario.getTransitVehicles(), fraction);
+			var result = model.compute(List.of(bus), Map.of(), List.of(), Map.of("Line1", 20.0));
+			assertThat(result.lines()).filteredOn(e -> e.operation().lineId().equals("Line1")).singleElement().satisfies(e -> {
+				assertThat(e.operation().passengers()).isEqualTo(100);
+				assertThat(e.operation().passengerKm()).isEqualTo(250);
+				assertThat(e.costs().fareRevenue()).isEqualTo(200);
+				assertThat(e.operation().vehicleKm()).isEqualTo(20);
+				assertThat(e.operation().vehicleHours()).isEqualTo(2);
+				assertThat(e.costs().total()).isEqualTo(model.bus(bus, costs.busType("diesel40ft_US"), 20).total());
+			});
+		}
+	}
+
+	@Test
+	void capacitySharesAreApportionedWithinTheRoundedTotal() {
+		for (int[] example : List.of(new int[]{38, 52, 4, 5}, new int[]{5, 5, 1, 0},
+				new int[]{0, 20, 0, 2}, new int[]{0, 0, 0, 0}, new int[]{0, 1, 0, 1})) {
+			Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+			var vehicles = scenario.getTransitVehicles();
+			var bus = vehicles.getFactory().createVehicleType(Id.create("citybus-" + example[0] + "-" + example[1], VehicleType.class));
+			vehicles.addVehicleType(bus);
+			var capacity = bus.getCapacity();
+			capacity.setSeats(example[0]);
+			capacity.setStandingRoom(example[1]);
+			Cablecar.scaleTransitVehicleCapacities(vehicles, 1);
+			assertThat(capacity.getSeats()).isEqualTo(example[0]);
+			assertThat(capacity.getStandingRoom()).isEqualTo(example[1]);
+			Cablecar.scaleTransitVehicleCapacities(vehicles, 0.1);
+			assertThat(capacity.getSeats()).isEqualTo(example[2]);
+			assertThat(capacity.getStandingRoom()).isEqualTo(example[3]);
 		}
 	}
 

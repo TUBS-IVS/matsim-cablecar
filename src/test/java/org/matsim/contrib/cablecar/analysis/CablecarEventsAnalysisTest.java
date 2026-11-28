@@ -61,6 +61,7 @@ import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarServiceIndex;
+import org.matsim.contrib.cablecar.supply.CablecarIds;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.core.api.experimental.events.AgentWaitingForPtEvent;
 import org.matsim.core.config.Config;
@@ -68,7 +69,6 @@ import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.api.experimental.events.EventsManager;
 import org.matsim.core.api.experimental.events.VehicleDepartsAtFacilityEvent;
 import org.matsim.core.events.EventsUtils;
-import org.matsim.core.utils.misc.Time;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
@@ -92,9 +92,89 @@ class CablecarEventsAnalysisTest {
 	@BeforeEach
 	void setUp() {
 		Scenario scenario = CreateCablecarGridExample.createScenario(
-			CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-6seat.xml"));
+			CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-6seat-long.xml"));
 		spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
 		index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
+	}
+
+	@Test
+	void onlyEntriesBeforeTheScheduledCloseAffectTheQueueAndLos() {
+		limitAtA(1, 1.2);
+		double close = 52;
+		double end = close - 1 + 1200;
+		Event early = waits(close - 1, "early");
+		Event full = new CablecarStopVisitClosedEvent(close, Id.createVehicleId(CABIN), A, 6, 0, 6, 1, CloseReason.FULL);
+		StationMeasures baseline = run(end, early, full).measures().getFirst();
+		StationMeasures mixed = run(end, early, full, waits(close, "atClose"), waits(close + 1, "later")).measures().getFirst();
+		assertThat(mixed.censoredMinimumWaits()).containsExactly(1200.0);
+		StationEvaluation expected = CablecarEvaluator.evaluate(List.of(baseline), spec, AnalysisSettings.DEFAULTS).getFirst();
+		StationEvaluation actual = CablecarEvaluator.evaluate(List.of(mixed), spec, AnalysisSettings.DEFAULTS).getFirst();
+		assertThat(actual).usingRecursiveComparison().ignoringFields("measures.lateArrivalAgents")
+				.withComparatorForType(Double::compare, Double.class).isEqualTo(expected);
+		assertThat(mixed.maxWaiting()).isEqualTo(1);
+		assertThat(row("early").los()).isEqualTo("E");
+		assertThat(row("atClose").los()).isNull();
+		assertThat(row("later").los()).isNull();
+		assertThat(mixed.lateArrivalAgents()).containsExactlyInAnyOrder(Id.createPersonId("atClose"), Id.createPersonId("later"));
+		assertThat(row("early").afterBoardingClose()).isFalse();
+		assertThat(row("atClose").afterBoardingClose()).isTrue();
+		assertThat(row("later").scheduledBoardingClose()).isEqualTo(close);
+	}
+
+	@Test
+	void onlyLateEntriesLeaveLosEmptyEvenIfADelayedCabinBoards() {
+		limitAtA(1, 1.2); // last boarding close at 52
+		Result result = run(110, activityEnd(40, "late", "h"), waits(52, "late"),
+				CablecarPassengerServiceEvent.companionsJoined(53, Id.createPersonId("late"), Id.createVehicleId(CABIN), A, 2, 0),
+				boarding(54, "late", 54, 55), enters(55, "late"), departs(56),
+				new ActivityStartEvent(60, Id.createPersonId("late"), null, null, "w"), waits(100, "late"));
+
+		StationEvaluation station = CablecarEvaluator.evaluate(result.measures(), spec, AnalysisSettings.DEFAULTS).getFirst();
+		assertThat(rows).hasSize(4).allSatisfy(r -> {
+			assertThat(r.los()).isNull();
+			assertThat(r.afterBoardingClose()).isTrue();
+		});
+		assertThat(station.measures().boardings()).isOne();
+		assertThat(station.measures().lateArrivalAgents()).containsExactly(Id.createPersonId("late"));
+		assertThat(station.measures().minutes()).isEmpty();
+		assertThat(station.measures().censoredMinimumWaits()).isEmpty();
+		assertThat(station.gradeShares()).containsOnly(Double.NaN);
+		assertThat(station.peakHourGradeShares()).containsOnly(Double.NaN);
+		assertThat(station.areaGrade()).isEmpty();
+		assertThat(station.maxWait()).isNaN();
+	}
+
+	@Test
+	void theSameStationHasADistinctScheduledCloseInEachDirection() {
+		Scenario scenario = CreateCablecarGridExample.createScenario(
+				CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "grid-cablecar.xml"));
+		spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+		TransitRoute reverse = scenario.getTransitSchedule().getTransitLines().get(CablecarIds.line("L1"))
+				.getRoutes().get(CablecarIds.route("CA"));
+		reverse.removeDeparture(reverse.getDepartures().values().stream()
+				.max(Comparator.comparingDouble(Departure::getDepartureTime)).orElseThrow());
+		index = CablecarServiceIndex.build(spec, scenario.getTransitSchedule());
+		double reverseClose = 36000 + 4 + 240 + 36 - 12;
+		Id<TransitStopFacility> outwardStop = Id.create("cc_AC_B", TransitStopFacility.class);
+		Id<TransitStopFacility> reverseStop = Id.create("cc_CA_B", TransitStopFacility.class);
+		run(reverseClose + 1, new AgentWaitingForPtEvent(reverseClose, Id.createPersonId("out"), outwardStop, B),
+				new AgentWaitingForPtEvent(reverseClose, Id.createPersonId("back"), reverseStop, A));
+		assertThat(row("back").scheduledBoardingClose()).isEqualTo(reverseClose);
+		assertThat(row("back").afterBoardingClose()).isTrue();
+		assertThat(row("out").scheduledBoardingClose()).isEqualTo(reverseClose + 12);
+		assertThat(row("out").los()).isEqualTo("A");
+	}
+
+	@Test
+	void freeSeatStopsCountPeopleUntilTheirIndividualServiceStarts() {
+		var otherCabin = Id.createVehicleId("cc_AB_1");
+		Result result = run(25, waits(10, "p"),
+				new CablecarStopVisitClosedEvent(10, otherCabin, A, 1, 0, 1, 1, CloseReason.QUEUE_EMPTY),
+				new CablecarStopVisitClosedEvent(17, otherCabin, A, 1, 0, 1, 1, CloseReason.QUEUE_EMPTY),
+				new CablecarStopVisitClosedEvent(18, otherCabin, A, 1, 0, 1, 1, CloseReason.QUEUE_EMPTY),
+				boarding(20, "p", 18, 23));
+		assertThat(result.measures().getFirst().cabinsLeftWithFreeSeatsWhileWaiting()).isEqualTo(3);
+		assertThat(result.measures().getFirst().freeSeatStopsWithWaiting()).isEqualTo(2);
 	}
 
 	@Test
@@ -131,7 +211,7 @@ class CablecarEventsAnalysisTest {
 	/** K8: nobody boards; the person who waits at the end is the longest wait and a grade F entry. */
 	@Test
 	void aPersonWaitingAtTheEndEntersWaitMaxAndLos() {
-		Result result = run(Time.parseTime("07:40:00"), waits(Time.parseTime("07:00:00"), "p1"));
+		Result result = run(2430, waits(30, "p1"));
 
 		StationMeasures a = result.measures().get(0);
 		assertThat(a.censoredMinimumWaits()).containsExactly(2400.0);
@@ -152,11 +232,10 @@ class CablecarEventsAnalysisTest {
 	/** K8: the iteration ends with the mobsim, not with the last event. */
 	@Test
 	void theEndOfTheIterationIsTheMobsimEnd() {
-		Result result = run(Time.parseTime("30:00:00"), waits(Time.parseTime("19:00:00"), "p1"),
-			waits(Time.parseTime("20:00:00"), "p2"));
+		Result result = run(11 * 3600, waits(0, "p1"), waits(1800, "p2"));
 
 		assertThat(result.measures().get(0).censoredMinimumWaits())
-			.containsExactlyInAnyOrder(11.0 * 3600, 10.0 * 3600);
+			.containsExactlyInAnyOrder(11.0 * 3600, 10.5 * 3600);
 		assertThat(row("p1").waitTime()).isEqualTo(11.0 * 3600);
 	}
 

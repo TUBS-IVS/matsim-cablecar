@@ -293,10 +293,10 @@ public final class CablecarDashboard implements Dashboard {
 
 		int stopPoints = stopPoints();
 		layout.row("stations-los", tab)
-			.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, whole day (% of boardings)",
+			.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, whole day (% of assessed queue entries)",
 				extra(d, DashboardData.STATION_SUMMARY), "station", "los", stopPoints))
 			.el(Plotly.class, (v, d) -> losBars(v, "LOS A to F per station, peak window (" + plan.settings().peakWindowMinutes()
-					+ " min) (% of boardings)",
+					+ " min) (% of assessed queue entries)",
 				extra(d, DashboardData.STATION_SUMMARY), "station", "peakLos", stopPoints));
 		layout.row("stations-area-mu", tab).el(Table.class, (v, d) -> {
 			v.title = "Waiting area: grade and area per person at the peak";
@@ -467,7 +467,7 @@ public final class CablecarDashboard implements Dashboard {
 		});
 		int iterationPoints = iterationPoints();
 		layout.row("convergence-los", tab).el(Plotly.class, (v, d) -> losBars(v,
-			"Share of boardings by level of service, over the iterations (%)", extra(d, DashboardData.HISTORY),
+			"Share of assessed queue entries by level of service, over the iterations (%)", extra(d, DashboardData.HISTORY),
 			"iteration", "los", iterationPoints));
 		modeBefore(layout, tab, "convergence-mode");
 	}

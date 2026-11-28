@@ -58,8 +58,6 @@ import org.matsim.core.controler.Controler;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
-import org.matsim.vehicles.VehicleCapacity;
-import org.matsim.vehicles.VehicleType;
 import picocli.CommandLine;
 
 /**
@@ -102,8 +100,8 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 	private String plans;
 
 	@CommandLine.Option(names = "--sample", paramLabel = "<f>", description = "Run a population sample f in [0.001, 1]: keeps a person with"
-		+ " a keyed draw on global.randomSeed, sets the flow and storage capacity factors and cablecar.sampleSize to f, scales the seats"
-		+ " and standing room of the transit vehicle types by f (rounded, at least 1) and, below 1, switches"
+		+ " a keyed draw on global.randomSeed, sets the flow and storage capacity factors and cablecar.sampleSize to f, scales the total capacity"
+		+ " of the transit vehicles by f (rounded, at least one place for a usable type) and, below 1, switches"
 		+ " swissRailRaptor.useCapacityConstraints off unless --config: sets it.")
 	private Double sample;
 
@@ -142,7 +140,7 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 			throw new IllegalArgumentException("--sample must lie in [" + CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + sample);
 		}
 		rejectReplacedOverrides(spec.commandLine().getParseResult().unmatched());
-		Config config = createConfig(loaded.getContext(), absolute(cablecarFile), noCablecar, absolute(plans), sample);
+		Config config = createConfig(loaded.getContext(), absolute(cablecarFile), absolute(plans), sample);
 		if (yamlFilename != null) {
 			checkYaml(config, yamlFilename);
 		}
@@ -314,7 +312,7 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 
 	/** The config of {@code scenarios/siouxfalls/config.xml} as the runner prepares it, with the output directory and last iteration. */
 	public static Config createConfig(String output, int iterations) {
-		Config config = createConfig(IOUtils.resolveFileOrResource(CONFIG.toString()), null, false, null, null);
+		Config config = createConfig(IOUtils.resolveFileOrResource(CONFIG.toString()), null, null, null);
 		config.controller().setOutputDirectory(output);
 		config.controller().setLastIteration(iterations);
 		return config;
@@ -325,7 +323,7 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 	 * {@code cablecarFile}, the routing algorithm of the file (SwissRailRaptor by default), {@code cablecar} added to the deterministic service
 	 * modes of the file, {@code plans} and the sample.
 	 */
-	private static Config createConfig(URL file, String cablecarFile, boolean noCablecar, String plans, Double sample) {
+	private static Config createConfig(URL file, String cablecarFile, String plans, Double sample) {
 		Config config = ConfigUtils.createConfig(new CablecarConfigGroup(), new SBBTransitConfigGroup());
 		// below the config file: a value the file gives wins
 		config.controller().setOverwriteFileSetting(OverwriteFileSetting.deleteDirectoryIfExists);
@@ -358,22 +356,20 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 			config.plans().setInputFile(plans);
 		}
 		if (sample != null) {
-			applySample(config, sample, noCablecar);
+			applySample(config, sample);
 		}
 		return config;
 	}
 
 	/**
-	 * The sample size f in the config: flow and storage capacity factors f and, with a cable car, {@code cablecar.sampleSize} f. Below 1
+	 * The sample size f in the config: flow and storage capacity factors f and {@code cablecar.sampleSize} f. Below 1
 	 * capacity learning is switched off, because it does not support scaled vehicles with companions; a {@code --config:} override is
 	 * applied afterwards, so an explicit {@code true} stays and the validator refuses the run.
 	 */
-	private static void applySample(Config config, double f, boolean noCablecar) {
+	private static void applySample(Config config, double f) {
 		config.qsim().setFlowCapFactor(f);
 		config.qsim().setStorageCapFactor(f);
-		if (!noCablecar) {
-			ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(f);
-		}
+		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setSampleSize(f);
 		SwissRailRaptorConfigGroup raptor = ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class);
 		if (f < 1 && raptor.isUseCapacityConstraints()) {
 			raptor.setUseCapacityConstraints(false);
@@ -390,7 +386,7 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 	static void applyToScenario(Scenario scenario, boolean noCablecar, Double sample) {
 		if (sample != null) {
 			keepSample(scenario.getPopulation(), sample, scenario.getConfig().global().getRandomSeed());
-			scaleVehicleTypes(scenario, sample);
+			Cablecar.scaleTransitVehicleCapacities(scenario.getTransitVehicles(), sample);
 		}
 		if (!noCablecar) {
 			CablecarSupplyBuilder.addCablecars(scenario);
@@ -415,26 +411,4 @@ public class RunCablecarSiouxFalls extends MATSimApplication {
 		return population.getPersons().size();
 	}
 
-	/**
-	 * Multiplies seats and standing room of every transit vehicle type by f, rounded and at least 1 (a room of 0 stays 0). Types of
-	 * the cable car supply are not in the schedule's vehicles at this point.
-	 */
-	static void scaleVehicleTypes(Scenario scenario, double f) {
-		for (VehicleType type : scenario.getTransitVehicles().getVehicleTypes().values()) {
-			VehicleCapacity capacity = type.getCapacity();
-			int seats = scaled(capacity.getSeats(), f);
-			int standing = scaled(capacity.getStandingRoom(), f);
-			LOG.info("Sample {}: vehicle type {} seats {} -> {}, standing room {} -> {}", f, type.getId(), capacity.getSeats(), seats,
-				capacity.getStandingRoom(), standing);
-			if (seats == 0 && standing == 0) {
-				LOG.warn("Sample {}: vehicle type {} has no seats and no standing room left", f, type.getId());
-			}
-			capacity.setSeats(seats);
-			capacity.setStandingRoom(standing);
-		}
-	}
-
-	private static int scaled(int value, double f) {
-		return value == 0 ? 0 : Math.max(1, (int) Math.round(value * f));
-	}
 }

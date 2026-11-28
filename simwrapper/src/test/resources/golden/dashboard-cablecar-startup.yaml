@@ -339,7 +339,7 @@ layout:
         type: '-'
   stations-los:
   - type: plotly
-    title: "LOS A to F per station, whole day (% of boardings)"
+    title: "LOS A to F per station, whole day (% of assessed queue entries)"
     datasets:
       dataset: analysis/cablecar/cablecar_station_summary.csv
       cablecarstationsummary: analysis/cablecar/cablecar_station_summary.csv
@@ -443,7 +443,7 @@ layout:
     layout:
       barmode: stack
   - type: plotly
-    title: "LOS A to F per station, peak window (60 min) (% of boardings)"
+    title: "LOS A to F per station, peak window (60 min) (% of assessed queue entries)"
     datasets:
       dataset: analysis/cablecar/cablecar_station_summary.csv
       cablecarstationsummary: analysis/cablecar/cablecar_station_summary.csv
@@ -721,7 +721,7 @@ layout:
     xAxisName: Iteration
   convergence-los:
   - type: plotly
-    title: "Share of boardings by level of service, over the iterations (%)"
+    title: "Share of assessed queue entries by level of service, over the iterations (%)"
     datasets:
       dataset: analysis/cablecar/cablecar_history.csv
       cablecarhistory: analysis/cablecar/cablecar_history.csv

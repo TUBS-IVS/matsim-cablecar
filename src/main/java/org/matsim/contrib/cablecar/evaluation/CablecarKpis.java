@@ -109,7 +109,11 @@ public final class CablecarKpis {
 		for (StationEvaluation e : evaluations) {
 			stations.add(station(iteration, spec, e, ridesByFacility.get(e.measures().facilityId())));
 		}
-		return new IterationKpis(iteration, List.copyOf(lines), List.copyOf(stations));
+		return new IterationKpis(iteration, List.copyOf(lines), List.copyOf(stations), lateArrivalAgents(evaluations));
+	}
+
+	private static int lateArrivalAgents(List<StationEvaluation> stations) {
+		return Math.toIntExact(stations.stream().flatMap(e -> e.measures().lateArrivalAgents().stream()).distinct().count());
 	}
 
 	private static LineStats line(int iteration, Line line, List<StationEvaluation> own, LineRides lineRides,
@@ -119,6 +123,7 @@ public final class CablecarKpis {
 		int maxQueue = 0;
 		int maxOutside = 0;
 		int cabinsLeft = 0;
+		int freeSeatStopsWithWaiting = 0;
 		int censored = 0;
 		Optional<Grade> worstArea = Optional.empty();
 		List<Double> waits = new ArrayList<>();
@@ -131,6 +136,7 @@ public final class CablecarKpis {
 			maxQueue = Math.max(maxQueue, m.maxWaiting());
 			maxOutside = Math.max(maxOutside, m.maxOutside());
 			cabinsLeft += m.cabinsLeftWithFreeSeatsWhileWaiting();
+			freeSeatStopsWithWaiting += m.freeSeatStopsWithWaiting();
 			censored += m.censoredMinimumWaits().size();
 			waits.addAll(m.waits());
 			censoredWaits.addAll(m.censoredMinimumWaits());
@@ -188,7 +194,7 @@ public final class CablecarKpis {
 				named ? peak.routeId() : "", named ? peak.sectionId() : "",
 				named ? OptionalInt.of(peak.hour()) : OptionalInt.empty(), cabinsLeft, censored,
 				Map.copyOf(modes), maxOutside, lineCosts == null ? Double.NaN : lineCosts.total(),
-				lineCosts == null ? Double.NaN : lineCosts.kWh());
+				lineCosts == null ? Double.NaN : lineCosts.kWh(), lateArrivalAgents(own), freeSeatStopsWithWaiting);
 	}
 
 	private static StationStats station(int iteration, CablecarSpecification spec, StationEvaluation e,
@@ -222,7 +228,7 @@ public final class CablecarKpis {
 	}
 
 	/** The KPIs of one iteration, lines in specification order and stations in evaluation order. */
-	public record IterationKpis(int iteration, List<LineStats> lines, List<StationStats> stations) {
+	public record IterationKpis(int iteration, List<LineStats> lines, List<StationStats> stations, int lateArrivalAgents) {
 	}
 
 	/**
@@ -242,7 +248,8 @@ public final class CablecarKpis {
 			int waitsAtLeast20Min, int maxQueue, Optional<Grade> worstAreaLos, int cabinRuns, double cabinKm,
 			double cabinHours, double seatKm, double loadFactor, double peakSectionLoad, String peakRoute,
 			String peakSection, OptionalInt peakHour, int cabinsLeftWithFreeSeatsWhileWaiting, int censored,
-			Map<String, Integer> tripsByModeBefore, int maxOutside, double costPerDay, double kWh) {
+			Map<String, Integer> tripsByModeBefore, int maxOutside, double costPerDay, double kWh,
+			int lateArrivalAgents, int freeSeatStopsWithWaiting) {
 
 		/** For tests only: a line without a waiting area limit, nobody waits outside, and without costs. */
 		public LineStats(int iteration, String lineId, int rides, double passengerKm, double transferShare,
@@ -254,7 +261,7 @@ public final class CablecarKpis {
 			this(iteration, lineId, rides, passengerKm, transferShare, ptTripShare, waitMean, waitMedian, waitP95, waitMax,
 					losShares, waitsAtLeast20Min, maxQueue, worstAreaLos, cabinRuns, cabinKm, cabinHours, seatKm, loadFactor,
 					peakSectionLoad, peakRoute, peakSection, peakHour, cabinsLeftWithFreeSeatsWhileWaiting, censored,
-					tripsByModeBefore, 0, Double.NaN, Double.NaN);
+					tripsByModeBefore, 0, Double.NaN, Double.NaN, 0, 0);
 		}
 	}
 

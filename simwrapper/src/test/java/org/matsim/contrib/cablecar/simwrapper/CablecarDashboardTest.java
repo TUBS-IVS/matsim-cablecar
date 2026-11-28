@@ -337,9 +337,50 @@ class CablecarDashboardTest {
 
 		CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--out", out.toString(), "--iteration", "0" });
 
-		assertCopiesAreOfIteration(run, out.resolve("analysis/cablecar"), 0, 1);
+		Path data = out.resolve("analysis/cablecar");
+		assertCopiesAreOfIteration(run, data, 0, 1);
+		assertThat(DashboardData.read(data.resolve(DashboardData.KPI_TILES)))
+			.contains(Map.of("title", "Rides a day", "value", "8"));
+		assertThat(DashboardData.read(data.resolve(DashboardData.LINE_KPIS))).singleElement()
+			.satisfies(row -> assertThat(row).containsEntry("line", "L1").containsEntry("rides", "8"));
+		var history = DashboardData.read(data.resolve(DashboardData.HISTORY));
+		assertThat(history).extracting(row -> row.get("iteration")).containsExactly("0", "1");
+		assertThat(history).extracting(row -> row.get("rides")).containsExactly("8", "5");
+		for (var row : history) {
+			String it = row.get("iteration");
+			var costs = DashboardData.read(run.resolve("ITERS/it." + it + "/" + it + ".cablecar_costs.csv"));
+			assertThat(Double.parseDouble(row.get("costPerDay")))
+				.isCloseTo(Double.parseDouble(costs.getFirst().get("total")), within(0.00005));
+		}
 		assertThatThrownBy(() -> CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--out", out.toString(),
 			"--iteration", "2" })).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("iteration 2");
+	}
+
+	@Test
+	void theHighestLineP95AndMissingStationGradesReachTheDashboard() throws IOException {
+		Path run = Path.of(utils.getOutputDirectory());
+		Path it = Files.createDirectories(run.resolve("ITERS/it.0"));
+		Files.writeString(it.resolve("0.cablecar_stations.csv"), """
+			station;route;boardings;alightings;losA;peakLosA;areaLos
+			A;AB;0;1;;;
+			B;BA;1;0;0;1;B
+			""");
+		Files.writeString(run.resolve("cablecar_stats.csv"), """
+			iteration;line;rides;waitP95;cabinRuns;peakHour;maxQueue
+			0;L1;8;60;4;09:00;2
+			0;L2;2;240;2;09:00;1
+			1;L1;5;30;4;09:00;1
+			""");
+
+		Path out = run.resolve("dashboard");
+		DashboardData.write(new RunFiles(run, run), out);
+		assertThat(DashboardData.read(out.resolve(DashboardData.KPI_TILES)))
+			.contains(Map.of("title", "Highest line P95 wait (s)", "value", "240.0"));
+		assertThat(DashboardData.read(out.resolve(DashboardData.HISTORY)))
+			.extracting(row -> row.get("waitP95")).containsExactly("240", "30");
+		assertThat(DashboardData.read(out.resolve(DashboardData.STATION_SUMMARY))).satisfiesExactly(
+			row -> assertThat(row).containsEntry("losA", "").containsEntry("peakLosA", "").containsEntry("areaLos", ""),
+			row -> assertThat(row).containsEntry("losA", "0.0").containsEntry("peakLosA", "100.0").containsEntry("areaLos", "B"));
 	}
 
 	/**
@@ -1145,7 +1186,7 @@ class CablecarDashboardTest {
 		assertThat(tiles.get("Rides a day")).isEqualTo(rides);
 		assertThat(tiles.get("Transfer share (%)")).isCloseTo(100 * Double.parseDouble(stats.get("transferShare")), within(0.05));
 		assertThat(tiles.get("Mean wait (s)")).isCloseTo(Double.parseDouble(stats.get("waitMean")), within(0.05));
-		assertThat(tiles.get("95th-percentile wait (s)")).isCloseTo(Double.parseDouble(stats.get("waitP95")), within(0.05));
+		assertThat(tiles.get("Highest line P95 wait (s)")).isCloseTo(Double.parseDouble(stats.get("waitP95")), within(0.05));
 		assertThat(tiles.get("LOS A share (%)")).isCloseTo(100 * Double.parseDouble(stats.get("losA")), within(0.05));
 		assertThat(tiles.get("Peak section load (%)")).isCloseTo(100 * Double.parseDouble(stats.get("peakSectionLoad")), within(0.05));
 		assertThat(tiles.get("Cost per ride (USD)")).isCloseTo(Double.parseDouble(stats.get("costPerDay")) / rides, within(0.05));

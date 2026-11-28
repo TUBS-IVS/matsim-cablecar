@@ -118,11 +118,15 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	 * @param tripDuration start of the next activity minus the end of the previous one, stage activities ignored;
 	 *            {@code NaN} if the trip was still open at the end
 	 * @param los Flesser grade of the wait: for boarded passengers of trips under 60 min, and for censored people
-	 *            (their wait so far)
+	 *            (their wait so far); absent for a queue entry at or after the last scheduled boarding close
 	 */
 	public record PassengerRow(String person, String station, String route, String stopFacility, String vehicle,
 			double queueEntry, double serviceStart, double serviceEnd, double boarded, double cabinDeparture,
-			double waitTime, double tripDuration, String los, State state) {
+			double waitTime, double tripDuration, String los, State state, double scheduledBoardingClose) {
+
+		public boolean afterBoardingClose() {
+			return queueEntry >= scheduledBoardingClose;
+		}
 
 		public enum State {
 			BOARDED, WAITING_AT_END, IN_SERVICE_AT_END
@@ -265,8 +269,11 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 				tripStarts.getOrDefault(event.getPersonId(), Double.NaN));
 		queued.put(event.getPersonId(), e);
 		f.pendingGroups.add(e);
-		f.addPoint(entry, +1, 0);
-		f.minute(minuteOf(entry)).queueEntries++;
+		if (e.afterBoardingClose()) {
+			f.lateArrivalAgents.add(e.person);
+		} else {
+			f.recordEntry(entry);
+		}
 	}
 
 	@Override
@@ -286,7 +293,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 				unmatchedEvents++;
 				return;
 			}
-			f.outside.add(new double[] { event.getOutsideSince(), event.getVirtualTime() });
+			if (!walker.afterBoardingClose()) {
+				f.outside.add(new double[] { event.getOutsideSince(), event.getVirtualTime() });
+			}
 			return;
 		}
 		if (event.getKind() != CablecarPassengerServiceEvent.Kind.SERVICE_STARTED) {
@@ -306,9 +315,12 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		e.serviceEnd = event.getVirtualEnd();
 		// the group of an agent in service is known: the call that started it had seen the agent in the queue
 		e.groupPending = false;
-		f.addPoint(e.serviceStart, -1, +1);
-		f.addPoint(e.serviceEnd, 0, -1);
-		f.minute(minuteOf(e.serviceStart)).servicesStarted++;
+		if (!e.afterBoardingClose()) {
+			f.addPoint(e.serviceStart, -1, +1);
+			f.addPoint(e.serviceEnd, 0, -1);
+			f.minute(minuteOf(e.serviceStart)).servicesStarted++;
+			f.recordWait(e.entry, e.serviceStart);
+		}
 		if (e.agent != null) {
 			companionsInService.computeIfAbsent(new Visit(e.vehicle, f.stop.facilityId()), v -> new ArrayList<>()).add(e);
 		}
@@ -343,8 +355,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			c.leg = event.getLeg();
 			queuedCompanions.put(key, c);
 			companionsOfTrip.computeIfAbsent(agent.person, p -> new ArrayList<>()).add(c);
-			f.addPoint(agent.entry, +1, 0);
-			f.minute(minuteOf(agent.entry)).queueEntries++;
+			if (!c.afterBoardingClose()) {
+				f.recordEntry(c.entry);
+			}
 		}
 	}
 
@@ -419,6 +432,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			f.closedBySharingLimit++;
 		}
 		if (f.stop.boardingOpenOffset().isPresent()) {
+			if (event.getOccupancy() < f.capacity) {
+				f.freeSeatCloses.add(event.getTime());
+			}
 			f.occupancySum += event.getOccupancy();
 			f.boardingVisits++;
 		}
@@ -458,7 +474,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	 * Reports what is still open and returns the measures. Boarded passengers of open trips become {@code BOARDED}
 	 * rows without a trip duration, people still waiting {@code WAITING_AT_END} rows with their minimum wait
 	 * {@code endTime − entry}, people in service {@code IN_SERVICE_AT_END} rows. These censored people count in the LOS
-	 * shares with their wait (a lower bound for those still waiting), whatever the length of their trip, and the
+	 * shares if they entered before the scheduled close, with their wait (a lower bound for those still waiting), and the
 	 * facility's {@code censoredMinimumWaits} reach the maximum wait of the evaluation (K8). The queue curve ends at
 	 * {@code endTime}, which is the end of the mobsim in a live run (see {@link MobsimEndTime}).
 	 */
@@ -482,6 +498,14 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		for (Episode e : notBoarded) {
 			boolean inService = e.vehicle != null;
 			double wait = inService ? e.serviceStart - e.entry : endTime - e.entry;
+			PassengerRow.State state = inService ? PassengerRow.State.IN_SERVICE_AT_END : PassengerRow.State.WAITING_AT_END;
+			if (e.afterBoardingClose()) {
+				sink.accept(row(e, wait, Double.NaN, null, state));
+				continue;
+			}
+			if (!inService) {
+				e.facility.recordWait(e.entry, Double.POSITIVE_INFINITY);
+			}
 			e.facility.censoredMinimumWaits.add(wait);
 			// K8: a censored wait counts in the LOS shares as a lower bound; the 60-minute trip rule needs a closed
 			// trip, so it is skipped
@@ -489,8 +513,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			MinuteAccumulator minute = e.facility.minute(minuteOf(e.entry));
 			minute.entriesByGrade[grade.ordinal()]++;
 			minute.maxWait = Math.max(minute.maxWait, wait);
-			sink.accept(row(e, wait, Double.NaN, grade.name(),
-					inService ? PassengerRow.State.IN_SERVICE_AT_END : PassengerRow.State.WAITING_AT_END));
+			sink.accept(row(e, wait, Double.NaN, grade.name(), state));
 		}
 		queued.clear();
 		queuedCompanions.clear();
@@ -532,6 +555,10 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	private void complete(Episode e, double tripDuration) {
 		FacilityState f = e.facility;
 		double wait = e.serviceStart - e.entry;
+		if (e.afterBoardingClose()) {
+			sink.accept(row(e, wait, tripDuration, null, PassengerRow.State.BOARDED));
+			return;
+		}
 		f.waits.add(wait);
 		f.waitsUntilBoarded.add(e.serviceEnd - e.entry);
 		if (!Double.isNaN(e.departure)) {
@@ -561,7 +588,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		StopTemplate stop = e.facility.stop;
 		return new PassengerRow(e.person.toString(), stop.stationId(), stop.routeId(), stop.facilityId().toString(),
 				e.vehicle == null ? null : e.vehicle.toString(), e.entry, e.serviceStart, e.serviceEnd, e.boarded,
-				e.departure, wait, tripDuration, los, state);
+				e.departure, wait, tripDuration, los, state, stop.scheduledBoardingClose());
 	}
 
 	/** Clock minute m covers [60·m, 60·m + 60) s. */
@@ -595,6 +622,10 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		double boarded = Double.NaN;
 		double departure = Double.NaN;
 
+		boolean afterBoardingClose() {
+			return entry >= facility.stop.scheduledBoardingClose();
+		}
+
 		Episode(Id<Person> person, Id<Person> agent, FacilityState facility, double entry, double tripStart) {
 			this.person = person;
 			this.agent = agent;
@@ -603,6 +634,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			this.entry = entry;
 			this.tripStart = tripStart;
 		}
+	}
+
+	private record WaitInterval(double entry, double serviceStart) {
 	}
 
 	private record ChangePoint(double time, int waiting, int inService) {
@@ -634,6 +668,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 	private static final class FacilityState {
 		final StopTemplate stop;
 		final int capacity;
+		final Set<Id<Person>> lateArrivalAgents = new HashSet<>();
+		final List<Double> freeSeatCloses = new ArrayList<>();
+		final List<WaitInterval> waitIntervals = new ArrayList<>();
 
 		int boardings;
 		int alightings;
@@ -675,6 +712,9 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 		}
 
 		void clear() {
+			lateArrivalAgents.clear();
+			freeSeatCloses.clear();
+			waitIntervals.clear();
 			boardings = 0;
 			alightings = 0;
 			waitsOfLongTrips = 0;
@@ -699,6 +739,35 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 			waiting = 0;
 			inService = 0;
 			maxWaiting = 0;
+		}
+
+		void recordEntry(double entry) {
+			addPoint(entry, +1, 0);
+			minute(minuteOf(entry)).queueEntries++;
+		}
+
+		void recordWait(double entry, double serviceStart) {
+			if (entry < serviceStart) {
+				waitIntervals.add(new WaitInterval(entry, serviceStart));
+			}
+		}
+
+		/** Count each close once if it belongs to any [entry, serviceStart), independent of event delivery order. */
+		int freeSeatStopsWithWaiting() {
+			freeSeatCloses.sort(Double::compare);
+			waitIntervals.sort(Comparator.comparingDouble(WaitInterval::entry));
+			int next = 0;
+			int count = 0;
+			double lastStart = Double.NEGATIVE_INFINITY;
+			for (double close : freeSeatCloses) {
+				while (next < waitIntervals.size() && waitIntervals.get(next).entry() <= close) {
+					lastStart = Math.max(lastStart, waitIntervals.get(next++).serviceStart());
+				}
+				if (close < lastStart) {
+					count++;
+				}
+			}
+			return count;
 		}
 
 		MinuteAccumulator minute(int m) {
@@ -866,7 +935,7 @@ public final class CablecarEventsAnalysis implements TransitDriverStartsEventHan
 					waitsOfLongTrips, waitsOfOpenTrips, cabinsLeftWithFreeSeatsWhileWaiting, closedBySharingLimit,
 					boardingVisits == 0 ? Double.NaN : (double) occupancySum / boardingVisits,
 					List.copyOf(censoredMinimumWaits), stats, maxInside, maxOutside,
-					outside.stream().map(iv -> iv[1] - iv[0]).toList());
+					outside.stream().map(iv -> iv[1] - iv[0]).toList(), Set.copyOf(lateArrivalAgents), freeSeatStopsWithWaiting());
 		}
 	}
 }

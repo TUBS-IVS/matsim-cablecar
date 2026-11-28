@@ -321,7 +321,7 @@ class GridKpiTest {
 
 		List<CSVRecord> stats = parse(outputFile("costs", "cablecar_stats.csv"), ";");
 		String header = firstLine(outputFile("costs", "cablecar_stats.csv"));
-		assertThat(header).endsWith(";censored;maxOutside;costPerDay;kWh");
+		assertThat(header).contains(";censored;maxOutside;costPerDay;kWh;");
 		for (int iteration = 0; iteration <= 1; iteration++) {
 			int it = iteration;
 			CSVRecord kpi = stats.get(it);

@@ -72,11 +72,11 @@ class CablecarChartsTest {
 				new IterationKpis(0, List.of(
 						stats(0, "L1", 2400, 0.3, 150, 420, 900, new double[] {0.7, 0.2, 0.1, 0, 0, 0}, 85, 0.12, 1800,
 								Map.of("cablecar", 100, "car", 1500, "pt", 800)),
-						nobody(0)), List.of()),
+						nobody(0)), List.of(), 0),
 				new IterationKpis(1, List.of(
 						stats(1, "L1", 3100, 0.4, 220, 600, 1500, new double[] {0.4, 0.3, 0.1, 0.1, 0.05, 0.05}, 120,
 								0.18, 2600, Map.of("cablecar", 1800, "car", 900)),
-						nobody(1)), List.of()));
+						nobody(1)), List.of(), 0));
 		String dir = utils.getOutputDirectory();
 
 		CablecarCharts.writeStatsCharts(history, spec, name -> dir + name, AnalysisSettings.DEFAULTS);

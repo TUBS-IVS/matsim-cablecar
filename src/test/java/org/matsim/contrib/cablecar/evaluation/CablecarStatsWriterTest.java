@@ -84,7 +84,7 @@ class CablecarStatsWriterTest {
 				"transferShare", "ptTripShare", "waitMean", "waitMedian", "waitP95", "waitMax", "losA", "losB", "losC",
 				"losD", "losE", "losF", "waitsAtLeast20Min", "maxQueue", "worstAreaLos", "cabinRuns", "cabinKm",
 				"cabinHours", "seatKm", "loadFactor", "peakSectionLoad", "peakRoute", "peakSection", "peakHour",
-				"cabinsLeftWithFreeSeatsWhileWaiting", "censored", "maxOutside", "costPerDay", "kWh"));
+				"cabinsLeftWithFreeSeatsWhileWaiting", "censored", "maxOutside", "costPerDay", "kWh", "lateArrivalAgents", "freeSeatStopsWithWaiting", "iterationLateArrivalAgents"));
 		assertThat(r.get("maxOutside")).isEqualTo("4");
 		assertThat(r.get("costPerDay")).isEqualTo("1234.5");
 		assertThat(r.get("kWh")).isEqualTo("-50");
@@ -103,11 +103,11 @@ class CablecarStatsWriterTest {
 		assertThat(CablecarReportWriter.STATION_COLUMNS).startsWith("station", "route", "stopFacility", "boardings")
 				.containsSequence("queueAtPeakHourEnd", "drainMinutes", "censored", "maxOutside", "walkIns",
 						"outsideWaitMean", "outsideWaitMax")
-				.endsWith("maxOutside", "walkIns", "outsideWaitMean", "outsideWaitMax");
+				.endsWith("outsideWaitMax", "lateArrivalAgents", "freeSeatStopsWithWaiting");
 		assertThat(CablecarReportWriter.MINUTE_COLUMNS).containsSequence("losA", "losB", "losC", "losD", "losE", "losF")
 				.endsWith("losF", "waitingInside", "waitingOutside");
 		assertThat(CablecarStatsWriter.STATS_COLUMNS).containsSequence("cabinsLeftWithFreeSeatsWhileWaiting", "censored")
-				.endsWith("censored", "maxOutside", "costPerDay", "kWh");
+				.endsWith("kWh", "lateArrivalAgents", "freeSeatStopsWithWaiting", "iterationLateArrivalAgents");
 	}
 
 	@Test
@@ -147,7 +147,7 @@ class CablecarStatsWriterTest {
 	private static IterationKpis kpis(int iteration, Map<String, Integer> modes) {
 		LineStats l1 = new LineStats(iteration, "L1", 6, 9.0, 0.5, 0.25, 1640 / 6.0, 10.0, 1300.0, 1300.0,
 				new double[] { 4 / 6.0, 1 / 6.0, 0, 0, 1 / 6.0, 0 }, 1, 200, Optional.of(Grade.E), 10, 300.0, 13.9,
-				3000.0, 0.0015, 0.5, "AC", "BC", OptionalInt.of(7), 2, 1, modes, 4, 1234.5, -50.0);
+				3000.0, 0.0015, 0.5, "AC", "BC", OptionalInt.of(7), 2, 1, modes, 4, 1234.5, -50.0, 3, 2);
 		LineStats l2 = new LineStats(iteration, "L2", 0, 0.0, Double.NaN, 0.0, Double.NaN, Double.NaN, Double.NaN,
 				Double.NaN, nan(6), 0, 0, Optional.empty(), 0, 0.0, 0.0, 0.0, Double.NaN, Double.NaN, "", "",
 				OptionalInt.empty(), 0, 0, Map.of());
@@ -155,7 +155,7 @@ class CablecarStatsWriterTest {
 				300.0, 300.0, new double[] { 1, 0, 0, 0, 0, 0 }, 200, Optional.of(Grade.E), 0);
 		StationStats b = new StationStats(iteration, "L1", "AC", "B", facility("cc_B_AC"), 1, 1, 0.5, 1300.0, 1300.0,
 				1300.0, 1300.0, new double[] { 0, 0, 0, 0, 1, 0 }, 1, Optional.empty(), 1);
-		return new IterationKpis(iteration, List.of(l1, l2), List.of(a, b));
+		return new IterationKpis(iteration, List.of(l1, l2), List.of(a, b), 3);
 	}
 
 	private static double[] nan(int n) {

@@ -64,6 +64,7 @@ public final class CablecarServiceIndex {
 	/**
 	 * One stop of a route. The boarding offsets are empty at a stop without boarding.
 	 *
+	 * @param scheduledBoardingClose absolute time of the last scheduled close at this facility, or NaN without a boarding departure
 	 * @param arrivalOffset arrival of the cabin
 	 * @param alightingCloseOffset end of the alighting window
 	 * @param waitingAreaCapacity persons the waiting area holds; empty for no limit (design section 10.1)
@@ -71,7 +72,7 @@ public final class CablecarServiceIndex {
 	 */
 	public record StopTemplate(int index, String stationId, String routeId, Id<TransitStopFacility> facilityId,
 			double arrivalOffset, double alightingCloseOffset, OptionalDouble boardingOpenOffset,
-			OptionalDouble boardingCloseOffset, Optional<ProfileSpec> alightingProfile,
+			OptionalDouble boardingCloseOffset, double scheduledBoardingClose, Optional<ProfileSpec> alightingProfile,
 			Optional<ProfileSpec> boardingProfile, Optional<SharingRule> sharingRule,
 			OptionalDouble waitingAreaSquareMeters, OptionalInt waitingAreaCapacity, double walkInSeconds) {
 	}
@@ -107,6 +108,8 @@ public final class CablecarServiceIndex {
 				if (transitRoute == null) {
 					throw new IllegalStateException("schedule has no transit route " + CablecarIds.route(route.id()));
 				}
+				double lastDeparture = transitRoute.getDepartures().values().stream()
+						.mapToDouble(Departure::getDepartureTime).max().orElse(Double.NaN);
 				List<StopTemplate> stopTemplates = new ArrayList<>();
 				for (int i = 0; i < route.stops().size(); i++) {
 					RouteStop stop = route.stops().get(i);
@@ -121,6 +124,7 @@ public final class CablecarServiceIndex {
 					}
 					StopTemplate template = new StopTemplate(i, stop.stationId(), route.id(),
 							scheduled.getStopFacility().getId(), arrival, arrival + stop.alightingClose(), open, close,
+							close.isPresent() ? lastDeparture + scheduled.getDepartureOffset().seconds() : Double.NaN,
 							stop.alightingProfile().map(spec::profile), stop.boardingProfile().map(spec::profile),
 							stop.sharingRule().map(spec::sharingRule), stop.waitingAreaSquareMeters(),
 							stop.waitingAreaCapacity(), stop.walkInSeconds());

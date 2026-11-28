@@ -49,6 +49,7 @@ import org.matsim.contrib.cablecar.costs.CostModel;
 import org.matsim.contrib.cablecar.examples.CreateCablecarGridExample;
 import org.matsim.contrib.cablecar.io.CablecarWriterXMLv1;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
+import org.matsim.contrib.cablecar.testing.AnalysisFiles;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
@@ -77,6 +78,31 @@ class CablecarReanalysisTest {
 		CablecarReanalysis.reanalyse(run, List.of(0, 1), out);
 
 		assertThat(compare(run, out, "")).isEqualTo(OVER_ITERATION.size() + 2 * FILES_PER_ITERATION);
+	}
+
+	@Test
+	void aLateArrivalAndAnUnservedQueueReproduceTheLiveDiagnosis() throws IOException {
+		Path run = Path.of(utils.getOutputDirectory(), "live");
+		Config config = CreateCablecarGridExample.createConfig(run.toString(), "fixture-6seat.xml");
+		config.controller().setWriteEventsInterval(1);
+		config.qsim().setEndTime(1300);
+		Scenario scenario = CreateCablecarGridExample.createScenario(config);
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 20, 0, 0, "early_");
+		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 1, 60, 0, "late_");
+		SimulationRun.run(scenario, new CablecarModule());
+
+		Path out = Path.of(utils.getOutputDirectory(), "reanalysis");
+		CablecarReanalysis.reanalyse(run, List.of(0), out);
+		Path live = run.resolve("ITERS/it.0");
+		var station = AnalysisFiles.stationsRow(live.resolve("0.cablecar_stations.csv").toString(), "A", "AB");
+		assertThat(station.lateArrivalAgents()).isOne();
+		assertThat(station.censored()).isPositive();
+		assertThat(station.waitMax()).isGreaterThanOrEqualTo(1200);
+		assertSameBytes(run.resolve("cablecar_stats.csv"), out.resolve("cablecar_stats.csv"));
+		for (String name : List.of("stations.csv", "queue_per_minute.csv", "waits.csv", "passengers.csv.gz")) {
+			String file = "0.cablecar_" + name;
+			assertSameBytes(live.resolve(file), out.resolve("it.0").resolve(file));
+		}
 	}
 
 	/**

@@ -61,6 +61,9 @@ public final class WaitBins implements PassengerRowSink {
 
 	@Override
 	public void accept(PassengerRow row) {
+		if (row.afterBoardingClose()) {
+			return;
+		}
 		StopKey stop = new StopKey(row.route(), row.station());
 		if (!stopRank.containsKey(stop)) {
 			throw new NoSuchElementException(
