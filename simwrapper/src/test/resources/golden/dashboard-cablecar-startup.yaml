@@ -96,6 +96,25 @@ layout:
     description: "Yellow: empty. Green: up to half the cabin capacity. Red: more than half. Grey: standing in a station. The legend of the view does not apply to the cabins."
     height: 10.0
     drtTrips: analysis/cablecar/cablecar_vehicles.json.gz
+    backgroundLayers:
+      route:
+        shapes: analysis/cablecar/cablecar_live_route.geojson
+        opacity: 0.6
+        borderWidth: 5
+        borderColor: "#00E5FF"
+      stations:
+        shapes: analysis/cablecar/cablecar_live_stations.geojson
+        fill: "#FF2BD6"
+        borderWidth: 2
+        borderColor: "#FFFFFF"
+        onTop: true
+      labels:
+        shapes: analysis/cablecar/cablecar_live_labels.geojson
+        fill: "#14141F"
+        borderWidth: 1
+        borderColor: "#00E5FF"
+        onTop: true
+        label: name
   live-waiting:
   - type: xytime
     title: "People waiting at the stations, colored by their number"
@@ -320,7 +339,7 @@ layout:
         type: '-'
   stations-los:
   - type: plotly
-    title: "LOS A to F per station, whole day (% of boardings)"
+    title: "LOS A to F per station, whole day (% of assessed queue entries)"
     datasets:
       dataset: analysis/cablecar/cablecar_station_summary.csv
       cablecarstationsummary: analysis/cablecar/cablecar_station_summary.csv
@@ -424,7 +443,7 @@ layout:
     layout:
       barmode: stack
   - type: plotly
-    title: "LOS A to F per station, peak window (60 min) (% of boardings)"
+    title: "LOS A to F per station, peak window (60 min) (% of assessed queue entries)"
     datasets:
       dataset: analysis/cablecar/cablecar_station_summary.csv
       cablecarstationsummary: analysis/cablecar/cablecar_station_summary.csv
@@ -702,7 +721,7 @@ layout:
     xAxisName: Iteration
   convergence-los:
   - type: plotly
-    title: "Share of boardings by level of service, over the iterations (%)"
+    title: "Share of assessed queue entries by level of service, over the iterations (%)"
     datasets:
       dataset: analysis/cablecar/cablecar_history.csv
       cablecarhistory: analysis/cablecar/cablecar_history.csv

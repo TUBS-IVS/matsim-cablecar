@@ -21,6 +21,8 @@ package org.matsim.contrib.cablecar;
 
 import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
 import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
 import org.matsim.contrib.cablecar.costs.CostModule;
 import org.matsim.contrib.cablecar.fare.FareModule;
@@ -30,6 +32,9 @@ import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarSupplyBuilder;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.Controler;
+import org.matsim.vehicles.VehicleCapacity;
+import org.matsim.vehicles.VehicleType;
+import org.matsim.vehicles.Vehicles;
 
 /**
  * The convenience helper of a runner, like {@code DrtControlerCreator}: {@link #install} puts everything a run with cable cars
@@ -39,7 +44,38 @@ import org.matsim.core.controler.Controler;
  */
 public final class Cablecar {
 
+	private static final Logger LOG = LogManager.getLogger(Cablecar.class);
+
 	private Cablecar() {
+	}
+
+	/**
+	 * Scales the passenger places of original transit vehicles in memory. Call once after loading the vehicles and
+	 * before adding the cable cars. Set the sample size in the config separately for demand and fare reporting.
+	 * The nearest total capacity (at least one for a usable type) is split in the original proportions, with ties
+	 * going to seats.
+	 */
+	public static void scaleTransitVehicleCapacities(Vehicles vehicles, double sampleSize) {
+		if (!CablecarConfigGroup.isValidSampleSize(sampleSize)) {
+			throw new IllegalArgumentException("sampleSize must lie in [" + CablecarConfigGroup.MIN_SAMPLE_SIZE + ", 1], but is " + sampleSize);
+		}
+		if (sampleSize == 1) {
+			return;
+		}
+		for (VehicleType type : vehicles.getVehicleTypes().values()) {
+			VehicleCapacity capacity = type.getCapacity();
+			long total = (long) capacity.getSeats() + capacity.getStandingRoom();
+			if (total == 0) {
+				LOG.warn("Sample {}: vehicle type {} has no seats and no standing room left", sampleSize, type.getId());
+				continue;
+			}
+			long places = Math.max(1, Math.round(total * sampleSize));
+			int seats = (int) ((places * capacity.getSeats() + total / 2) / total);
+			LOG.info("Sample {}: vehicle type {} seats {} -> {}, standing room {} -> {}", sampleSize, type.getId(),
+				capacity.getSeats(), seats, capacity.getStandingRoom(), places - seats);
+			capacity.setSeats(seats);
+			capacity.setStandingRoom((int) (places - seats));
+		}
 	}
 
 	/**

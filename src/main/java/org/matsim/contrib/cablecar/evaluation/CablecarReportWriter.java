@@ -49,7 +49,7 @@ public final class CablecarReportWriter {
 			"areaPerPersonAtPeak", "areaLos", "nominalMu", "achievedPeakMu", "seatUtilisation",
 			"cabinsLeftWithFreeSeatsWhileWaiting", "closedBySharingLimit", "meanOccupancyAtDeparture",
 			"queueAtPeakHourEnd", "drainMinutes", "censored", "maxOutside", "walkIns", "outsideWaitMean",
-			"outsideWaitMax" };
+			"outsideWaitMax", "lateArrivalAgents", "freeSeatStopsWithWaiting" };
 
 	static final String[] MINUTE_COLUMNS = { "station", "route", "minute", "queueEntries", "servicesStarted", "rho",
 			"meanWaiting", "maxWaiting", "waitingAtEnd", "meanInService", "meanWait", "maxWait", "waitsAtLeast20Min",
@@ -57,7 +57,7 @@ public final class CablecarReportWriter {
 
 	static final String[] PASSENGER_COLUMNS = { "person", "station", "route", "stopFacility", "vehicle", "queueEntry",
 			"serviceStart", "serviceEnd", "boarded", "cabinDeparture", "wait", "tripDuration", "los", "state", "censored",
-			"feeder", "feederVehicle", "feederLeft" };
+			"scheduledBoardingClose", "afterBoardingClose", "feeder", "feederVehicle", "feederLeft" };
 
 	private CablecarReportWriter() {
 	}
@@ -108,6 +108,8 @@ public final class CablecarReportWriter {
 				row.add(m.walkIns());
 				row.add(Csv.number(mean(m.outsideWaits())));
 				row.add(Csv.number(m.outsideWaits().stream().mapToDouble(Double::doubleValue).max().orElse(Double.NaN)));
+				row.add(m.lateArrivalAgents().size());
+				row.add(m.freeSeatStopsWithWaiting());
 				out.printRecord(row);
 			}
 		} catch (IOException ex) {
@@ -204,7 +206,7 @@ public final class CablecarReportWriter {
 					printer.printRecord(r.person(), r.station(), r.route(), r.stopFacility(), r.vehicle() == null ? "" : r.vehicle(),
 							Csv.number(r.queueEntry()), Csv.number(r.serviceStart()), Csv.number(r.serviceEnd()), Csv.number(r.boarded()),
 							Csv.number(r.cabinDeparture()), Csv.number(r.waitTime()), Csv.number(r.tripDuration()),
-							r.los() == null ? "" : r.los(), r.state().name(), r.censored(),
+							r.los() == null ? "" : r.los(), r.state().name(), r.censored(), Csv.number(r.scheduledBoardingClose()), r.afterBoardingClose(),
 							feeder.category(), feeder.vehicle() == null ? "" : feeder.vehicle().toString(), Csv.number(feeder.left()));
 				}
 			} catch (IOException ex) {

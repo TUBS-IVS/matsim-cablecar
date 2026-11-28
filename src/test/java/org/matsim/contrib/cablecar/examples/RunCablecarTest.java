@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
@@ -47,7 +48,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.application.MATSimApplication;
+import org.matsim.contrib.cablecar.Cablecar;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.costs.CostModel;
+import org.matsim.contrib.cablecar.costs.CostParametersReader;
+import org.matsim.contrib.cablecar.costs.TransitOperationAnalysis.LineOperation;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification;
 import org.matsim.contrib.cablecar.supply.CablecarIds;
 import org.matsim.contrib.cablecar.supply.CablecarValidationException;
@@ -55,6 +60,7 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.config.groups.ControllerConfigGroup.CompressionType;
 import org.matsim.core.controler.OutputDirectoryHierarchy.OverwriteFileSetting;
+import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.pt.config.TransitConfigGroup.TransitRoutingAlgorithmType;
 import org.matsim.vehicles.VehicleType;
@@ -536,6 +542,48 @@ class RunCablecarTest {
 	}
 
 	// --- fix round 1 ---------------------------------------------------------------------------------------------------------
+
+	@Test
+	void aSampleScalesBusDemandAndRevenueInBothVariants() {
+		LineOperation bus = new LineOperation("bus", "Line1", 20, 2, 1, 10, 25);
+		var costs = CostParametersReader.readDefaults();
+		for (String[] options : List.of(args("--sample", "0.1"), args("--sample", "0.1", "--no-cablecar"))) {
+			Scenario scenario = Probe.scenario(false, options);
+			var spec = (CablecarSpecification) scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME);
+			double fraction = ConfigUtils.addOrGetModule(scenario.getConfig(), CablecarConfigGroup.class).getSampleSize();
+			var model = new CostModel(costs, spec, scenario.getNetwork(), scenario.getTransitSchedule(),
+				scenario.getTransitVehicles(), fraction);
+			var result = model.compute(List.of(bus), Map.of(), List.of(), Map.of("Line1", 20.0));
+			assertThat(result.lines()).filteredOn(e -> e.operation().lineId().equals("Line1")).singleElement().satisfies(e -> {
+				assertThat(e.operation().passengers()).isEqualTo(100);
+				assertThat(e.operation().passengerKm()).isEqualTo(250);
+				assertThat(e.costs().fareRevenue()).isEqualTo(200);
+				assertThat(e.operation().vehicleKm()).isEqualTo(20);
+				assertThat(e.operation().vehicleHours()).isEqualTo(2);
+				assertThat(e.costs().total()).isEqualTo(model.bus(bus, costs.busType("diesel40ft_US"), 20).total());
+			});
+		}
+	}
+
+	@Test
+	void capacitySharesAreApportionedWithinTheRoundedTotal() {
+		for (int[] example : List.of(new int[]{38, 52, 4, 5}, new int[]{5, 5, 1, 0},
+				new int[]{0, 20, 0, 2}, new int[]{0, 0, 0, 0}, new int[]{0, 1, 0, 1})) {
+			Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+			var vehicles = scenario.getTransitVehicles();
+			var bus = vehicles.getFactory().createVehicleType(Id.create("citybus-" + example[0] + "-" + example[1], VehicleType.class));
+			vehicles.addVehicleType(bus);
+			var capacity = bus.getCapacity();
+			capacity.setSeats(example[0]);
+			capacity.setStandingRoom(example[1]);
+			Cablecar.scaleTransitVehicleCapacities(vehicles, 1);
+			assertThat(capacity.getSeats()).isEqualTo(example[0]);
+			assertThat(capacity.getStandingRoom()).isEqualTo(example[1]);
+			Cablecar.scaleTransitVehicleCapacities(vehicles, 0.1);
+			assertThat(capacity.getSeats()).isEqualTo(example[2]);
+			assertThat(capacity.getStandingRoom()).isEqualTo(example[3]);
+		}
+	}
 
 	@Test
 	void anOverrideThatAnOptionWouldReplaceIsRejected() {

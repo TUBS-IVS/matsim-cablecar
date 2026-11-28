@@ -90,7 +90,7 @@ run --output out --iterations 100 --sample 0.1
 | `analysis` | boolean | `true` | Switch the whole cable car analysis on or off. |
 | `raptorOccupancyFix` | boolean | `true` | Works around a known MATSim bug; leave it on. |
 | `outsideWaitingUtilsPerHour` | number | `0` | Score per hour for each person who waits outside a full waiting area; 0 switches it off. |
-| `sampleSize` | number, 0.001 to 1 | `1` | The share of the population you simulate; the cable car is scaled up to full size. |
+| `sampleSize` | number, 0.001 to 1 | `1` | The simulated population share. It determines cable car companions and the expansion of bus boardings, bus passenger-kilometres and fare revenue to full demand, including in runs without a cable car. |
 | `costsFile` | string | `none` | Path to your own cost file, relative to the config file. |
 | `autoAreaPerPersonSquareMeters` | number, above 0 | `0.3` | Waiting area per person that sets the capacity when a stop says `waitingAreaCapacity="auto"`. |
 | `writePassengerFile` | boolean | `true` | Write `cablecar_passengers.csv.gz` in the iterations that write analysis files. |
@@ -182,7 +182,7 @@ The parameter set `dashboard` holds the settings of the SimWrapper dashboard ([D
 | `flowMapZoom` | int, 1 to 22 | `11` | Zoom of the flow map of the Riders tab. |
 | `waitingRadiusMeters` | number, 5 to 50 | `50` | Radius in meters of the dots of the waiting points of the Live tab. |
 | `waitingBreakpoints` | 3 numbers, ascending | `1,5,20` | The numbers of waiting people at which the color of a waiting point changes. |
-| `cablecarColor` | `#RRGGBB` | `#00E5FF` | Color of the cable car in the pt network view of the Live tab. |
+| `cablecarColor` | `#RRGGBB` | `#00E5FF` | Color of the cable car in the pt network view of the Live tab, and of the route and the name plates' border in its cabin view. |
 | `otherPtColor` | `#RRGGBB` | `#888888` | Color of the other pt lines in the same view. |
 
 Details:
@@ -269,7 +269,7 @@ The contrib reads these keys of other MATSim modules and never changes them sile
 | `global.randomSeed` | Seed of the keyed service time draws and of the sample of `--sample`. |
 | `global.coordinateSystem` | Places the geometry on the map; if it cannot be transformed to WGS84, the cable car file needs a `geoAnchor`. |
 | `qsim.startTime`, `qsim.endTime` | The start is checked against the first cabin arrival; the end closes the iteration of the reanalysis. |
-| `qsim.flowCapacityFactor`, `qsim.storageCapacityFactor` | Should equal `cablecar.sampleSize`; the option `--sample` sets all three, but with `--no-cablecar` only the two QSim factors (there is no cable car group, so `cablecar.sampleSize` stays as it is). |
+| `qsim.flowCapacityFactor`, `qsim.storageCapacityFactor` | Should equal `cablecar.sampleSize`. The option `--sample` sets all three, including with `--no-cablecar`. |
 | `transitRouter.additionalTransferTime`, `transitRouter.maxBeelineWalkConnectionDistance` | The shortest walk time and the radius of the transfers at stations that have access or egress times. The radius is also that of the feeder stops of the stop charts and `cablecar_feeder_arrivals.csv`, which add no parameter. |
 | `routing` walk parameters (`teleportedModeSpeed`, `beelineDistanceFactor` of `transit_walk`, `non_network_walk` or `walk`) | The walk speed of the same station transfers. |
 | `swissRailRaptor.useCapacityConstraints` | Capacity learning; needs `cablecar.sampleSize` 1 and decides whether `raptorOccupancyFix` acts. |
@@ -515,7 +515,7 @@ The cable car file of the grid example, the main resource `src/main/resources/ca
 - The section `AB` has a geometry: station A, a point with height 112 and a tower of height 30 on it, station B. The geometry starts at the `from` station and ends at the `to` station.
 - The section `BC` has no geometry. It is a straight, schematic line between its stations, and no towers are invented.
 - Heights are never invented: an alignment has heights only if every vertex of the section, the stations included, has one. Here `AB` has, `BC` has not.
-- The geometry is for display only. `travelTimeSeconds` is always given, and `distanceMeters` is given or defaults to the straight line between the stations. Neither is taken from the geometry.
+- With an explicit `travelTimeSeconds`, the geometry is for display only. The network link uses `distanceMeters` or defaults to the straight-line distance between the stations.
 
 ### Structure and order
 
@@ -624,7 +624,7 @@ A line may name a `technology`, which fills in what the file leaves out. The fil
 
 For MDG (*C* = 8) the first stop boards 0 to 16 with the rope at 20, a middle stop alights 0 to 10 and boards 10 to 26 with the rope at 30. With a 6-seat cabin type on MDG, boarding is 12 s and alighting 8 s. The `ropeCoupling` of a stop is its boarding close plus the coupling, also when `boardingClose` is given. Every middle stop of a technology line boards and alights; a middle stop that only lets people out or in needs explicit attributes. Explicit stop attributes override the windows one by one. A technology whose profile has no finite maximum, or that gives no profile, cannot give windows (`TECHNOLOGY`).
 
-**Travel time.** `travelTimeSeconds` may be left out on a technology line. It is ceil(distance / rope speed), where the distance is `distanceMeters`, else the length of the geometry, else the straight line between the stations. An explicit `travelTimeSeconds` on a line whose technology gives a rope speed must lie within 1 s of distance / rope speed, with the same distance (`TRAVEL_TIME`); the message names the fitting time. Without this rule the timetable would use the time and the energy the rope speed, and lowering `ropeSpeedMps` for a slower variant would change only the energy. A line without a technology, or whose technology gives no rope speed, is not checked. A reanalysis of an older run does not validate: the cost model warns about such a section and costs the energy at the rope speed of the technology.
+**Travel time.** `travelTimeSeconds` may be left out on a technology line. It is ceil(distance / rope speed), where the distance is `distanceMeters`, else the 2-D length of the geometry, else the straight line between the stations. The resolved section records this distance for the network link and distance-based costs. An explicit `travelTimeSeconds` on a line whose technology gives a rope speed must lie within 1 s of distance / rope speed, with the same distance (`TRAVEL_TIME`); the message names the fitting time. Without this rule the timetable would use the time and the energy the rope speed, and lowering `ropeSpeedMps` for a slower variant would change only the energy. A line without a technology, or whose technology gives no rope speed, is not checked. A reanalysis of an older run does not validate: the cost model warns about such a section and costs the energy at the rope speed of the technology.
 
 **Cabins.** A line may give `cabins`, the number of cabins on the rope, instead of the headways of its routes. The round trip is the sum over the routes of the line of the arrival offset of the last stop; a line with a single route counts that route twice, because its cabins come back on the same rope. The dwell and rope coupling at the first stop of each route are already in that offset, and a cabin's arrival at the last stop of one route is its arrival at the first stop of the reverse route, so nothing is added for the turn. The headway is ceil(round trip / `cabins`) and is the same for all routes of the line. `cabins` is resolved into the headway and does not appear in `output_cablecar.xml`.
 

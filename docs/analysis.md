@@ -32,7 +32,11 @@ The trajectories are described in [Visualization](visualization.md#cabin-traject
 - **Trip.** A companion's trip starts and ends with its agent's trip. If the agent's trip ends before the companion boards (the group was split over two cabins), the companion's trip ends there too.
 - **Id.** A companion's row in `cablecar_passengers.csv.gz` has its own id `<agentId>#c<k>`. The id carries no leg, so an agent that comes back to a station while a companion of its earlier leg still waits there has two companions with one id. The companion events and `COMPANIONS_JOINED` therefore carry the attribute `leg`, the agent's leg index, and the analyses match companions by id and `leg`. Events without `leg` (written before it existed) are matched by id alone.
 
-A wait enters the statistics of its queue-entry minute when its trip ends. People still waiting or in service at the end of the iteration are censored. They are reported with their minimum wait so far and never dropped: end of the iteration minus queue entry for a person still waiting, and the exact service start minus queue entry for a person in service at the end. The end of the iteration is the end of the mobsim, the simulation time of `MobsimBeforeCleanupEvent`, not the last event. A censored person enters `waitMax` and the LOS shares of the station and the line with that minimum wait, as a lower bound, whatever the length of the trip: the 60-minute trip rule needs a closed trip, so it is skipped for them. The means, medians, percentiles and the minute columns of the waits stay those of the boarded passengers.
+**Last scheduled boarding close.** Each boarding facility has its own cutoff, the last scheduled MATSim departure of its route plus the departure offset at that stop. The actual queue entry must be strictly earlier to count towards the operational queue, waiting times and LOS. This applies to station and line figures, the peak-hour window, area occupancy, minute profiles and wait bins. If all entries are late, the wait and area grades and LOS shares are empty. Observed boardings, alightings and cabin occupancy still describe actual vehicle use.
+
+Entries at or after the cutoff appear in the passenger file with an empty LOS. The iteration history counts distinct real agents who arrived late. In a sample, each affected agent counts once regardless of group size. For a positive count, the passenger ID, route and queue-entry time identify the event for tracing the trip and any feeder connection. The target for the final iteration of the 500-iteration Sioux Falls study is zero affected agents.
+
+Each operational wait contributes to its queue-entry minute. For boarded passengers, the trip end determines whether the wait is eligible for LOS. For someone still waiting when the mobsim ends, the elapsed time since queue entry gives a lower bound. For someone already in service, the service start fixes the wait. Both cases contribute to the station and line maximum wait and LOS shares, even if the final cabin has already closed. The analysis uses the simulation time of the `MobsimBeforeCleanupEvent` as its end time. Means, medians and percentiles use completed boardings.
 
 **Events out of order (K7).** The analysis expects the events in time order, as the events manager of a run delivers them. An event whose minute is already closed (the minute ends at or before the last event time minus the longest boarding window and one second) is counted as late and still handled: its queue entry, its service and its wait count in their own minutes, and no trip is left open. Only its change of the queue curve, if the curve is already integrated past its time, counts from the time the curve has reached, in that minute. Every iteration with such events logs one warning with the late events among all events, the queue changes counted later than their time, and the unmatched events. The grid test runs have none.
 
@@ -62,11 +66,13 @@ One row per stop facility:
 | `achievedPeakMu` | Largest number of boardings started in one minute. |
 | `seatUtilisation` | `meanOccupancyAtDeparture` / capacity. |
 | `cabinsLeftWithFreeSeatsWhileWaiting` | Visits closed with `stillWaiting > 0` and `occupancy < capacity`. At parallel-boarding stops `stillWaiting` also counts people already in service with another cabin. |
+| `lateArrivalAgents` | Distinct real agents entering this facility at or after its last scheduled boarding close. |
+| `freeSeatStopsWithWaiting` | Boarding visits closing below capacity with at least one operational passenger in the interval [queue entry, individual service start). A passenger whose service in a parallel cabin has already started is in service. Someone still waiting can count at several closes. |
 | `closedBySharingLimit` | Visits closed with reason `SHARING_LIMIT`. |
 | `meanOccupancyAtDeparture` | Mean `occupancy` of the visit-closed events, at stops that board. |
 | `queueAtPeakHourEnd` | People waiting at the end of the last peak-hour minute; empty without a queue. |
 | `drainMinutes` | Minutes from that minute to the first minute that ends with nobody waiting; empty if the queue never empties or there is no queue. |
-| `censored` | People still waiting or in service at the end. |
+| `censored` | People who entered before the scheduled close and were still waiting or in service at the end. |
 | `maxOutside` | Most people waiting outside a full waiting area at once; 0 without a `waitingAreaCapacity`. |
 | `walkIns` | People who waited outside and walked in; 0 without a limit. |
 | `outsideWaitMean`, `outsideWaitMax` | Mean and maximum time of the walk-ins outside, in seconds (`virtualTime` − `outsideSince` of the `WALKED_IN` event); empty without a walk-in. |
@@ -115,6 +121,8 @@ One row per completed or censored boarding (not written with `cablecar.writePass
 | `los` | Flesser grade of the wait; for boarded passengers of trips under 60 min and for censored people. |
 | `state` | `BOARDED`, `WAITING_AT_END` or `IN_SERVICE_AT_END`. |
 | `censored` | `true` for `WAITING_AT_END` and `IN_SERVICE_AT_END` (the wait is a minimum), else `false`. |
+| `scheduledBoardingClose` | Last scheduled boarding close at this facility, in simulation seconds. |
+| `afterBoardingClose` | True when queue entry is at or after that close. The row has no LOS and its wait is excluded from operational measures. |
 | `feeder` | How the person came to the queue: the transit line of the nearest transit ride before it in the same trip, otherwise the mode of the leg directly before it (normally `walk`). `unknown` if the queue entry has no open trip, if the trip has no leg before the cable car leg, or, for a companion, if the agent had no queue entry at that stop in the trip. For a boarded passenger this is the access category of the ride. |
 | `feederVehicle` | The transit vehicle of that ride; empty unless `feeder` is a transit line. |
 | `feederLeft` | Time the person left that vehicle, in seconds; empty unless `feeder` is a transit line. |
@@ -166,8 +174,10 @@ One row per iteration and line:
 | `cabinRuns`, `cabinKm`, `cabinHours`, `seatKm` | Operation of the day. |
 | `loadFactor` | Passenger-km divided by seat-km. |
 | `peakSectionLoad`, `peakRoute`, `peakSection`, `peakHour` | The peak section load ratio, its route (the direction), its section id and the start of its hour (`HH:MM:SS`). If every section load of the line is 0, the ratio is 0 and route, section and hour are empty. |
-| `cabinsLeftWithFreeSeatsWhileWaiting` | Sum over the line's facilities, as in `cablecar_stations.csv`. |
-| `censored` | People still waiting or in service at the end. |
+| `cabinsLeftWithFreeSeatsWhileWaiting`, `freeSeatStopsWithWaiting` | Sum of each visit count over the line's facilities, as in `cablecar_stations.csv`. |
+| `lateArrivalAgents` | Distinct real agents with a late entry on this line in this iteration. |
+| `iterationLateArrivalAgents` | Distinct affected real agents across all lines, repeated on each line row of the iteration. |
+| `censored` | People who entered before the scheduled close and were still waiting or in service at the end. |
 | `maxOutside` | Highest `maxOutside` of the line's facilities; 0 without a waiting area limit. |
 | `costPerDay` | Total cost of the line and simulated day in USD (capital, staff, maintenance, insurance, energy and overhead, see [Costs](costs.md#the-cost-model)). |
 | `kWh` | Electric energy of the line and day, signed (a net feed-in is negative), from the energy model. |
@@ -185,7 +195,7 @@ One row per iteration and stop facility. It has no chart.
 | `losA` … `losF` | LOS shares (0–1), censored people included. |
 | `maxQueue` | `maxWaiting` of the facility. |
 | `areaLos` | Flesser grade of the waiting area per person; empty without a waiting area. |
-| `censored` | People still waiting or in service at the end. |
+| `censored` | People who entered before the scheduled close and were still waiting or in service at the end. |
 
 ### `cablecar_mode_shift.csv`
 
@@ -393,7 +403,7 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 ## Comparison with Flesser, Shalaby & Friedrich (2024)
 
 - Flesser's W = (L₀ + L)/μ is an aggregate queue measure. The report shows individual waits instead. The two are related but not the same quantity.
-- The paper states its LOS classes for trips shorter than 60 min. The LOS shares and counts therefore include only those trips. Waits of longer trips and of trips still open at the end are counted separately.
+- The paper states its LOS classes for trips shorter than 60 min. Completed boardings contribute to LOS shares and counts when the trip is shorter than 60 min. Operational entries still waiting or in service at the end contribute their observed wait, as described above.
 - The required area uses the exact maximum queue from the events. The paper works with one-minute values, so its maximum, and with it its area, can be lower.
 
 ## Flesser level of service
@@ -434,11 +444,11 @@ The required area is the LOS D bound, by default 0.30 m² per person, times the 
 
 ### Trips under 60 minutes
 
-The paper states its waiting-time classes for trips shorter than 60 min. The analysis therefore tags each wait with the duration of its trip, from the end of the previous activity to the start of the next one, with `pt interaction` activities ignored. Only waits of trips under 60 min enter the LOS shares, the LOS counts per minute and the `los` column of the passengers file. Waits of trips of 60 min or more are counted in `longTrips`. Waits of trips that are still open at the end of the iteration, or whose start is unknown, are counted in `openTrips`.
+The paper states its waiting-time classes for trips shorter than 60 min. The analysis therefore tags each wait with the duration of its trip, from the end of the previous activity to the start of the next one, with `pt interaction` activities ignored. Among completed boardings, waits on trips under 60 min enter the daily and peak-hour LOS shares, the minute counts and the passenger grade. Operational entries still waiting or in service at the end also enter these measures with their observed wait. Entries at or after the scheduled close receive no grade. Waits of trips of 60 min or more are counted in `longTrips`. Waits of trips that are still open at the end of the iteration, or whose start is unknown, are counted in `openTrips`.
 
 ### The 20-minute benchmark
 
-The paper takes LOS D, a maximum wait of 20 min, as its benchmark (p. 5). `waitsAtLeast20Min` counts the waits of 20 min or more: over all boarded passengers in `cablecar_stations.csv`, and per queue-entry minute in `cablecar_queue_per_minute.csv`. The per-minute columns `meanWait`, `maxWait` and `losA` … `losF` are the agent-based counterpart of the W curves in the paper's Figures 3 and 4.
+The paper takes LOS D, a maximum wait of 20 min, as its benchmark (p. 5). `waitsAtLeast20Min` counts the waits of 20 min or more: over boarded passengers whose queue entry preceded the scheduled close in `cablecar_stations.csv`, and per queue-entry minute in `cablecar_queue_per_minute.csv`. The per-minute columns `meanWait`, `maxWait` and `losA` … `losF` are the agent-based counterpart of the W curves in the paper's Figures 3 and 4.
 
 ### Where the grades are
 
@@ -446,9 +456,9 @@ The paper takes LOS D, a maximum wait of 20 min, as its benchmark (p. 5). `waits
 |---|---|
 | `cablecar_stations.csv` | `losA` … `losF` (shares of the day), `peakLosA` … `peakLosF` (shares of the peak hour), `areaLos`, `waitsAtLeast20Min`, `longTrips`, `openTrips`, `requiredArea` |
 | `cablecar_queue_per_minute.csv` | `losA` … `losF` (counts per queue-entry minute), `waitsAtLeast20Min` |
-| `cablecar_passengers.csv.gz` | `los` (the grade of each boarded passenger's wait) |
+| `cablecar_passengers.csv.gz` | `los` (grade of an eligible wait, including the lower bound for a person still waiting) |
 
-The peak hour of a facility is its 60-minute window with the most queue entries (`cablecar.evaluation.peakWindowMinutes` sets another length; the columns keep their names). The stations file gives the LOS shares for the whole day and for the peak hour, the queue at the end of the peak hour and the minutes until the queue first empties.
+The peak hour of a facility is its 60-minute window with the most operational queue entries (`cablecar.evaluation.peakWindowMinutes` sets another length; the columns keep their names). The stations file gives the LOS shares for the whole day and for the peak hour, the queue at the end of the peak hour and the minutes until the queue first empties.
 
 ## Reading the results (Sioux Falls study)
 

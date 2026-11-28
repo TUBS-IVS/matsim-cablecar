@@ -96,7 +96,7 @@ class CompanionAnalysisTest {
 		Id<TransitStopFacility> b = facility("cc_AB_B");
 		String cabin = "cc_AB_0";
 		Id<Person> p1 = person("p1");
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat.xml")), AnalysisSettings.DEFAULTS);
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat-long.xml")), AnalysisSettings.DEFAULTS);
 		List<PassengerRow> rows = new ArrayList<>();
 		analysis.startIteration(0, rows::add);
 		process(analysis,
@@ -153,7 +153,7 @@ class CompanionAnalysisTest {
 		Id<TransitStopFacility> a = facility("cc_AB_A");
 		Id<TransitStopFacility> b = facility("cc_AB_B");
 		Id<Person> p1 = person("p1");
-		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat.xml")), AnalysisSettings.DEFAULTS);
+		CablecarEventsAnalysis analysis = new CablecarEventsAnalysis(index(scenario("fixture-6seat-long.xml")), AnalysisSettings.DEFAULTS);
 		List<PassengerRow> rows = new ArrayList<>();
 		analysis.startIteration(0, rows::add);
 		process(analysis,

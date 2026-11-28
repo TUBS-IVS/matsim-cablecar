@@ -94,8 +94,8 @@ public class RunCablecar extends MATSimApplication {
 	private String plans;
 
 	@CommandLine.Option(names = "--sample", paramLabel = "<f>", description = "Run a population sample f in [0.001, 1]: keeps a person with"
-		+ " a keyed draw on global.randomSeed, sets the flow and storage capacity factors and cablecar.sampleSize to f, scales the seats"
-		+ " and standing room of the transit vehicle types by f (rounded, at least 1) and, below 1, switches"
+		+ " a keyed draw on global.randomSeed, sets the flow and storage capacity factors and cablecar.sampleSize to f, scales the total capacity"
+		+ " of the transit vehicles by f (rounded, at least one place for a usable type) and, below 1, switches"
 		+ " swissRailRaptor.useCapacityConstraints off unless --config: sets it.")
 	private Double sample;
 

@@ -475,6 +475,7 @@ public final class CablecarPresets {
 
 		private Section expandSection(RawSection s, Technology tech, String where) {
 			double time;
+			OptionalDouble distanceMeters = s.distanceMeters();
 			if (s.travelTimeSeconds().isPresent()) {
 				time = s.travelTimeSeconds().getAsDouble();
 			} else if (tech == null) {
@@ -484,9 +485,11 @@ public final class CablecarPresets {
 						+ "' gives no ropeSpeedMps");
 				time = 0;
 			} else {
-				time = ceil(distance(s, where) / tech.ropeSpeedMps().getAsDouble());
+				double length = distance(s, where);
+				distanceMeters = OptionalDouble.of(length);
+				time = ceil(length / tech.ropeSpeedMps().getAsDouble());
 			}
-			return new Section(s.id(), s.fromStation(), s.toStation(), time, s.distanceMeters(), s.geometry());
+			return new Section(s.id(), s.fromStation(), s.toStation(), time, distanceMeters, s.geometry());
 		}
 
 		/** The distance of a section: distanceMeters, else the geometry length, else the beeline. */

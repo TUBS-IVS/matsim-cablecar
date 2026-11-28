@@ -337,9 +337,50 @@ class CablecarDashboardTest {
 
 		CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--out", out.toString(), "--iteration", "0" });
 
-		assertCopiesAreOfIteration(run, out.resolve("analysis/cablecar"), 0, 1);
+		Path data = out.resolve("analysis/cablecar");
+		assertCopiesAreOfIteration(run, data, 0, 1);
+		assertThat(DashboardData.read(data.resolve(DashboardData.KPI_TILES)))
+			.contains(Map.of("title", "Rides a day", "value", "8"));
+		assertThat(DashboardData.read(data.resolve(DashboardData.LINE_KPIS))).singleElement()
+			.satisfies(row -> assertThat(row).containsEntry("line", "L1").containsEntry("rides", "8"));
+		var history = DashboardData.read(data.resolve(DashboardData.HISTORY));
+		assertThat(history).extracting(row -> row.get("iteration")).containsExactly("0", "1");
+		assertThat(history).extracting(row -> row.get("rides")).containsExactly("8", "5");
+		for (var row : history) {
+			String it = row.get("iteration");
+			var costs = DashboardData.read(run.resolve("ITERS/it." + it + "/" + it + ".cablecar_costs.csv"));
+			assertThat(Double.parseDouble(row.get("costPerDay")))
+				.isCloseTo(Double.parseDouble(costs.getFirst().get("total")), within(0.00005));
+		}
 		assertThatThrownBy(() -> CablecarDashboardCli.main(new String[] { "--run", run.toString(), "--out", out.toString(),
 			"--iteration", "2" })).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("iteration 2");
+	}
+
+	@Test
+	void theHighestLineP95AndMissingStationGradesReachTheDashboard() throws IOException {
+		Path run = Path.of(utils.getOutputDirectory());
+		Path it = Files.createDirectories(run.resolve("ITERS/it.0"));
+		Files.writeString(it.resolve("0.cablecar_stations.csv"), """
+			station;route;boardings;alightings;losA;peakLosA;areaLos
+			A;AB;0;1;;;
+			B;BA;1;0;0;1;B
+			""");
+		Files.writeString(run.resolve("cablecar_stats.csv"), """
+			iteration;line;rides;waitP95;cabinRuns;peakHour;maxQueue
+			0;L1;8;60;4;09:00;2
+			0;L2;2;240;2;09:00;1
+			1;L1;5;30;4;09:00;1
+			""");
+
+		Path out = run.resolve("dashboard");
+		DashboardData.write(new RunFiles(run, run), out);
+		assertThat(DashboardData.read(out.resolve(DashboardData.KPI_TILES)))
+			.contains(Map.of("title", "Highest line P95 wait (s)", "value", "240.0"));
+		assertThat(DashboardData.read(out.resolve(DashboardData.HISTORY)))
+			.extracting(row -> row.get("waitP95")).containsExactly("240", "30");
+		assertThat(DashboardData.read(out.resolve(DashboardData.STATION_SUMMARY))).satisfiesExactly(
+			row -> assertThat(row).containsEntry("losA", "").containsEntry("peakLosA", "").containsEntry("areaLos", ""),
+			row -> assertThat(row).containsEntry("losA", "0.0").containsEntry("peakLosA", "100.0").containsEntry("areaLos", "B"));
 	}
 
 	/**
@@ -639,6 +680,91 @@ class CablecarDashboardTest {
 		for (Map<String, String> flow : flows) {
 			assertThat(ids).contains(flow.get("from"), flow.get("to"));
 		}
+	}
+
+	/**
+	 * The cabin animation draws the route, the stations as discs and a name plate right of each station as background
+	 * layers: the viewer has no point size or text offset, so all three are shapes in meters.
+	 */
+	@Test
+	void theLiveViewDrawsTheRouteTheStationsAndANamePlateRightOfEach() throws IOException {
+		Path run = gridRun("livemap");
+		CablecarDashboardCli.write(run, run);
+		Path dir = run.resolve("analysis/cablecar");
+		YAMLMapper mapper = new YAMLMapper();
+
+		JsonNode geometry = mapper.readTree(dir.resolve(DashboardData.MAP_GEOJSON).toFile());
+		List<JsonNode> stations = new ArrayList<>();
+		int sections = 0;
+		for (JsonNode f : geometry.get("features")) {
+			if ("Point".equals(f.get("geometry").get("type").asText())) {
+				stations.add(f);
+			} else {
+				sections++;
+			}
+		}
+		assertThat(stations).isNotEmpty();
+
+		JsonNode route = mapper.readTree(dir.resolve(DashboardData.LIVE_ROUTE).toFile()).get("features");
+		assertThat(route).hasSize(sections)
+			.allSatisfy(f -> assertThat(f.get("geometry").get("type").asText()).isEqualTo("LineString"));
+
+		JsonNode discs = mapper.readTree(dir.resolve(DashboardData.LIVE_STATIONS).toFile()).get("features");
+		JsonNode plates = mapper.readTree(dir.resolve(DashboardData.LIVE_LABELS).toFile()).get("features");
+		assertThat(discs).hasSize(stations.size());
+		assertThat(plates).hasSize(stations.size());
+		for (int i = 0; i < stations.size(); i++) {
+			JsonNode station = stations.get(i);
+			double lon = station.get("geometry").get("coordinates").get(0).asDouble();
+			double lat = station.get("geometry").get("coordinates").get(1).asDouble();
+			JsonNode props = station.get("properties");
+			String name = props.has("name") ? props.get("name").asText() : props.get("id").asText();
+
+			JsonNode ring = discs.get(i).get("geometry").get("coordinates").get(0);
+			assertThat(ring.get(0)).isEqualTo(ring.get(ring.size() - 1));
+			for (JsonNode p : ring) {
+				assertThat(meters(lon, lat, p.get(0).asDouble(), p.get(1).asDouble()))
+					.isCloseTo(DashboardData.STATION_RADIUS_METERS, within(0.5));
+			}
+
+			JsonNode plate = plates.get(i);
+			assertThat(plate.get("properties").get("name").asText()).isEqualTo(name);
+			double minLon = Double.MAX_VALUE;
+			double minLat = Double.MAX_VALUE;
+			double maxLat = -Double.MAX_VALUE;
+			for (JsonNode p : plate.get("geometry").get("coordinates").get(0)) {
+				minLon = Math.min(minLon, p.get(0).asDouble());
+				minLat = Math.min(minLat, p.get(1).asDouble());
+				maxLat = Math.max(maxLat, p.get(1).asDouble());
+			}
+			// right of the disc, and centered on the station's latitude
+			assertThat(meters(lon, lat, minLon, lat)).isGreaterThan(DashboardData.STATION_RADIUS_METERS);
+			assertThat(minLon).isGreaterThan(lon);
+			assertThat((minLat + maxLat) / 2).isCloseTo(lat, within(1e-9));
+		}
+
+		JsonNode view = null;
+		for (JsonNode row : mapper.readTree(run.resolve("dashboard-cablecar.yaml").toFile()).get("layout")) {
+			for (JsonNode el : row) {
+				if ("vehicles".equals(el.path("type").asText())) {
+					view = el;
+				}
+			}
+		}
+		assertThat(view).isNotNull();
+		JsonNode layers = view.get("backgroundLayers");
+		assertThat(layers.get("route").get("shapes").asText()).isEqualTo("analysis/cablecar/" + DashboardData.LIVE_ROUTE);
+		assertThat(layers.get("stations").get("shapes").asText()).isEqualTo("analysis/cablecar/" + DashboardData.LIVE_STATIONS);
+		assertThat(layers.get("labels").get("shapes").asText()).isEqualTo("analysis/cablecar/" + DashboardData.LIVE_LABELS);
+		assertThat(layers.get("labels").get("label").asText()).isEqualTo("name");
+		assertThat(layers.get("labels").get("onTop").asBoolean()).isTrue();
+	}
+
+	/** The distance in meters between two WGS 84 points close to each other. */
+	private static double meters(double lon0, double lat0, double lon1, double lat1) {
+		double dx = (lon1 - lon0) * 111_320.0 * Math.cos(Math.toRadians(lat0));
+		double dy = (lat1 - lat0) * 111_320.0;
+		return Math.hypot(dx, dy);
 	}
 
 	/**
@@ -1060,7 +1186,7 @@ class CablecarDashboardTest {
 		assertThat(tiles.get("Rides a day")).isEqualTo(rides);
 		assertThat(tiles.get("Transfer share (%)")).isCloseTo(100 * Double.parseDouble(stats.get("transferShare")), within(0.05));
 		assertThat(tiles.get("Mean wait (s)")).isCloseTo(Double.parseDouble(stats.get("waitMean")), within(0.05));
-		assertThat(tiles.get("95th-percentile wait (s)")).isCloseTo(Double.parseDouble(stats.get("waitP95")), within(0.05));
+		assertThat(tiles.get("Highest line P95 wait (s)")).isCloseTo(Double.parseDouble(stats.get("waitP95")), within(0.05));
 		assertThat(tiles.get("LOS A share (%)")).isCloseTo(100 * Double.parseDouble(stats.get("losA")), within(0.05));
 		assertThat(tiles.get("Peak section load (%)")).isCloseTo(100 * Double.parseDouble(stats.get("peakSectionLoad")), within(0.05));
 		assertThat(tiles.get("Cost per ride (USD)")).isCloseTo(Double.parseDouble(stats.get("costPerDay")) / rides, within(0.05));

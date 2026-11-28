@@ -288,7 +288,7 @@ class FeederArrivalsTest {
 		boolean boarded = state == BOARDED;
 		return new PassengerRow(person, parts[2], parts[1], facility, boarded ? "cc_AC_0" : null, queueEntry, serviceStart,
 				serviceEnd, boarded ? serviceEnd : Double.NaN, boarded ? serviceEnd : Double.NaN, 60, Double.NaN, "A",
-				state);
+				state, Double.NaN);
 	}
 
 	private static Visit visit(String stop, String vehicle, String line, String route, double arrival, double departure,

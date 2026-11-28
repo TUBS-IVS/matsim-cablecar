@@ -20,7 +20,9 @@
 package org.matsim.contrib.cablecar.evaluation;
 
 import java.util.List;
+import java.util.Set;
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.population.Person;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
 
 /**
@@ -39,7 +41,8 @@ public record StationMeasures(String stationId, String routeId, Id<TransitStopFa
 		int alightings, List<Double> waits, List<Double> waitsUntilBoarded, List<Double> waitsUntilDeparture,
 		int maxWaiting, int waitsOfLongTrips, int waitsOfOpenTrips, int cabinsLeftWithFreeSeatsWhileWaiting,
 		int closedBySharingLimit, double meanOccupancyAtDeparture, List<Double> censoredMinimumWaits,
-		List<MinuteStats> minutes, int maxInside, int maxOutside, List<Double> outsideWaits) {
+		List<MinuteStats> minutes, int maxInside, int maxOutside, List<Double> outsideWaits,
+		Set<Id<Person>> lateArrivalAgents, int freeSeatStopsWithWaiting) {
 
 	/** For tests only: a station without a waiting area limit, everybody waits inside, nobody outside. */
 	public StationMeasures(String stationId, String routeId, Id<TransitStopFacility> facilityId, int boardings,
@@ -49,7 +52,7 @@ public record StationMeasures(String stationId, String routeId, Id<TransitStopFa
 			List<MinuteStats> minutes) {
 		this(stationId, routeId, facilityId, boardings, alightings, waits, waitsUntilBoarded, waitsUntilDeparture,
 				maxWaiting, waitsOfLongTrips, waitsOfOpenTrips, cabinsLeftWithFreeSeatsWhileWaiting,
-				closedBySharingLimit, meanOccupancyAtDeparture, censoredMinimumWaits, minutes, maxWaiting, 0, List.of());
+				closedBySharingLimit, meanOccupancyAtDeparture, censoredMinimumWaits, minutes, maxWaiting, 0, List.of(), Set.of(), 0);
 	}
 
 	/** The number of people who walked in after waiting outside. */

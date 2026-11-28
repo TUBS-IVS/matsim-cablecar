@@ -55,6 +55,8 @@ class FeederPulseTest {
 		assertThat(a.nominalMu()).isEqualTo(60.0);
 		assertThat(a.boardings()).isEqualTo(2520);
 		assertThat(a.censored()).isZero();
+		assertThat(a.lateArrivalAgents()).isZero();
+		assertThat(a.freeSeatStopsWithWaiting()).isEqualTo(12);
 		assertThat(a.maxWaiting()).isBetween(190, 200);
 		assertThat(a.requiredArea()).isCloseTo(0.30 * a.maxWaiting(), within(1e-9));
 		assertThat(a.achievedPeakMu()).isBetween(56, 72);   // seat-limited: 7 to 9 cabins of 8 seats start boarding in one minute; two cabins board at once, so the first minute of a pulse starts one extra

@@ -57,7 +57,7 @@ class CablecarReportWriterTest {
 			out.accept(row("p2"));
 		}
 		assertThat(firstLine(file)).isEqualTo("person,station,route,stopFacility,vehicle,queueEntry,serviceStart,serviceEnd,"
-				+ "boarded,cabinDeparture,wait,tripDuration,los,state,censored,feeder,feederVehicle,feederLeft");
+				+ "boarded,cabinDeparture,wait,tripDuration,los,state,censored,scheduledBoardingClose,afterBoardingClose,feeder,feederVehicle,feederLeft");
 		assertThat(parse(file, ",")).extracting(r -> r.get("person"), r -> r.get("feeder"), r -> r.get("feederVehicle"),
 				r -> r.get("feederLeft"))
 				.containsExactly(tuple("p1", "feeder", "bus_F_18", "27215"), tuple("p2", "walk", "", ""));
@@ -107,13 +107,13 @@ class CablecarReportWriterTest {
 		assertThatCode(out::close).doesNotThrowAnyException();
 		// the printer was closed: the gzip is complete and holds the header; the failed row was not written
 		assertThat(firstLine(file)).isEqualTo("person,station,route,stopFacility,vehicle,queueEntry,serviceStart,serviceEnd,"
-				+ "boarded,cabinDeparture,wait,tripDuration,los,state,censored,feeder,feederVehicle,feederLeft");
+				+ "boarded,cabinDeparture,wait,tripDuration,los,state,censored,scheduledBoardingClose,afterBoardingClose,feeder,feederVehicle,feederLeft");
 		assertThat(parse(file, ",")).isEmpty();
 	}
 
 	private static PassengerRow row(String person) {
 		return new PassengerRow(person, "B", "AC", "cc_AC_B", "cc_AC_0", 27000, 27010, 27100, 27100, 27160, 90, 300, "A",
-				PassengerRow.State.BOARDED);
+				PassengerRow.State.BOARDED, Double.NaN);
 	}
 
 	private static String firstLine(String file) throws IOException {

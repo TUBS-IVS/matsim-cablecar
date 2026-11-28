@@ -87,6 +87,12 @@ public final class DashboardData {
 	public static final String MAP_SECTIONS = "cablecar_map_sections.csv";
 	/** The station points alone, for the flow map: it makes a location of every feature, and the sections have no id. */
 	public static final String FLOW_STATIONS = "cablecar_flow_stations.geojson";
+	/** The sections of the geometry, drawn under the cabins of the Live view. */
+	public static final String LIVE_ROUTE = "cablecar_live_route.geojson";
+	/** A disc per station, {@link #STATION_RADIUS_METERS} in radius, drawn over the cabins of the Live view. */
+	public static final String LIVE_STATIONS = "cablecar_live_stations.geojson";
+	/** A name plate right of each station, with the name as its label, drawn over the cabins of the Live view. */
+	public static final String LIVE_LABELS = "cablecar_live_labels.geojson";
 	public static final String SANKEY = "cablecar_sankey.csv";
 	public static final String OD_STATIONS = "cablecar_od_stations.csv";
 	public static final String WAITING_POINTS = "cablecar_waiting_points.xyt.csv";
@@ -109,6 +115,23 @@ public final class DashboardData {
 	/** The per-iteration files that {@link #write} copies from the last iteration. */
 	private static final List<String> ITERATION_FILES = List.of(VEHICLES, TRANSFERS, COSTS);
 
+	/**
+	 * The radius of a station disc in the Live view. The viewer's background layers draw a point a few meters wide, so a
+	 * station is a disc.
+	 */
+	static final double STATION_RADIUS_METERS = 45;
+	/**
+	 * The name plate: its gap from the station, its height, and its width as a margin plus a width per letter, in meters,
+	 * sized for the viewer's 12-pixel bold label at the zoom the view opens with. The viewer puts a label in the middle of
+	 * its shape and has no text offset or background, so the plate is a shape of its own right of the station.
+	 */
+	private static final double PLATE_GAP_METERS = 75;
+	private static final double PLATE_HEIGHT_METERS = 70;
+	private static final double PLATE_MARGIN_METERS = 40;
+	private static final double PLATE_LETTER_METERS = 28;
+	/** Meters per degree of latitude, for the small shapes of the Live view. */
+	private static final double METERS_PER_DEGREE = 111_320;
+
 	/** The grades of the levels of service, A to F. */
 	static final String[] LOS = { "A", "B", "C", "D", "E", "F" };
 
@@ -125,7 +148,7 @@ public final class DashboardData {
 
 	/** The names of all the files {@link #write} can write, which the dashboard command declares as its outputs. */
 	public static final String[] ALL = { KPI_TILES, HISTORY, MODE_BEFORE, MAP_GEOJSON, MAP_STATIONS, MAP_SECTIONS,
-		FLOW_STATIONS, SANKEY, OD_STATIONS, WAITING_POINTS, QUEUE_TOTAL, WAITS_TOTAL, STATION_SUMMARY, SECTION_HEATMAP,
+		FLOW_STATIONS, LIVE_ROUTE, LIVE_STATIONS, LIVE_LABELS, SANKEY, OD_STATIONS, WAITING_POINTS, QUEUE_TOTAL, WAITS_TOTAL, STATION_SUMMARY, SECTION_HEATMAP,
 		LINE_KPIS, ENERGY_HOURLY, SETUP, NETWORK_GZ, SCHEDULE_GZ, VEHICLES, TRANSFERS, COSTS };
 
 	/** The columns of {@link #MODE_BEFORE} after the iteration: the modes the dashboard shows, every other mode is {@code other}. */
@@ -206,13 +229,16 @@ public final class DashboardData {
 		write(HISTORY, List.of("iteration", "rides", "passengerKm", "transferShare", "waitMean", "waitP95", "losA", "losB",
 			"losC", "losD", "losE", "losF", "costPerDay", "kWh"), history);
 
-		List<Map<String, String>> last = byIteration.lastEntry().getValue();
-		Aggregate a = new Aggregate(last);
+		List<Map<String, String>> shown = files.shownIteration().map(byIteration::get).orElse(List.of());
+		if (shown.isEmpty()) {
+			return;
+		}
+		Aggregate a = new Aggregate(shown);
 		List<List<String>> tiles = new ArrayList<>();
 		tiles.add(List.of("Rides a day", num(a.rides)));
 		tiles.add(List.of("Transfer share (%)", pct1(a.weighted("transferShare"))));
 		tiles.add(List.of("Mean wait (s)", one(a.weighted("waitMean"))));
-		tiles.add(List.of("95th-percentile wait (s)", one(a.max("waitP95"))));
+		tiles.add(List.of("Highest line P95 wait (s)", one(a.max("waitP95"))));
 		tiles.add(List.of("LOS A share (%)", pct1(a.weighted("losA"))));
 		tiles.add(List.of("Peak section load (%)", pct1(a.max("peakSectionLoad"))));
 		// cost per ride and kWh per passenger-km come from the cost file of the iteration, so that they cannot drift from
@@ -229,7 +255,7 @@ public final class DashboardData {
 		write(KPI_TILES, List.of("title", "value"), tiles);
 
 		List<List<String>> lines = new ArrayList<>();
-		for (Map<String, String> row : last) {
+		for (Map<String, String> row : shown) {
 			lines.add(List.of(row.get("line"), row.get("rides"), pct1(d(row.get("loadFactor"))), row.get("cabinRuns"),
 				one(d(row.get("cabinKm"))), two(d(row.get("cabinHours"))), pct1(d(row.get("peakSectionLoad"))),
 				row.get("peakHour"), row.get("maxQueue")));
@@ -435,6 +461,7 @@ public final class DashboardData {
 			}
 		}
 		mapper.writeValue(out.resolve(FLOW_STATIONS).toFile(), points);
+		liveShapes(mapper, root);
 
 		if (stations.isPresent()) {
 			Map<String, double[]> totals = new LinkedHashMap<>();
@@ -456,6 +483,70 @@ public final class DashboardData {
 			peak.forEach((section, load) -> rows.add(List.of("section:" + section, section, one(load))));
 			write(MAP_SECTIONS, List.of("key", "section", "peakLoad"), rows);
 		}
+	}
+
+	/** The route, the station discs and the name plates of the Live view, from the geometry. */
+	private void liveShapes(ObjectMapper mapper, JsonNode geometry) throws IOException {
+		ObjectNode route = featureCollection(mapper);
+		ObjectNode discs = featureCollection(mapper);
+		ObjectNode plates = featureCollection(mapper);
+		for (JsonNode feature : geometry.get("features")) {
+			if (isStationPoint(feature)) {
+				double lon = feature.get("geometry").get("coordinates").get(0).asDouble();
+				double lat = feature.get("geometry").get("coordinates").get(1).asDouble();
+				JsonNode props = feature.get("properties");
+				String name = props.has("name") ? props.get("name").asText() : props.get("id").asText();
+				addPolygon(mapper, discs, disc(lon, lat), name);
+				addPolygon(mapper, plates, plate(lon, lat, name), name);
+			} else if ("LineString".equals(feature.path("geometry").path("type").asText())) {
+				((ArrayNode) route.get("features")).add(feature);
+			}
+		}
+		mapper.writeValue(out.resolve(LIVE_ROUTE).toFile(), route);
+		mapper.writeValue(out.resolve(LIVE_STATIONS).toFile(), discs);
+		mapper.writeValue(out.resolve(LIVE_LABELS).toFile(), plates);
+	}
+
+	private static ObjectNode featureCollection(ObjectMapper mapper) {
+		ObjectNode collection = mapper.createObjectNode();
+		collection.put("type", "FeatureCollection");
+		collection.putArray("features");
+		return collection;
+	}
+
+	private static void addPolygon(ObjectMapper mapper, ObjectNode collection, List<double[]> ring, String name) {
+		ObjectNode feature = ((ArrayNode) collection.get("features")).addObject();
+		feature.put("type", "Feature");
+		ObjectNode geometry = feature.putObject("geometry");
+		geometry.put("type", "Polygon");
+		ArrayNode coordinates = geometry.putArray("coordinates").addArray();
+		for (double[] p : ring) {
+			coordinates.addArray().add(p[0]).add(p[1]);
+		}
+		feature.putObject("properties").put("name", name);
+	}
+
+	/** A closed ring of 32 sides around the station, {@link #STATION_RADIUS_METERS} in radius. */
+	private static List<double[]> disc(double lon, double lat) {
+		double perDegreeLon = METERS_PER_DEGREE * Math.cos(Math.toRadians(lat));
+		List<double[]> ring = new ArrayList<>();
+		for (int i = 0; i <= 32; i++) {
+			double a = 2 * Math.PI * (i % 32) / 32;
+			ring.add(new double[] { lon + STATION_RADIUS_METERS * Math.cos(a) / perDegreeLon,
+				lat + STATION_RADIUS_METERS * Math.sin(a) / METERS_PER_DEGREE });
+		}
+		return ring;
+	}
+
+	/** A closed rectangle right of the station, centered on its latitude, wide enough for {@code name}. */
+	private static List<double[]> plate(double lon, double lat, String name) {
+		double perDegreeLon = METERS_PER_DEGREE * Math.cos(Math.toRadians(lat));
+		double left = lon + PLATE_GAP_METERS / perDegreeLon;
+		double right = left + (PLATE_MARGIN_METERS + PLATE_LETTER_METERS * name.length()) / perDegreeLon;
+		double bottom = lat - PLATE_HEIGHT_METERS / 2 / METERS_PER_DEGREE;
+		double top = lat + PLATE_HEIGHT_METERS / 2 / METERS_PER_DEGREE;
+		return List.of(new double[] { left, bottom }, new double[] { right, bottom }, new double[] { right, top },
+			new double[] { left, top }, new double[] { left, bottom });
 	}
 
 	// ---- the riders
@@ -646,10 +737,10 @@ public final class DashboardData {
 			List<String> cells = new ArrayList<>(List.of(row.get("station") + " (" + row.get("route") + ")",
 				row.get("boardings"), row.get("alightings"), one(d(row.get("waitMean"))), one(d(row.get("waitP95")))));
 			for (String g : LOS) {
-				cells.add(pct1(nz(d(row.get("los" + g)))));
+				cells.add(pct1(d(row.get("los" + g))));
 			}
 			for (String g : LOS) {
-				cells.add(pct1(nz(d(row.get("peakLos" + g)))));
+				cells.add(pct1(d(row.get("peakLos" + g))));
 			}
 			cells.add(num(lambda.getOrDefault(row.get("station") + ";" + row.get("route"), 0.0)));
 			cells.add(num(nz(d(row.get("achievedPeakMu")))));

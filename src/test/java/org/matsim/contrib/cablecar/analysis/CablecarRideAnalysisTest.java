@@ -501,7 +501,7 @@ class CablecarRideAnalysisTest {
 	/** A boarded passenger row of the person at cc_AC_A with that queue entry; the other fields do not matter here. */
 	private static CablecarEventsAnalysis.PassengerRow row(String person, double queueEntry) {
 		return new CablecarEventsAnalysis.PassengerRow(person, "A", "AC", "cc_AC_A", "cc_AC_0", queueEntry, Double.NaN,
-			Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, null, CablecarEventsAnalysis.PassengerRow.State.BOARDED);
+			Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, null, CablecarEventsAnalysis.PassengerRow.State.BOARDED, Double.NaN);
 	}
 
 	/** Starts iteration 0, sends the events and finishes. */

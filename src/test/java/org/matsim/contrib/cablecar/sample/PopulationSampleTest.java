@@ -172,7 +172,7 @@ class PopulationSampleTest {
 		Scenario scenario = scenario("without", 0.5, true);
 
 		assertThat(scenario.getConfig().qsim().getFlowCapFactor()).isEqualTo(0.5);
-		assertThat(ConfigUtils.addOrGetModule(scenario.getConfig(), CablecarConfigGroup.class).getSampleSize()).isEqualTo(1.0);
+		assertThat(ConfigUtils.addOrGetModule(scenario.getConfig(), CablecarConfigGroup.class).getSampleSize()).isEqualTo(0.5);
 		assertThat(scenario.getScenarioElement(CablecarSpecification.ELEMENT_NAME)).isNull();
 		assertThat(scenario.getTransitVehicles().getVehicleTypes().values())
 			.allSatisfy(t -> assertThat(t.getId().toString()).doesNotStartWith(CablecarIds.PREFIX));
