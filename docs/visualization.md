@@ -31,6 +31,18 @@ In the same iterations that write the analysis files, `CablecarVehicleAnimationW
 
 The trajectories come from the vehicle arrival and departure events and are for display only.
 
+## Replay a Grid run offline
+
+From a local checkout, open `docs/grid-replay.html` in your browser. In PowerShell, run
+`Invoke-Item docs/grid-replay.html`; on macOS run `open docs/grid-replay.html`; on Linux run
+`xdg-open docs/grid-replay.html`. The replay uses the local file directly.
+
+Choose the exported vehicle animation file, for example
+`output/grid/run/ITERS/it.0/0.cablecar_vehicles.json.gz` after the [default Grid run](tutorial.md#first-run).
+Use the slider to scrub or the Play button to move through the exported cabin positions at 60× simulation time.
+Occupied cabins are cyan. The background follows the exported alignment without a geographic basemap. Choose an
+animation file from the iteration you want to explore. The replay runs in the browser without network access.
+
 ## Loading the files
 
 ### kepler.gl
@@ -63,3 +75,18 @@ The script writes the PNG files to `docs/img/`. It needs Python 3.11 or later an
 | `architecture.png` | This repository, `make_figures.py` | The [README](../README.md) and the [documentation index](README.md) |
 | `sharing-rule.png` | This repository, `make_figures.py` | [Model](model.md#sharing-rule) |
 | `los-scales.png` | This repository, `make_figures.py` | [Analysis](analysis.md#flesser-level-of-service) |
+
+### Regenerating the Grid figure
+
+Run the [default Grid profile](tutorial.md#first-run) and install the figure requirements above. From the
+repository root, point the figure script at the directory containing the run's `input/` and `run/` folders.
+
+```sh
+python scripts/figures/grid_overview.py output/grid
+```
+
+The map draws the network links and transit routes from `input/network.xml` and `input/transitSchedule.xml`, with
+the stations and alignment from `run/output_cablecar.xml`. Its scale uses Grid metres. The diamond marks the
+support on section AB. The chart uses `servicesStarted` for Valley (station A) in direction AC from
+`run/ITERS/it.0/0.cablecar_queue_per_minute.csv`. It counts the start of boarding service for each passenger in
+each minute. The [cable car OD file](analysis.md) records the passengers' boarding and alighting stations.

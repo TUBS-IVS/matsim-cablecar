@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Grid cabin replay</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #07080d; color: #ecf0f8; }
+  body { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+  p { line-height: 1.5; }
+  canvas { display: block; background: #0c0f18; border: 1px solid #2a3142; border-radius: .75rem; width: 100%; }
+  label, button { font: inherit; }
+  button { padding: .4rem .8rem; }
+  input { accent-color: #00e5ff; }
+  .controls { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-top: .75rem; }
+  input[type="range"] { flex: 1; min-width: 8rem; }
+  output { font-variant-numeric: tabular-nums; }
+  #status { color: #aab3c5; }
+  .empty { color: #aab3c5; }
+  .occupied { color: #00e5ff; }
+</style>
+<main>
+  <h1>Grid cabin replay</h1>
+  <p>Open the vehicle animation file from a finished Grid run. The browser reads it locally.</p>
+  <label for="file">Vehicle animation file</label>
+  <input id="file" type="file" accept=".gz,.json">
+  <p id="status" role="status">Choose <code>0.cablecar_vehicles.json.gz</code> from <code>run/ITERS/it.0/</code>.</p>
+  <section id="replay" aria-label="Cabin animation" hidden>
+    <canvas id="map" width="1000" height="420" role="img" aria-label="Grid cable car alignment and cabin positions"></canvas>
+    <div class="controls">
+      <button id="play" type="button">Play</button>
+      <label for="time">Simulation time</label>
+      <input id="time" type="range" step="1">
+      <output id="clock"></output>
+    </div>
+    <p><span class="empty">● Empty</span> · <span class="occupied">● Occupied</span> · <output id="counts" aria-live="off"></output></p>
+  </section>
+</main>
+<script>
+  const file = document.querySelector("#file");
+  const status = document.querySelector("#status");
+  const replay = document.querySelector("#replay");
+  const map = document.querySelector("#map");
+  const ctx = map.getContext("2d");
+  const play = document.querySelector("#play");
+  const time = document.querySelector("#time");
+  const clock = document.querySelector("#clock");
+  const counts = document.querySelector("#counts");
+  let trips, alignments, project, frame;
+
+  function readTrips(data) {
+    if (!Array.isArray(data.trips) || data.trips.length === 0) {
+      throw new Error("The file contains no cabin trips.");
+    }
+    for (const { path, timestamps, occupancy } of data.trips) {
+      if (!Array.isArray(path) || !Array.isArray(timestamps) || !Array.isArray(occupancy)
+          || path.length < 2 || path.length !== timestamps.length || path.length !== occupancy.length
+          || !path.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite))
+          || !timestamps.every((second, i) => Number.isFinite(second) && (i === 0 || second >= timestamps[i - 1]))
+          || !occupancy.every(count => Number.isInteger(count) && count >= 0)) {
+        throw new Error("The file is missing valid cabin positions, times or passenger counts.");
+      }
+    }
+    return data.trips;
+  }
+
+  function setMap() {
+    let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+    let start = Infinity, end = -Infinity;
+    const distinct = new Map();
+    for (const { path, timestamps } of trips) {
+      start = Math.min(start, timestamps[0]);
+      end = Math.max(end, timestamps.at(-1));
+      for (const [lon, lat] of path) {
+        west = Math.min(west, lon);
+        east = Math.max(east, lon);
+        south = Math.min(south, lat);
+        north = Math.max(north, lat);
+      }
+      distinct.set(JSON.stringify(path), path);
+    }
+    alignments = [...distinct.values()];
+    const cosLat = Math.cos((south + north) * Math.PI / 360);
+    const width = (east - west) * cosLat;
+    const height = north - south;
+    const scale = Math.min((map.width - 100) / width, (map.height - 100) / height);
+    if (!Number.isFinite(scale) || start >= end) {
+      throw new Error("The cabin trips have no movement or elapsed time.");
+    }
+    project = ([lon, lat]) => [
+      map.width / 2 + (lon - (east + west) / 2) * cosLat * scale,
+      map.height / 2 - (lat - (north + south) / 2) * scale,
+    ];
+    time.min = Math.ceil(start);
+    time.max = Math.floor(end);
+    time.value = time.min;
+  }
+
+  function draw() {
+    const seconds = Number(time.value);
+    const stamp = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(number => String(number).padStart(2, "0")).join(":");
+    clock.value = stamp;
+    time.setAttribute("aria-valuetext", stamp);
+    ctx.clearRect(0, 0, map.width, map.height);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#6c7589";
+    for (const path of alignments) {
+      ctx.beginPath();
+      ctx.moveTo(...project(path[0]));
+      for (const point of path.slice(1)) ctx.lineTo(...project(point));
+      ctx.stroke();
+    }
+    const empty = [];
+    const occupied = [];
+    for (const { path, timestamps, occupancy } of trips) {
+      if (seconds < timestamps[0] || seconds >= timestamps.at(-1)) continue;
+      const next = timestamps.findIndex(value => value > seconds);
+      const fraction = (seconds - timestamps[next - 1]) / (timestamps[next] - timestamps[next - 1]);
+      const from = path[next - 1];
+      const to = path[next];
+      const point = from.map((value, axis) => value + (to[axis] - value) * fraction);
+      (occupancy[next - 1] ? occupied : empty).push(project(point));
+    }
+    for (const [points, color, radius] of [[empty, "#aab3c5", 3], [occupied, "#00e5ff", 7]]) {
+      ctx.fillStyle = color;
+      for (const [x, y] of points) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    counts.value = `${empty.length + occupied.length} active cabins · ${occupied.length} occupied`;
+  }
+
+  function pause() {
+    cancelAnimationFrame(frame);
+    frame = undefined;
+    play.textContent = "Play";
+  }
+
+  play.addEventListener("click", () => {
+    if (frame !== undefined) {
+      pause();
+      return;
+    }
+    if (time.value === time.max) time.value = time.min;
+    const start = performance.now();
+    const seconds = Number(time.value);
+    play.textContent = "Pause";
+    function tick(now) {
+      time.value = Math.min(Number(time.max), seconds + Math.floor((now - start) * 0.06));
+      draw();
+      if (time.value === time.max) pause();
+      else frame = requestAnimationFrame(tick);
+    }
+    frame = requestAnimationFrame(tick);
+  });
+  time.addEventListener("input", () => {
+    pause();
+    draw();
+  });
+  file.addEventListener("change", async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    pause();
+    replay.hidden = true;
+    file.disabled = true;
+    status.textContent = "Reading the cabin trips…";
+    try {
+      const stream = selected.name.endsWith(".gz")
+        ? selected.stream().pipeThrough(new DecompressionStream("gzip"))
+        : selected.stream();
+      trips = readTrips(await new Response(stream).json());
+      setMap();
+      replay.hidden = false;
+      status.textContent = `${trips.length.toLocaleString("en")} cabin trips · playback at 60× simulation time`;
+      draw();
+    } catch (error) {
+      status.textContent = `Could not open the animation. ${error.message}`;
+    } finally {
+      file.disabled = false;
+    }
+  });
+</script>
+</html>

@@ -27,7 +27,8 @@ A cable car runs as a regular public transport line with many small vehicles. Th
 
 ## Design and plan
 
-The design history is in the study repository [TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) under `docs/design-history/matsim-cablecar/`: the design specs of v1 and v2 with their decisions and acceptance tests, and the task-by-task implementation plans that v1 and v2 were built from.
+The [archived design history](https://github.com/TUBS-IVS/matsim-cablecar/tree/11001b86c8a757cb0d4280ef21b435f167dd6956/docs/superpowers)
+contains the v1 and v2 designs, acceptance tests and implementation plans.
 
 Test ids such as T13 or T19 in these pages refer to the acceptance tests in section 12 of the v1 design spec there.
 

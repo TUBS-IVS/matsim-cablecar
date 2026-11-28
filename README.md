@@ -3,25 +3,61 @@
 </p>
 
 <p align="center">
-  <b>Urban aerial cable cars (gondola lifts) for <a href="https://matsim.org">MATSim</a></b><br>
-  station queues · boarding windows · service times · Flesser level of service · GeoJSON and kepler.gl
+  <b>Urban aerial cable cars for <a href="https://matsim.org">MATSim</a></b><br>
+  Scheduled gondolas, passenger queues and station performance
 </p>
 
 <p align="center">
-  <a href="https://github.com/TUBS-IVS/matsim-cablecar/actions/workflows/ci.yml"><img src="https://github.com/TUBS-IVS/matsim-cablecar/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/MATSim-2026.0-00E5FF?labelColor=07080D" alt="MATSim 2026.0">
-  <img src="https://img.shields.io/badge/Java-25-FF2BD6?labelColor=07080D" alt="Java 25">
-  <img src="https://img.shields.io/badge/license-GPL--2.0--or--later-9B7BFF?labelColor=07080D" alt="GPL-2.0-or-later">
+  MATSim 2026.0 · Java 25 · GPL-2.0-or-later ·
+  <a href="https://github.com/TUBS-IVS/matsim-cablecar/actions/workflows/ci.yml">CI checks</a>
 </p>
 
----
+<p align="center">
+  <a href="#run-the-grid">Run the Grid</a> ·
+  <a href="#replay-your-run">Replay your run</a> ·
+  <a href="#documentation">Read the docs</a>
+</p>
 
-A cable car runs as a regular public transport line with many small vehicles. The SBB deterministic transit engine
-moves every cabin exactly on schedule, and SwissRailRaptor routes passengers through the line like any other. What a
-gondola station adds sits in a custom transit stop handler: **fixed boarding windows, finite cabin capacity and a
-service time for every person who gets on or off.** An event-based analysis then grades the station queues with the
-level-of-service and area rules of Flesser, Shalaby & Friedrich (2024), and the line can be exported as GeoJSON and
-as cabin trajectories for kepler.gl.
+MATSim routes passengers through the cable car with SwissRailRaptor and moves each cabin on schedule with the SBB
+deterministic transit engine. The extension models what happens at the station: **fixed boarding windows, finite
+cabin capacity and individual boarding and alighting times.** It measures waiting and grades station queues and
+waiting areas from simulation events using the rules of Flesser, Shalaby & Friedrich (2024).
+
+## The Grid
+
+[![Grid map with three cable car stations, train and bus routes, and a chart of boardings at Valley](docs/img/grid-overview.png)](docs/img/grid-overview.png)
+
+The runnable example extends MATSim’s synthetic `pt-tutorial` network with a cable car, a direct bus and a feeder.
+Line L1 runs between Valley, Middle and Hill every **12 seconds**, with **10 seats** per cabin. In iteration 0 of the
+default `routed` profile, all **20 cable car rides** go from Valley to Hill. Boarding starts for **11 passengers at
+07:00** and **9 at 07:01**, grouped by simulation minute. The map uses the Grid’s own coordinates.
+[Figure sources and regeneration](docs/visualization.md#regenerating-the-grid-figure).
+
+## Run the Grid
+
+Use JDK 25 and the Maven wrapper. In PowerShell, `. .\scripts\env.ps1` selects the newest Temurin 25 for your shell.
+
+```powershell
+. .\scripts\env.ps1
+.\mvnw.cmd verify "-Dmatsim.preferLocalDtds=true"
+.\mvnw.cmd exec:java "-Dmatsim.preferLocalDtds=true" "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarGrid" "-Dexec.args=--output output/grid"
+```
+
+The runner writes the inputs to `output/grid/input/` and the results to `output/grid/run/`. Open
+`cablecar_stats.csv` for line totals or follow the [Grid tutorial](docs/tutorial.md) for POSIX commands, output files,
+and a second run with a longer headway.
+
+## Replay your run
+
+- **Offline cabin replay.** Open `docs/grid-replay.html` in your browser from your local checkout and choose
+  `output/grid/run/ITERS/it.0/0.cablecar_vehicles.json.gz`. Scrub just past **07:00** to see the first occupied cabins
+  leave Valley. [Open the local replay](docs/visualization.md#replay-a-grid-run-offline).
+- **SimWrapper.** The **Live** tab replays the cabins. The **Stations** and **Riders** tabs show the queues, wait times
+  and where passengers get on and off. [Generate and open the dashboard locally](docs/dashboard.md#open-the-grid-dashboard-locally).
+
+The same output also includes [GeoJSON geometry and cabin trajectories](docs/visualization.md) for use in other viewers.
+
+## Model features
 
 | | |
 |---|---|
@@ -45,20 +81,7 @@ as cabin trajectories for kepler.gl.
   <img src="docs/img/architecture.png" width="100%" alt="Architecture: cablecar.xml and config, supply builder, SwissRailRaptor, SBB engine with the cable car stop handler, events, analysis, geometry and trajectories">
 </p>
 
-## Quick start
-
-JDK 25 and the Maven wrapper are all you need. In PowerShell, `. .\scripts\env.ps1` selects the newest Temurin 25 for
-the current shell.
-
-```powershell
-. .\scripts\env.ps1
-.\mvnw verify
-.\mvnw exec:java "-Dexec.mainClass=org.matsim.contrib.cablecar.examples.RunCablecarGrid" "-Dexec.args=--output output/grid"
-```
-
-The last line runs the grid example, a cable car on MATSim's small pt-tutorial grid, into `output/grid`. The
-[tutorial](docs/tutorial.md) walks through it: what was written, which file to open first, how to change the line,
-and the commands for a POSIX shell.
+## Add the contrib to your scenario
 
 Register the SBB config group, add the cable car supply before you create the `Controler`, then install the cable
 car with one call:
@@ -78,8 +101,6 @@ default. [Getting started](docs/getting-started.md) has the full setup and the r
 
 ## Documentation
 
-For a city-scale application, see the [Sioux Falls study](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar).
-
 | Page | What you find there |
 |---|---|
 | [Tutorial](docs/tutorial.md) | The grid example step by step: first run, the outputs, changing the line, profiles, samples |
@@ -94,10 +115,17 @@ For a city-scale application, see the [Sioux Falls study](https://github.com/TUB
 | [Samples](docs/samples.md) | Population samples, companions and what they cannot do |
 | [Known limitations](docs/limitations.md) | Capacity learning, the Raptor timetable bound, samples, QSim requirements, cost and energy doubts |
 
-The design history, the design specs and implementation plans of v1 and v2 that record how the extension was decided
-and built, is in the study repository
-[TUBS-IVS/matsim-siouxfalls-cablecar](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) under
-`docs/design-history/matsim-cablecar/`.
+The [design history](https://github.com/TUBS-IVS/matsim-cablecar/tree/11001b86c8a757cb0d4280ef21b435f167dd6956/docs/superpowers)
+records the v1 and v2 designs and implementation plans.
+
+## Related research
+
+The [Sioux Falls cable car study](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) is maintained in its own
+repository, with [provenance for the scenario and figure scripts](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/PROVENANCE.md).
+The study and [Sioux Falls PT optimisation](https://github.com/TUBS-IVS/matsim-siouxfalls-ptopt) aligned their
+scenario inputs at the shared [Sioux Falls 2026 base release v2026.2](https://github.com/TUBS-IVS/matsim-siouxfalls-2026/releases/tag/v2026.2)
+(`0badf15`). The study's [historical run results](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/siouxfalls-v2-runs.md)
+record their own run context.
 
 ## Status
 
