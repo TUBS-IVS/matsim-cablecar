@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">
+<cablecar>
+	<geoAnchor lon="10.5268" lat="52.2689" />
+	<cabinType id="cabin8" capacity="8" />
+	<serviceTimeProfile id="board" type="constant" value="0.9" />
+	<serviceTimeProfile id="half" type="constant" value="0.5" />
+	<station id="A" name="Valley" x="1050" y="2000" />
+	<station id="B" name="Hill" x="2500" y="2500" />
+	<line id="L1" cabinType="cabin8">
+		<section id="AB" from="A" to="B" travelTimeSeconds="60" />
+		<route id="AB" firstDeparture="07:00:16" lastDeparture="10:00:00" headwaySeconds="8">
+			<stop station="A" boardingOpen="0" boardingClose="16" ropeCoupling="16" boardingProfile="board" />
+			<stop station="B" alightingClose="12" alightingProfile="half" />
+		</route>
+	</line>
+</cablecar>

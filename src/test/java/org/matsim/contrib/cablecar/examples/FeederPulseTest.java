@@ -24,9 +24,11 @@ import static org.assertj.core.api.Assertions.within;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.minuteRow;
 import static org.matsim.contrib.cablecar.testing.AnalysisFiles.stationsRow;
 
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.application.MATSimApplication;
 import org.matsim.contrib.cablecar.CablecarModule;
 import org.matsim.contrib.cablecar.testing.AnalysisFiles.StationRow;
 import org.matsim.contrib.cablecar.testing.SimulationRun;
@@ -34,11 +36,28 @@ import org.matsim.core.config.Config;
 import org.matsim.core.utils.misc.Time;
 import org.matsim.testcases.MatsimTestUtils;
 
-/** T26: the feeder pulse of the paper's case 1 on the grid: 200 transferring passengers every 5 minutes at an MDG. */
+/** Station queues from synthetic pulses and from the scheduled buses of the published example. */
 class FeederPulseTest {
 
 	@RegisterExtension
 	private final MatsimTestUtils utils = new MatsimTestUtils();
+
+	@Test
+	void regularBusExampleReproducesThePeakHourQueue() {
+		Path output = Path.of(utils.getOutputDirectory(), "bus-run");
+		int result = MATSimApplication.execute(RunCablecar.class, "run", "--config",
+			"scenarios/flesser-bus-mdg/config.xml", "--output", output.toString(), "--iterations", "0");
+		assertThat(result).isZero();
+		Path iteration = output.resolve("ITERS/it.0");
+		String stations = iteration.resolve("0.cablecar_stations.csv").toString();
+		assertThat(stationsRow(stations, "A", "AB").boardings()).isEqualTo(4800);
+		assertThat(stationsRow(stations, "B", "AB").alightings()).isEqualTo(4800);
+
+		// In one hour the buses deliver 4,800 people and the line offers 3,600 seats.
+		// A minute boundary can cut through an eight-seat cabin's boarding window.
+		String minutes = iteration.resolve("0.cablecar_queue_per_minute.csv").toString();
+		assertThat(minuteRow(minutes, "A", "AB", 509).waitingAtEnd()).isBetween(1192, 1208);
+	}
 
 	@Test
 	void t26FeederPulse() {

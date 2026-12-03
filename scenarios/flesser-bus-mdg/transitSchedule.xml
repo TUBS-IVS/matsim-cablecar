@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE transitSchedule SYSTEM "http://www.matsim.org/files/dtd/transitSchedule_v2.dtd">
+<transitSchedule>
+  <attributes>
+    <attribute name="coordinateReferenceSystem" class="java.lang.String">Atlantis</attribute>
+  </attributes>
+  <transitStops>
+    <stopFacility id="F0" x="1010.0" y="1000.0" linkRefId="2111" name="F0" isBlocking="false" />
+    <stopFacility id="FA" x="1050" y="2000" linkRefId="1112" name="FA" isBlocking="false" />
+  </transitStops>
+  <transitLine id="feeder">
+    <transitRoute id="F">
+      <transportMode>bus</transportMode>
+      <routeProfile>
+        <stop refId="F0" departureOffset="00:00:00" awaitDeparture="true" />
+        <stop refId="FA" arrivalOffset="00:03:30" awaitDeparture="true" />
+      </routeProfile>
+      <route>
+        <link refId="2111" />
+        <link refId="1112" />
+      </route>
+      <departures>
+        <departure id="bus_00" departureTime="07:26:30" vehicleRefId="bus_00" />
+        <departure id="bus_01" departureTime="07:27:30" vehicleRefId="bus_01" />
+        <departure id="bus_02" departureTime="07:28:30" vehicleRefId="bus_02" />
+        <departure id="bus_03" departureTime="07:29:30" vehicleRefId="bus_03" />
+        <departure id="bus_04" departureTime="07:30:30" vehicleRefId="bus_04" />
+        <departure id="bus_05" departureTime="07:31:30" vehicleRefId="bus_05" />
+        <departure id="bus_06" departureTime="07:32:30" vehicleRefId="bus_06" />
+        <departure id="bus_07" departureTime="07:33:30" vehicleRefId="bus_07" />
+        <departure id="bus_08" departureTime="07:34:30" vehicleRefId="bus_08" />
+        <departure id="bus_09" departureTime="07:35:30" vehicleRefId="bus_09" />
+        <departure id="bus_10" departureTime="07:36:30" vehicleRefId="bus_10" />
+        <departure id="bus_11" departureTime="07:37:30" vehicleRefId="bus_11" />
+        <departure id="bus_12" departureTime="07:38:30" vehicleRefId="bus_12" />
+        <departure id="bus_13" departureTime="07:39:30" vehicleRefId="bus_13" />
+        <departure id="bus_14" departureTime="07:40:30" vehicleRefId="bus_14" />
+        <departure id="bus_15" departureTime="07:41:30" vehicleRefId="bus_15" />
+        <departure id="bus_16" departureTime="07:42:30" vehicleRefId="bus_16" />
+        <departure id="bus_17" departureTime="07:43:30" vehicleRefId="bus_17" />
+        <departure id="bus_18" departureTime="07:44:30" vehicleRefId="bus_18" />
+        <departure id="bus_19" departureTime="07:45:30" vehicleRefId="bus_19" />
+        <departure id="bus_20" departureTime="07:46:30" vehicleRefId="bus_20" />
+        <departure id="bus_21" departureTime="07:47:30" vehicleRefId="bus_21" />
+        <departure id="bus_22" departureTime="07:48:30" vehicleRefId="bus_22" />
+        <departure id="bus_23" departureTime="07:49:30" vehicleRefId="bus_23" />
+        <departure id="bus_24" departureTime="07:50:30" vehicleRefId="bus_24" />
+        <departure id="bus_25" departureTime="07:51:30" vehicleRefId="bus_25" />
+        <departure id="bus_26" departureTime="07:52:30" vehicleRefId="bus_26" />
+        <departure id="bus_27" departureTime="07:53:30" vehicleRefId="bus_27" />
+        <departure id="bus_28" departureTime="07:54:30" vehicleRefId="bus_28" />
+        <departure id="bus_29" departureTime="07:55:30" vehicleRefId="bus_29" />
+        <departure id="bus_30" departureTime="07:56:30" vehicleRefId="bus_30" />
+        <departure id="bus_31" departureTime="07:57:30" vehicleRefId="bus_31" />
+        <departure id="bus_32" departureTime="07:58:30" vehicleRefId="bus_32" />
+        <departure id="bus_33" departureTime="07:59:30" vehicleRefId="bus_33" />
+        <departure id="bus_34" departureTime="08:00:30" vehicleRefId="bus_34" />
+        <departure id="bus_35" departureTime="08:01:30" vehicleRefId="bus_35" />
+        <departure id="bus_36" departureTime="08:02:30" vehicleRefId="bus_36" />
+        <departure id="bus_37" departureTime="08:03:30" vehicleRefId="bus_37" />
+        <departure id="bus_38" departureTime="08:04:30" vehicleRefId="bus_38" />
+        <departure id="bus_39" departureTime="08:05:30" vehicleRefId="bus_39" />
+        <departure id="bus_40" departureTime="08:06:30" vehicleRefId="bus_40" />
+        <departure id="bus_41" departureTime="08:07:30" vehicleRefId="bus_41" />
+        <departure id="bus_42" departureTime="08:08:30" vehicleRefId="bus_42" />
+        <departure id="bus_43" departureTime="08:09:30" vehicleRefId="bus_43" />
+        <departure id="bus_44" departureTime="08:10:30" vehicleRefId="bus_44" />
+        <departure id="bus_45" departureTime="08:11:30" vehicleRefId="bus_45" />
+        <departure id="bus_46" departureTime="08:12:30" vehicleRefId="bus_46" />
+        <departure id="bus_47" departureTime="08:13:30" vehicleRefId="bus_47" />
+        <departure id="bus_48" departureTime="08:14:30" vehicleRefId="bus_48" />
+        <departure id="bus_49" departureTime="08:15:30" vehicleRefId="bus_49" />
+        <departure id="bus_50" departureTime="08:16:30" vehicleRefId="bus_50" />
+        <departure id="bus_51" departureTime="08:17:30" vehicleRefId="bus_51" />
+        <departure id="bus_52" departureTime="08:18:30" vehicleRefId="bus_52" />
+        <departure id="bus_53" departureTime="08:19:30" vehicleRefId="bus_53" />
+        <departure id="bus_54" departureTime="08:20:30" vehicleRefId="bus_54" />
+        <departure id="bus_55" departureTime="08:21:30" vehicleRefId="bus_55" />
+        <departure id="bus_56" departureTime="08:22:30" vehicleRefId="bus_56" />
+        <departure id="bus_57" departureTime="08:23:30" vehicleRefId="bus_57" />
+        <departure id="bus_58" departureTime="08:24:30" vehicleRefId="bus_58" />
+        <departure id="bus_59" departureTime="08:25:30" vehicleRefId="bus_59" />
+      </departures>
+    </transitRoute>
+  </transitLine>
+</transitSchedule>

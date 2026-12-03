@@ -70,9 +70,12 @@ python scripts/figures/make_figures.py [--out docs/img] [--only architecture,sha
 
 The script writes the PNG files to `docs/img/`. It needs Python 3.11 or later and the packages that `scripts/figures/requirements.txt` lists: `matplotlib`, `numpy`, `scipy`, `pillow` and `pytest`. `python scripts/figures/make_figures.py --help` lists the options. `scripts/figures/hero.py` draws `docs/img/hero.svg`, the banner of the README.
 
+The feeder-queue figure reads the checked-in minute counts and four points from the published curve. Regenerate it with `python scripts/figures/feeder_queue.py`. The example also includes the network, queue profiles, waiting times and areas. [Feeder queues example](../scenarios/flesser-bus-mdg/README.md)
+
 | Figure | Drawn by | Shown on |
 |---|---|---|
 | `architecture.png` | This repository, `make_figures.py` | The [README](../README.md) and the [documentation index](README.md) |
+| `feeder-queue.png` | This repository, `feeder_queue.py`, from the regular-bus example | The [README](../README.md) |
 | `sharing-rule.png` | This repository, `make_figures.py` | [Model](model.md#sharing-rule) |
 | `los-scales.png` | This repository, `make_figures.py` | [Analysis](analysis.md#flesser-level-of-service) |
 
