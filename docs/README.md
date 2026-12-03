@@ -13,6 +13,7 @@ A cable car runs as a regular public transport line with many small vehicles. Th
 | Page | What you find there |
 |---|---|
 | [Tutorial](tutorial.md) | The grid example step by step: the scenario, the build, the first run, which output to open first, the dashboard, changing the line, the three profiles and a sample run. |
+| [Feeder queues example](../scenarios/flesser-bus-mdg/README.md) | Run a full bus-to-gondola transfer and compare queue length, waiting time and station area across 24 published operating points. |
 | [Getting started](getting-started.md) | Requirements, build, the activation code of a runner, the validator's settings in short, the runners `RunCablecarGrid` and `RunCablecar`, the runner jar, and where the outputs land. |
 | [Configuration](configuration.md) | The `cablecar` config group with the `fare` parameter set, the settings other config groups must have, the `cablecar.xml` format with an annotated example, an element reference, technology presets, station access times, the waiting area limit, the validation codes, service time profiles with keyed draws, and the `sharingRule` element. |
 | [Reference](reference.md) | How the cable car file is checked, keyed random draws and every validation code |

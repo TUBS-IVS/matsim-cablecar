@@ -67,6 +67,8 @@ java -cp target/cablecar-2.0.0-runner.jar org.matsim.contrib.cablecar.examples.R
 
 The jar does not contain the files of `scenarios/grid`. It contains the code that writes them, so `RunCablecarGrid` works in any directory. `RunCablecar` needs a config file: `java -jar target/cablecar-2.0.0-runner.jar run --config scenarios/grid/config.xml --output output/grid-routed --iterations 0` from the repository root, for example.
 
+To see a station build up a queue, use `scenarios/flesser-bus-mdg/config.xml` with the same runner. The example includes a complete bus timetable, passenger plans and four quarter-hour comparisons between the published queue curve and the MATSim counts. [Run the feeder queues example](../scenarios/flesser-bus-mdg/README.md)
+
 ## Activation
 
 Register the SBB config group before the scenario is created and add the cable car supply. Then there are two ways to put the cable car on the controller. The short one is the convenience helper `Cablecar.install`, which plays the part that `DrtControlerCreator` plays for DRT:

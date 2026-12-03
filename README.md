@@ -15,6 +15,7 @@
 <p align="center">
   <a href="#run-the-grid">Run the Grid</a> ·
   <a href="#replay-your-run">Replay your run</a> ·
+  <a href="#can-the-gondola-keep-up-with-the-bus">Compare feeder queues</a> ·
   <a href="#documentation">Read the docs</a>
 </p>
 
@@ -56,6 +57,28 @@ and a second run with a longer headway.
   and where passengers get on and off. [Generate and open the dashboard locally](docs/dashboard.md#open-the-grid-dashboard-locally).
 
 The same output also includes [GeoJSON geometry and cabin trajectories](docs/visualization.md) for use in other viewers.
+
+## Can the gondola keep up with the bus?
+
+A full bus delivers 80 passengers every minute. An eight-seat gondola departs every eight seconds, offering 60 seats
+per minute. In the first few minutes the queue rises with each bus and falls as cabins fill. After one hour MATSim
+counts **1,194 people waiting**. The corresponding queue in Flesser, Shalaby & Friedrich reaches **about 1,200**.
+All 4,800 agents ride the bus, transfer at the station and board a gondola. [Study, Fig. 3](https://doi.org/10.1016/j.jpubtr.2024.100094)
+
+![MATSim and four points read from the published regular-bus queue. At minutes 15, 30, 45 and 60, MATSim counts 293, 594, 893 and 1,194 people waiting.](docs/img/feeder-queue.png)
+
+The station footprint depends on **when you count**. At 0.30 m² per person, the bus case needs 358.2 m² at minute
+end. Immediately after the last bus unloads, **1,251 people** are waiting together. The same station needs **375.3 m²**
+at that instant. Two larger feeder services show a similar difference. [Published areas, Table 5](https://doi.org/10.1016/j.jpubtr.2024.100094)
+
+| Feeder → cable car | Published planning area | MATSim at the busiest minute end | MATSim at the busiest instant |
+|---|---:|---:|---:|
+| Regular bus → monocable gondola | ≥ 360 m² | 358.2 m² | 375.3 m² |
+| Tram → bicable gondola | ≥ 540 m² | 537.0 m² | 558.3 m² |
+| Subway → Tri-Line | ≥ 1,000 m² | 999.9 m² | 1,038.0 m² |
+
+Run the bus case directly from the supplied config, or explore all **24 combinations of four gondola systems and
+six feeder services**. [Runnable example](scenarios/flesser-bus-mdg/README.md) · [All queue profiles](scenarios/flesser-bus-mdg/results/queues.png) · [Results by operating point](scenarios/flesser-bus-mdg/results/systems.csv)
 
 ## Model features
 

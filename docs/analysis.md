@@ -398,6 +398,8 @@ java -cp <classpath> org.matsim.contrib.cablecar.analysis.CablecarReanalysis --r
 
 ## Comparison with Flesser, Shalaby & Friedrich (2024)
 
+In the supplied regular-bus example, 1,194 people are waiting at the end of the peak hour. The published curve reaches about 1,200. The event peak is 1,251 people immediately after a bus arrival. The example includes the minute counts, individual waiting-time summaries and floor-area comparisons for the full set of scheduled feeders. [Example and results](../scenarios/flesser-bus-mdg/README.md)
+
 - Flesser's W = (L₀ + L)/μ is an aggregate queue measure. The report shows individual waits instead. The two are related but not the same quantity.
 - The paper states its LOS classes for trips shorter than 60 min. Completed boardings contribute to LOS shares and counts when the trip is shorter than 60 min. Operational entries still waiting or in service at the end contribute their observed wait, as described above.
 - The required area uses the exact maximum queue from the events. The paper works with one-minute values, so its maximum, and with it its area, can be lower.
