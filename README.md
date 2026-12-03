@@ -60,10 +60,18 @@ The same output also includes [GeoJSON geometry and cabin trajectories](docs/vis
 
 ## Can the gondola keep up with the bus?
 
-A full bus delivers 80 passengers every minute. An eight-seat gondola departs every eight seconds, offering 60 seats
-per minute. In the first few minutes the queue rises with each bus and falls as cabins fill. After one hour MATSim
-counts **1,194 people waiting**. The corresponding queue in Flesser, Shalaby & Friedrich reaches **about 1,200**.
-All 4,800 agents ride the bus, transfer at the station and board a gondola. [Study, Fig. 3](https://doi.org/10.1016/j.jpubtr.2024.100094)
+A full bus delivers **80 passengers every minute**. Watch the same 60 buses feed four different gondola systems.
+Each dot is one person. Cyan shows who is still waiting at the end of the minute. The extra purple dots show
+how much longer the queue was at its peak during that minute.
+
+![Minute-by-minute replay of four MATSim runs. After 60 buses the monocable queue reaches 1,194 and the bicable queue 290. Tricable and Tri-Line clear each busload by minute end.](docs/img/feeder-queue-replay.gif)
+
+The monocable line offers **60 seats per minute** and the bicable line **75**, so both carry a queue into the next
+minute. After half an hour, **594** and **140** people are still waiting respectively. After an hour the counts
+reach **1,194** and **290**. Tricable and Tri-Line clear each busload by minute end. [Minute-by-minute counts](scenarios/flesser-bus-mdg/results/minutes.csv)
+
+For the monocable line, Flesser, Shalaby & Friedrich report **about 1,200** people waiting after one hour.
+The four diamonds below mark points read from their published curve. [Study, Fig. 3](https://doi.org/10.1016/j.jpubtr.2024.100094)
 
 ![MATSim and four points read from the published regular-bus queue. At minutes 15, 30, 45 and 60, MATSim counts 293, 594, 893 and 1,194 people waiting.](docs/img/feeder-queue.png)
 
