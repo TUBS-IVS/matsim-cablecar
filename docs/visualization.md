@@ -72,6 +72,8 @@ The script writes the PNG files to `docs/img/`. It needs Python 3.11 or later an
 
 The feeder-queue figure reads the checked-in minute counts and four points from the published curve. Regenerate it with `python scripts/figures/feeder_queue.py`. The example also includes the network, queue profiles, waiting times and areas. [Feeder queues example](../scenarios/flesser-bus-mdg/README.md)
 
+To regenerate the four-system queue replay, run `python scripts/figures/feeder_queue_replay.py`. Each frame uses the end and maximum queue counts from the same simulated minute in all four regular-bus runs. [Minute counts](../scenarios/flesser-bus-mdg/results/minutes.csv)
+
 | Figure | Drawn by | Shown on |
 |---|---|---|
 | `architecture.png` | This repository, `make_figures.py` | The [README](../README.md) and the [documentation index](README.md) |
