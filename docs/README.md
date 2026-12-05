@@ -39,7 +39,7 @@ Test ids such as T13 or T19 in these pages refer to the acceptance tests in sect
 
 ## Status
 
-Version 2.0.0 is released (2026-11). Its features are built and documented in these pages.
+Version **2026.4** includes stochastic cabin sharing, the BRT grouping example and the sensitivity study. [Release notes and figures](releases/2026.4.md)
 
 - Target: MATSim 2026.0, Java 25
 - Example: the grid scenario, run by `RunCablecarGrid` in three profiles, see the [Tutorial](tutorial.md)

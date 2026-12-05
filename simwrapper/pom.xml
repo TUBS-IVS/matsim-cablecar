@@ -12,7 +12,7 @@
 	     (.github/workflows/release.yml); the dependency on the contrib follows the version through ${project.version}. -->
 	<groupId>org.matsim.contrib</groupId>
 	<artifactId>cablecar-simwrapper</artifactId>
-	<version>2.0.0</version>
+	<version>2026.4</version>
 	<name>matsim-cablecar-simwrapper</name>
 	<description>SimWrapper dashboard for the MATSim cable car contrib</description>
 

@@ -12,7 +12,7 @@ From the repository root, build the runner with JDK 25 and run the supplied conf
 
 ```powershell
 .\mvnw.cmd -Prunner -DskipTests package
-java -jar target/cablecar-2.0.0-runner.jar run --config scenarios/flesser-bus-mdg/config.xml --output output/feeder-bus --iterations 0
+java -jar target/cablecar-2026.4-runner.jar run --config scenarios/flesser-bus-mdg/config.xml --output output/feeder-bus --iterations 0
 ```
 
 Open `output/feeder-bus/ITERS/it.0/0.cablecar_queue_per_minute.csv` and select station `A`, route `AB`. Minute 450 starts at 07:30. Minute 509 ends at 08:30. The columns `waitingAtEnd` and `maxWaiting` give the queue at minute end and the largest queue during that minute. The companion file `0.cablecar_feeder_arrivals.csv` records 60 bus visits with 80 transfers each.
@@ -60,7 +60,7 @@ The study checks scheduled vehicle arrivals, batch sizes, passenger transfers, c
 Run the series with the same runner jar and Python 3.11 or later. The study writes one `input/` and one `run/` directory per operating point, plus `systems.csv` and `minutes.csv` at the top level. Running the command again in the same directory rechecks completed cases. Use a fresh directory after changing the inputs or model.
 
 ```powershell
-python scenarios/flesser-bus-mdg/study.py output/feeder-study --jar target/cablecar-2.0.0-runner.jar
+python scenarios/flesser-bus-mdg/study.py output/feeder-study --jar target/cablecar-2026.4-runner.jar
 python -m pip install -r scripts/figures/requirements.txt
 python scenarios/flesser-bus-mdg/plots.py output/feeder-study
 python scripts/figures/feeder_queue.py --source output/feeder-bus/bus-queue-comparison.csv --out output/feeder-bus/comparison.png
@@ -101,7 +101,7 @@ At 08:49:52 the step rule dispatched seven people and the pressure model eight i
 To reproduce, use JDK 25 and the runner built above. Give the run command a fresh working directory. It writes one complete MATSim config and cable car file per case. Omit `--jar` to reanalyse the existing runs. Regenerating the plots needs the figure dependencies listed above.
 
 ```powershell
-python scenarios/flesser-bus-mdg/sharing_study.py output/sharing-bus --jar target/cablecar-2.0.0-runner.jar --results scenarios/flesser-bus-mdg/results/sharing
+python scenarios/flesser-bus-mdg/sharing_study.py output/sharing-bus --jar target/cablecar-2026.4-runner.jar --results scenarios/flesser-bus-mdg/results/sharing
 python scenarios/flesser-bus-mdg/sharing_plots.py scenarios/flesser-bus-mdg/results/sharing
 ```
 
@@ -140,14 +140,14 @@ With 225 transfers per metro train and no queue pressure, the station cleared ev
 Run the full benchmark with the JDK 25 runner and the Python figure dependencies. Omit `--jar` to reanalyse existing simulations. The generated inputs and each complete MATSim config remain in the working directory.
 
 ```powershell
-python scenarios/flesser-bus-mdg/feeder_benchmark.py output/sharing-feeders --jar target/cablecar-2.0.0-runner.jar --results scenarios/flesser-bus-mdg/results/feeder-benchmark
+python scenarios/flesser-bus-mdg/feeder_benchmark.py output/sharing-feeders --jar target/cablecar-2026.4-runner.jar --results scenarios/flesser-bus-mdg/results/feeder-benchmark
 python scenarios/flesser-bus-mdg/feeder_benchmark_plots.py scenarios/flesser-bus-mdg/results/feeder-benchmark
 ```
 
 To try a measured transfer count, select any subset of modes and headways. This example compares two metro schedules with 160 transfers per train and sets the pressure coefficient to 1.4. The stochastic control always uses beta zero.
 
 ```powershell
-python scenarios/flesser-bus-mdg/feeder_benchmark.py output/metro160 --jar target/cablecar-2.0.0-runner.jar --results output/metro160-results --feeders metro --metro-transfers 160 --headways 10 5 --beta 1.4
+python scenarios/flesser-bus-mdg/feeder_benchmark.py output/metro160 --jar target/cablecar-2026.4-runner.jar --results output/metro160-results --feeders metro --metro-transfers 160 --headways 10 5 --beta 1.4
 python scenarios/flesser-bus-mdg/feeder_benchmark_plots.py output/metro160-results
 ```
 
@@ -160,8 +160,8 @@ The full factorial experiment runs all 27 combinations of alpha (1.6, 2.6, 3.6),
 To reproduce with JDK 25 and the figure dependencies, run the three commands below. The optional `--benchmark output/sharing-feeders` reuses the nine inputs and 99 validated reference runs of the preceding benchmark. Without it, the script generates inputs and runs the references in its own work directory. Existing run outputs can be reanalysed by omitting `--jar`. Each new simulation keeps the passenger file and the raw MATSim events. Graphs, animations and geometry exports for individual simulations are disabled.
 
 ```powershell
-python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2.0.0-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --workers 4
-python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2.0.0-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --workers 4 --metro-detail
+python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2026.4-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --workers 4
+python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2026.4-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --workers 4 --metro-detail
 python scenarios/flesser-bus-mdg/sensitivity_plots.py scenarios/flesser-bus-mdg/results/sensitivity
 ```
 

@@ -57,12 +57,12 @@ Or through the runner jar, a single jar with all dependencies, which runs withou
 
 ```powershell
 .\mvnw -Prunner -DskipTests package
-java -cp target/cablecar-2.0.0-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output output/grid
+java -cp target/cablecar-2026.4-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output output/grid
 ```
 
 ```sh
 ./mvnw -Prunner -DskipTests package
-java -cp target/cablecar-2.0.0-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output output/grid
+java -cp target/cablecar-2026.4-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output output/grid
 ```
 
 `RunCablecarGrid` writes the scenario files of the profile `routed` into `output/grid/input/` and runs them with the generic runner `RunCablecar` into `output/grid/run/`, for iteration 0 only ([Command line](configuration.md#runcablecargrid) has the details and the exit codes). The jar contains the code that writes the grid, not the files of `scenarios/grid`, so the jar works in any directory.
@@ -124,11 +124,11 @@ Open `output/grid/input/cablecar.xml` and set `headwaySeconds="24"` on both rout
 With the runner jar, whose main class is `RunCablecar` (the same in both shells):
 
 ```powershell
-java -jar target/cablecar-2.0.0-runner.jar run --config output/grid/input/config.xml --output output/grid/run2 --iterations 0
+java -jar target/cablecar-2026.4-runner.jar run --config output/grid/input/config.xml --output output/grid/run2 --iterations 0
 ```
 
 ```sh
-java -jar target/cablecar-2.0.0-runner.jar run --config output/grid/input/config.xml --output output/grid/run2 --iterations 0
+java -jar target/cablecar-2026.4-runner.jar run --config output/grid/input/config.xml --output output/grid/run2 --iterations 0
 ```
 
 Compare `output/grid/run2/cablecar_stats.csv` and `output/grid/run2/ITERS/it.0/0.cablecar_stations.csv` with the files of the first run. The column `nominalMu` of the station file is the number of people a station can board per minute at the headway of the run.

@@ -20,7 +20,7 @@ Build the project, add the cable car to a MATSim runner and run the two runners 
 
 ## Use as a dependency
 
-Releases are published to GitHub Packages. From v2.0.0 on, add the repository and the dependency to your `pom.xml`:
+For the Maven artifacts, add the GitHub Packages repository and the contrib dependency to your `pom.xml`.
 
 ```xml
 <repositories>
@@ -33,7 +33,7 @@ Releases are published to GitHub Packages. From v2.0.0 on, add the repository an
 <dependency>
 	<groupId>org.matsim.contrib</groupId>
 	<artifactId>cablecar</artifactId>
-	<version>2.0.0</version>
+	<version>2026.4</version>
 </dependency>
 ```
 
@@ -45,27 +45,29 @@ The SimWrapper dashboard is a second artifact of the same release. Add it beside
 <dependency>
 	<groupId>org.matsim.contrib</groupId>
 	<artifactId>cablecar-simwrapper</artifactId>
-	<version>2.0.0</version>
+	<version>2026.4</version>
 </dependency>
 ```
 
 A run with `SimWrapperModule` and a cable car then gets the dashboard; see [Dashboard](dashboard.md).
 
-A release is made by pushing a tag `v<version>`. The workflow `release.yml` has two jobs. The first sets the version from the tag in `pom.xml` and deploys the contrib. The second starts when the first has succeeded: it sets the version in `pom.xml` and in `simwrapper/pom.xml`, builds the contrib from the tag with its test jar, and deploys the dashboard module `simwrapper/` to the same repository. The contrib's release contains the jar, its sources and its javadoc; the module's contains the jar. Started by hand, the workflow only builds the runner jar and deploys nothing. Between releases both poms hold the same `X.Y.Z-SNAPSHOT` literal, so change both when you change the version in `pom.xml` (a test of the module checks that they agree); see [Dashboard](dashboard.md).
+The GitHub release tag and the Maven versions follow the same numbering, for example `v2026.4` and `2026.4`. Both project POMs declare the same version. Pushing a version tag triggers the Release workflow. Its first job publishes the contrib JAR, sources and Javadoc. The second builds the contrib with its test classes, then deploys the matching dashboard module. A manual workflow run builds the runner locally on the Actions worker. [Release workflow](../.github/workflows/release.yml) · [Dashboard module](dashboard.md)
 
 If a release stops half way, with the contrib published and the second job failed, open the run in the Actions tab of the repository and choose "Re-run failed jobs". That repeats the second job only. "Re-run all jobs" would deploy the contrib a second time, and GitHub Packages does not overwrite a published release version. If the first job itself failed during its deploy, delete that version on the Packages page of the repository before you re-run it.
 
 ## Runner jar
 
+The standalone runner uses Java 25. For the grouping scenario, extract the six bundled inputs and pass their config to the runner. [BRT example and commands](../README.md#run-the-grouping-example)
+
 The profile `runner` builds a single jar with all dependencies, which runs without Maven. Its main class is `RunCablecar`; the grid example runs from the same jar through `-cp`:
 
 ```powershell
 .\mvnw -Prunner -DskipTests package
-java -jar target/cablecar-2.0.0-runner.jar --help
-java -cp target/cablecar-2.0.0-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output output/grid
+java -jar target/cablecar-2026.4-runner.jar --help
+java -cp target/cablecar-2026.4-runner.jar org.matsim.contrib.cablecar.examples.RunCablecarGrid --output output/grid
 ```
 
-The jar does not contain the files of `scenarios/grid`. It contains the code that writes them, so `RunCablecarGrid` works in any directory. `RunCablecar` needs a config file: `java -jar target/cablecar-2.0.0-runner.jar run --config scenarios/grid/config.xml --output output/grid-routed --iterations 0` from the repository root, for example.
+The jar does not contain the files of `scenarios/grid`. It contains the code that writes them, so `RunCablecarGrid` works in any directory. `RunCablecar` needs a config file: `java -jar target/cablecar-2026.4-runner.jar run --config scenarios/grid/config.xml --output output/grid-routed --iterations 0` from the repository root, for example.
 
 To see a station build up a queue, use `scenarios/flesser-bus-mdg/config.xml` with the same runner. The example includes a complete bus timetable, passenger plans and four quarter-hour comparisons between the published queue curve and the MATSim counts. [Run the feeder queues example](../scenarios/flesser-bus-mdg/README.md)
 

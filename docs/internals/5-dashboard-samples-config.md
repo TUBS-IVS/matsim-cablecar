@@ -66,7 +66,7 @@ The same check then runs on every parameter set. Every message names the full pa
 | `autoAreaPerPersonSquareMeters` | double | `DEFAULT_AUTO_AREA_PER_PERSON = 0.30` | finite, above 0; passed to `CablecarReaderXMLv1.read` (resolves `waitingAreaCapacity="auto"`, page 2) |
 | `writePassengerFile`, `writeTrajectories`, `writeVehicleAnimation` | boolean | true | into `AnalysisSettings` |
 
-*Parameter sets.* `addParameterSet` is overridden: an `EvaluationParameterSet` or `DashboardParameterSet` replaces the existing one (`clearParameterSetsForType`); one `FareParameterSet` is allowed (a second throws `IllegalStateException`); anything else throws `IllegalArgumentException`. The constructor adds default `evaluation` and `dashboard` sets, so `--config:cablecar.evaluation[*=*].<param>` finds them. `createParameterSet(type)` knows `fare`, `evaluation`, `dashboard`. `getFareParameters()` returns a fresh default set (fare off) if there is none.
+*Parameter sets.* The constructor adds default `evaluation` and `dashboard` sets so that config overrides can find them. A supplied evaluation or dashboard set replaces the corresponding default. The other two supported types, `fare` and `stochasticSharing`, are optional and each may appear once. With no fare set, `getFareParameters()` returns a fresh default with fares off. With no stochastic set, `getStochasticSharing()` returns an empty optional. [Boarding configuration](../configuration.md#parameter-set-stochasticsharing)
 
 `FareParameterSet` (type `fare`):
 

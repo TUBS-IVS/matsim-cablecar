@@ -1,4 +1,4 @@
-"""Rebuild the two README figures from the feeder and sensitivity study outputs."""
+"""Rebuild the README boarding figures from the feeder and sensitivity study outputs."""
 
 import csv
 from pathlib import Path
@@ -89,7 +89,34 @@ def sensitivity():
     neon.save(fig, IMAGES / "boarding-sensitivity.png", glow=False)
 
 
+def occupancy_and_deferrals():
+    selected = [r for r in rows(RESULTS / "sensitivity/cells.csv")
+                if float(r["headway_min"]) == 5 and float(r["alpha"]) == 2.6 and float(r["gamma"]) == 4]
+    fig = neon.card(11, 5.1, "Who takes the next cabin?",
+                    "Five-minute feeder arrivals. Each point averages five runs with the same timetable and matched seeds.",
+                    "Shading spans the five runs. Deferrals count identified passengers who later boarded another cabin after a sharing closure.")
+    metrics = (("full_pct", "Occupied cabins departing full", "Occupied departures (%)", .09, 100),
+               ("confirmed_deferral_pct", "Passengers taking a later cabin", "Transferring passengers (%)", .57, 25))
+    for metric, title, ylabel, left, limit in metrics:
+        ax = fig.add_axes([left, .26, .37, .44])
+        neon.style_axes(ax)
+        ax.set_title(title, fontsize=11, loc="left", weight="bold", pad=10)
+        for feeder, label, colour, marker in (("bus", "Bus · 20 transfers", neon.AMBER, "o"),
+                                               ("brt", "BRT · 50", neon.CYAN, "s"),
+                                               ("metro", "Metro · 225", neon.MAGENTA, "^")):
+            data = sorted((r for r in selected if r["feeder"] == feeder), key=lambda r: float(r["beta"]))
+            beta = [float(r["beta"]) for r in data]
+            ax.fill_between(beta, [float(r[metric + "_min"]) for r in data],
+                            [float(r[metric + "_max"]) for r in data], color=colour, alpha=.12)
+            ax.plot(beta, [float(r[metric]) for r in data], color=colour, marker=marker, lw=2, label=label)
+        ax.set(xticks=[0, 1.4, 2.8], xticklabels=["0", "1.4", "2.8"], xlim=(-.13, 2.93), ylim=(0, limit),
+               ylabel=ylabel, xlabel="Queue pressure β")
+    fig.legend(*ax.get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(.5, .068), ncols=3, fontsize=9)
+    neon.save(fig, IMAGES / "boarding-occupancy.png", glow=False)
+
+
 if __name__ == "__main__":
     neon.setup()
     boarding()
     sensitivity()
+    occupancy_and_deferrals()

@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  MATSim 2026.0 · Java 25 · GPL-2.0-or-later ·
+  <a href="docs/releases/2026.4.md">Cablecar 2026.4</a> · MATSim 2026.0 · Java 25 · GPL-2.0-or-later ·
   <a href="https://github.com/TUBS-IVS/matsim-cablecar/actions/workflows/ci.yml">CI checks</a>
 </p>
 
@@ -156,14 +156,14 @@ Twelve BRT vehicles arrive in Valley at five-minute intervals starting at **07:3
 ```powershell
 . .\scripts\env.ps1
 .\mvnw.cmd -Prunner -DskipTests package
-java -jar target/cablecar-2.0.0-runner.jar run --config src/main/resources/cablecar/examples/grouping-brt/config.xml --output output/grouping-brt --iterations 0
+java -jar target/cablecar-2026.4-runner.jar run --config src/main/resources/cablecar/examples/grouping-brt/config.xml --output output/grouping-brt --iterations 0
 ```
 
 With just the runner JAR, extract the six inputs into a working directory and run the same example there.
 
 ```sh
-jar xf cablecar-2.0.0-runner.jar cablecar/examples/grouping-brt
-java -jar cablecar-2.0.0-runner.jar run --config cablecar/examples/grouping-brt/config.xml --output output/grouping-brt --iterations 0
+jar xf cablecar-2026.4-runner.jar cablecar/examples/grouping-brt
+java -jar cablecar-2026.4-runner.jar run --config cablecar/examples/grouping-brt/config.xml --output output/grouping-brt --iterations 0
 ```
 
 With the supplied seed **4711**, all **600** passengers boarded at Valley and alighted at Middle under each of the three rules. Only the boarding setting changed between runs.
@@ -191,6 +191,10 @@ P95 measures time from queue entry until boarding begins. The stochastic results
 ![Metro P95 waiting time falls steeply at low pressure. The adjacent chart separates the effects of willingness, queue pressure, crowding and their interactions for bus, BRT and metro.](docs/img/boarding-sensitivity.png)
 
 **When does the next train encounter a queue?** At the five-minute metro with α = 2.6 and γ = 4, people from the preceding train were still waiting at **55 of 55** subsequent arrivals with β = 0, **50 of 55** with β = 0.05, **2 of 55** with β = 0.10 and **0 of 55** with β = 0.20. Stronger pressure continued to shorten waits within each wave. These counts describe the five paired seeds at this operating point. [Metro pressure sweep](scenarios/flesser-bus-mdg/results/sensitivity/metro-druck.png)
+
+![Full cabins increase and confirmed deferrals decrease as queue pressure rises. Both panels show five-minute bus, BRT and metro service and the range across five seeds.](docs/img/boarding-occupancy.png)
+
+With **225 transfers per metro**, increasing β from 0 to the example value of 1.4 raised the share of full occupied cabins from **19.4% to 86.4%**. The share of passengers observed taking another cabin after a sharing closure fell from **16.38% to 0.50%**. These percentages have different denominators. A single refused cabin can affect several passengers in the queue. [Five-seed results and ranges](scenarios/flesser-bus-mdg/results/sensitivity/cells.csv) · [Download the twelve-page figure atlas](scenarios/flesser-bus-mdg/results/sensitivity/sensitivitaet.pdf)
 
 **What should a station measure?** Record the queue behind the next passenger, the number already aboard and whether boarding starts while time and space remain. Three parameter pairs in the experiment give the same 20% acceptance for the last place with zero pressure, yet produce metro P95 waits of **25.15, 16.14 and 10.63 minutes**. Observations across several occupancy levels can distinguish those settings. [Occupancy distributions](scenarios/flesser-bus-mdg/results/sensitivity/platzverteilung.png) · [Empirical background](docs/model.md#stochastic-sharing)
 
@@ -278,7 +282,7 @@ record their own run context.
 
 ## Status
 
-The latest release documented here is `2.0.0` (2026-11). Build the current checkout for the stochastic grouping example.
+Version **2026.4** adds optional queue-dependent cabin sharing, the packaged BRT example and the feeder sensitivity study. Existing configs keep their boarding behaviour. [Release notes and figures](docs/releases/2026.4.md)
 The contrib targets MATSim 2026.0 and Java 25. Capacity learning in SwissRailRaptor is off by default; it is not
 supported with samples. With it on, a local workaround covers
 [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim contains the fix; see
