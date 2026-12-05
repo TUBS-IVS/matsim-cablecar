@@ -22,16 +22,16 @@ Boarding requires a free place and enough time to finish. If the cabin closes at
 
 | Setting | Who takes an available place? | Configuration |
 |---|---|---|
-| FIFO · capacity only (default) | The front passenger boards whenever there is time. | Omit both sharing settings. |
+| FIFO · capacity only | The front passenger boards whenever there is time. | Set `boardingModel=fifo` in the cablecar module and leave the stop without a local sharing rule. |
 | Step rule | The passenger boards if current occupancy is below the fill limit *L(q)*. | Define a `sharingRule` in `cablecar.xml` and reference its ID on a boarding route stop. |
 | Random, no pressure | Willingness to share varies between cabin visits and is independent of queue length. | In the MATSim `config.xml`, add `stochasticSharing` to the `cablecar` module and set `beta` to zero. |
-| Random, with pressure | Each additional passenger behind the front passenger increases the chance that the place is accepted. | Use the same parameter set with a positive `beta`. |
+| Random, with pressure (default) | Each additional passenger behind the front passenger increases the chance that the place is accepted. | Omit the coefficient set for β = 1.4 or enter a positive value. |
 
 A local step rule takes precedence over global stochastic sharing at that stop. Both rules represent the tendency to share a cabin with strangers. The model tracks individual passengers without assigning them to named travel parties. [Step rule XML](configuration.md#sharing-rule-element) · [Stochastic sharing XML](configuration.md#parameter-set-stochasticsharing)
 
 ### Capacity-only FIFO
 
-For the default rule, the fill limit equals cabin capacity at every queue length. Every place is acceptable while someone is waiting, there is space and boarding can finish in time. An empty cabin serving an isolated group of *m* people with sufficient time leaves with min(*m*, *C*) riders. A stochastic setting of β = 0 still draws a sharing threshold for each visit.
+With capacity-only FIFO, the fill limit equals cabin capacity at every queue length. Every place is acceptable while someone is waiting, there is space and boarding can finish in time. An empty cabin serving an isolated group of *m* people with sufficient time leaves with min(*m*, *C*) riders. A stochastic setting of β = 0 still draws a sharing threshold for each visit.
 
 [![Queue lengths under capacity-only FIFO and the three sharing rules for bus, BRT and metro arrivals.](img/boarding-queues.png)](img/boarding-queues.png)
 
@@ -67,7 +67,7 @@ Pressure acts on the log odds. Each additional person behind the front passenger
 
 ## Worked example with eight seats
 
-The packaged BRT example uses α = 2.6, β = 1.4 and γ = 4. With seven places occupied, the score simplifies to *z* = −1.4 + 1.4 × *Q*/8. If eight people stand behind the front passenger, the score is zero and the last place is acceptable for 50% of visit draws. With the built-in β of 2.8, four people behind the front passenger suffice. These coefficients are scenario assumptions. [BRT example configuration](../src/main/resources/cablecar/examples/grouping-brt/config.xml)
+The packaged BRT example uses α = 2.6, β = 1.4 and γ = 4. With seven places occupied, the score simplifies to *z* = −1.4 + 1.4 × *Q*/8. If eight people stand behind the front passenger, the score is zero and the last place is acceptable for 50% of visit draws. With a stronger β of 2.8, four people behind the front passenger suffice. These coefficients are scenario assumptions. [BRT example configuration](../src/main/resources/cablecar/examples/grouping-brt/config.xml)
 
 Now consider **one empty cabin** with enough boarding time. Everyone is already waiting, nobody else arrives and no other cabin serves the queue. If *m* people are initially waiting, then before place *k* is offered, *k* − 1 places are occupied and *m* − *k* people stand behind the front passenger. Each successive place is at least as hard to accept as the preceding one. Because the cabin keeps a single draw, accepting the eighth place implies that all seven earlier places were acceptable too.
 

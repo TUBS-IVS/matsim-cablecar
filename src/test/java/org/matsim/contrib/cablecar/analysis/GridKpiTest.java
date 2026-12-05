@@ -365,7 +365,9 @@ class GridKpiTest {
 	// --- setup -------------------------------------------------------------------------------------------------
 
 	private Config config(String run, String cablecarResource) {
-		return CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + run, cablecarResource);
+		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory() + run, cablecarResource);
+		config.getModules().get("cablecar").addParam("boardingModel", "fifo");
+		return config;
 	}
 
 	/** {@code count} travelers from A to B whose home activities all end at 00:00:00. */

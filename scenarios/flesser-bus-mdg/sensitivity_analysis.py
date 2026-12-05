@@ -17,7 +17,7 @@ METRICS = ("p95_wait_min", "mean_wait_min", "max_carryover", "max_queue", "queue
            "mean_occupied_load", "full_pct", "partial_wait_pct", "sharing_closure_pct",
            "confirmed_deferral_pct", "uncleared_gaps_pct")
 SUBSETS = [subset for n in (1, 2, 3) for subset in combinations(range(3), n)]
-DEFAULT = (1, 2, 1)
+DEFAULT = (1, 1, 1)
 
 
 def rates(row):

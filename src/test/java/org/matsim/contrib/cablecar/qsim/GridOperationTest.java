@@ -78,7 +78,9 @@ class GridOperationTest {
 	/** T3 (§5.4): sub-second boarding times on a 1 s clock; the head that does not fit keeps its draw. */
 	@Test
 	void t3SubSecondServiceInAFullRun() {
-		Scenario scenario = scenario(config("fixture-s3.xml", "s3"));
+		Config config = config("fixture-s3.xml", "s3");
+		config.getModules().get("cablecar").addParam("boardingModel", "fifo");
+		Scenario scenario = scenario(config);
 		CreateCablecarGridExample.addFixedTravelers(scenario, "AB", "A", "B", 6, Time.parseTime("06:59:00"), 1.0, "fixed_");
 		RecordedEvents events = SimulationRun.run(scenario, new CablecarModule(), s3Durations());
 

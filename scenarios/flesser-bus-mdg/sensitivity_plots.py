@@ -26,11 +26,11 @@ WARM = LinearSegmentedColormap.from_list("delay", ["#FCF2D9", "#F1BE80", "#C8663
 
 
 def number(x, digits=1):
-    return f"{x:.{digits}f}".replace(".", ",")
+    return f"{x:.{digits}f}"
 
 
 def format_h(h):
-    return f"{h:g}".replace(".", ",")
+    return f"{h:g}"
 
 
 def page(title, subtitle, note):
@@ -49,16 +49,16 @@ def guides(ax):
 
 
 def mechanism():
-    fig = page("Wann nimmt jemand den nächsten Platz?",
-               "Modellwahrscheinlichkeit bei gleicher Einstiegsgelegenheit. Pro Spalte variiert ein Parameter.",
-               "Achtergondel, genügend Einstiegszeit. Je Kabinenhalt gilt dieselbe Zufallsschwelle für alle Plätze.")
+    fig = page("When will the next passenger board?",
+               "Each column varies one coefficient while holding the boarding opportunity fixed.",
+               "Eight-seat gondola with time to board. All places share one random threshold during a cabin visit.")
     axes = fig.subplots(2, 3)
     fig.subplots_adjust(left=.085, right=.965, bottom=.16, top=.77, wspace=.26, hspace=.65)
     for col, param in enumerate(PARAMETERS):
-        axes[0, col].set_title(("α   Grundbereitschaft", "β   Schlangendruck", "γ   Abneigung gegen Fülle")[col],
+        axes[0, col].set_title(("α   Willingness to share", "β   Queue pressure", "γ   Crowding")[col],
                                loc="left", size=13, weight="bold")
         for value, color in zip(LEVELS[param], [BLUE, AMBER, TEAL]):
-            coeffs = dict(alpha=2.6, beta=2.8, gamma=4)
+            coeffs = dict(alpha=2.6, beta=1.4, gamma=4)
             coeffs[param] = value
             for row, ax in enumerate(axes[:, col]):
                 if row == 0:
@@ -73,11 +73,11 @@ def mechanism():
                         label=f"{SYMBOLS[col]} = {format_h(value)}")
                 ax.set(ylim=(-2, 103), yticks=[0, 25, 50, 75, 100])
                 guides(ax)
-        axes[0, col].set(xlabel="Wartende hinter der ersten Person", xticks=[0, 4, 8, 12, 16, 20, 24])
-        axes[1, col].set(xlabel="Platznummer bei vier Wartenden dahinter", xticks=range(1, 9))
+        axes[0, col].set(xlabel="People behind the front passenger", xticks=[0, 4, 8, 12, 16, 20, 24])
+        axes[1, col].set(xlabel="Place number, four people behind", xticks=range(1, 9))
         axes[1, col].legend(loc="lower left", fontsize=8, frameon=False, handlelength=1.2)
-    axes[0, 0].set_ylabel("Annahme des 8. Platzes (%)")
-    axes[1, 0].set_ylabel("Annahme des Platzes (%)")
+    axes[0, 0].set_ylabel("Accepting the last place (%)")
+    axes[1, 0].set_ylabel("Accepting the place (%)")
     return fig
 
 
@@ -117,11 +117,11 @@ def baselines(grid, step, fifo):
 
 def surfaces(grid, metric, h):
     wait = metric == "p95_wait_min"
-    title = "Wartezeit im" if wait else "Volle Kabinen im"
-    fig = page(f"{title} {format_h(h)}-Minuten-Takt",
-               "Jede Zahl ist ein Mittel über fünf Zufallsstarts. Rahmen markieren die gegenwärtige Standardeinstellung.",
-               ("Zellen zeigen das 95. Perzentil in Minuten. Die Farbskala reicht je Zubringer von seiner kürzesten bis zur längsten Wartezeit."
-                if wait else "Zellen zeigen volle Kabinen in Prozent aller besetzten Kabinen. Die Farbskala reicht überall von 0 bis 100 %."))
+    title = "Waiting times with" if wait else "Full cabins with"
+    fig = page(f"{title} {format_h(h)}-minute feeder headways",
+               "Each cell averages five runs. The outline marks the default coefficients.",
+               ("Cells show the 95th-percentile wait in minutes. Each feeder has its own colour scale."
+                if wait else "Cells show the percentage of occupied cabins that departed full. All panels use a 0–100% colour scale."))
     axes = fig.subplots(3, 3)
     fig.subplots_adjust(left=.16, right=.965, top=.77, bottom=.14, wspace=.26, hspace=.64)
     for row, feeder in enumerate(NAMES):
@@ -138,7 +138,7 @@ def surfaces(grid, metric, h):
             ax.set(xticks=range(3), xticklabels=["3", "4", "5"], yticks=range(3),
                    yticklabels=[format_h(v) for v in LEVELS["alpha"]])
             if row == 2:
-                ax.set_xlabel("Abneigung gegen Fülle γ")
+                ax.set_xlabel("Crowding γ")
             ax.tick_params(length=0)
             for a, g in np.ndindex(3, 3):
                 value = matrix[a, g]
@@ -150,14 +150,14 @@ def surfaces(grid, metric, h):
 
 
 def drivers(grid):
-    fig = page("Welche Parameter erklären die Unterschiede?",
-               "Anteil an der Streuung der 27 Variantenmittel je Betriebsfall. Alle Parameterstufen sind gleich gewichtet.",
-               "Die Interaktionen umfassen die drei Zweierkombinationen und das Zusammenspiel aller drei Parameter.")
+    fig = page("Which parameters explain the differences?",
+               "Each panel shows shares of variance across 27 configurations per service. All parameter levels receive equal weight.",
+               "Interactions include the three pairwise terms and the joint effect of all three parameters.")
     axes = fig.subplots(1, 3)
     fig.subplots_adjust(left=.165, right=.965, top=.76, bottom=.16, wspace=.16)
     colors = [BLUE, TEAL, AMBER, GREY]
     for ax, metric, label in zip(axes, ("p95_wait_min", "full_pct", "partial_wait_pct"),
-                                 ("Wartezeit P95", "Volle Kabinen", "Freie Plätze trotz Schlange")):
+                                 ("95th-percentile wait", "Full cabins", "Spare places with a queue")):
         ax.set_title(label, size=13, loc="left", weight="bold")
         labels, y = [], []
         for row, feeder in enumerate(NAMES):
@@ -176,12 +176,12 @@ def drivers(grid):
                                 color=INK if color == GREY else "white", fontsize=8)
                     left += width
         ax.set(yticks=y, yticklabels=labels if ax == axes[0] else [], xlim=(0, 100),
-               xticks=[0, 50, 100], xlabel="Anteil (%)")
+               xticks=[0, 50, 100], xlabel="Share (%)")
         ax.invert_yaxis()
         ax.tick_params(axis="y", length=0)
         for s in ("top", "right", "left"):
             ax.spines[s].set_visible(False)
-    fig.legend([Patch(color=c) for c in colors], ["α", "β", "γ", "Interaktionen"],
+    fig.legend([Patch(color=c) for c in colors], ["α", "β", "γ", "Interactions"],
                loc="upper right", bbox_to_anchor=(.965, .86), ncols=4, frameon=False)
     return fig
 
@@ -224,9 +224,9 @@ def boarding(grid, step, fifo):
 
 
 def same_last_place(directory):
-    fig = page("Gleiche Chance am letzten Platz, andere Kabinenfüllung",
-               "Drei Parametersätze mit α − γ = −1,4. Ohne Druck ergibt sich jedes Mal rund 20 % Annahme für den letzten Platz.",
-               "Links steht die Modellgleichung. Rechts sind die Abfahrten bei 225 Umsteigern je Metro und fünf Minuten Takt ausgewertet.")
+    fig = page("How the earlier places affect cabin occupancy",
+               "In all three settings α − γ = −1.4. At zero pressure the chance of accepting the last place is about 20%.",
+               "The curves show model probabilities. The bars show departures with 225 passengers transferring from a metro every five minutes.")
     axes = fig.subplots(1, 2)
     fig.subplots_adjust(left=.085, right=.965, top=.75, bottom=.16, wspace=.25)
     with (directory / "runs.csv").open(newline="", encoding="utf-8") as file:
@@ -244,9 +244,9 @@ def same_last_place(directory):
         axes[0].plot(ranks, p, color=color, marker="o", lw=2.2, label=label)
         shares = [[100 * int(r[f"load_{n}"])/int(r["occupied_cabins"]) for n in ranks] for r in matching]
         axes[1].bar(ranks + (i-1)*.25, np.mean(shares, axis=0), width=.23, color=color)
-    for ax, title, xlabel, ylabel in zip(axes, ("Annahme nach Platznummer", "Tatsächliche Besetzung bei Abfahrt"),
-                                        ("Nächster Platz", "Personen in der Kabine"),
-                                        ("Annahmewahrscheinlichkeit (%)", "Anteil besetzter Kabinen (%)")):
+    for ax, title, xlabel, ylabel in zip(axes, ("Acceptance by place number", "Occupancy at departure"),
+                                        ("Next place", "Passengers in cabin"),
+                                        ("Acceptance probability (%)", "Share of occupied cabins (%)")):
         ax.set_title(title, loc="left", weight="bold", size=14)
         ax.set(xticks=ranks, xlabel=xlabel, ylabel=ylabel, ylim=(0, None))
         guides(ax)
@@ -268,28 +268,28 @@ def metro_detail(directory, grid):
     if set(detail) != expected:
         raise ValueError("Incomplete metro detail")
     xs = sorted([*LEVELS["beta"], *DETAIL_BETAS])
-    fig = page("Ab welchem Druck räumt die Metro-Schlange?",
-               "225 Umsteiger alle fünf Minuten. α = 2,6 und γ = 4. Jede Einstellung nutzt dieselben fünf Zufallsstarts.",
-               "Punkte sind die simulierten β-Werte, Bänder zeigen die Spannweite der fünf Läufe. Der Abstand auf der β-Achse ist logarithmisch ab 0,05.")
+    fig = page("When does the metro queue clear between trains?",
+               "225 transfers every five minutes at α = 2.6 and γ = 4. Each setting uses the same five seeds.",
+               "Points show the simulated pressure levels, bands span five runs. The scale is logarithmic above β = 0.05.")
     axes = fig.subplots(1, 2)
     fig.subplots_adjust(left=.09, right=.965, top=.77, bottom=.19, wspace=.25)
     for ax, m, title, ylabel, color in zip(axes, ("p95_wait_min", "uncleared_gaps_pct"),
-                                           ("Wartezeit bis zum Einstieg", "Übergreifender Rückstau"),
-                                           ("95. Perzentil (min)", "Ankünfte mit Restschlange (%)"), (BLUE, AMBER)):
+                                           ("Time until boarding starts", "Queue at the next arrival"),
+                                           ("95th-percentile wait (min)", "Arrivals with a queue (%)"), (BLUE, AMBER)):
         series = np.array([grid["metro", 5][m][1, LEVELS["beta"].index(b), 1, :]
                            if b in LEVELS["beta"] else [float(detail[b, s][m]) for s in SEEDS] for b in xs])
         ax.fill_between(xs, series.min(1), series.max(1), color=color, alpha=.17)
         ax.plot(xs, series.mean(1), color=color, lw=2.5, marker="o", ms=5)
         ax.set_xscale("symlog", linthresh=.05, linscale=.65)
         ticks = [0, .05, .2, .7, 2.8]
-        ax.set(xticks=ticks, xticklabels=[format_h(v) for v in ticks], xlabel="Schlangendruck β", ylabel=ylabel)
+        ax.set(xticks=ticks, xticklabels=[format_h(v) for v in ticks], xlabel="Queue pressure β", ylabel=ylabel)
         ax.set_title(title, loc="left", weight="bold", size=14)
         ax.set_ylim(bottom=-2 if m == "uncleared_gaps_pct" else 0)
         if m == "uncleared_gaps_pct":
             cleared = np.flatnonzero(series.max(axis=1) == 0)
             if len(cleared):
                 first = xs[cleared[0]]
-                ax.annotate(f"Bei β = {format_h(first)} ist die Schlange\nvor allen 55 Folgeankünften leer.",
+                ax.annotate(f"At β = {format_h(first)}, the queue\ncleared before all 55 later trains.",
                             xy=(first, 0), xytext=(.52, .43), textcoords="axes fraction",
                             arrowprops=dict(arrowstyle="->", color=MUTED), fontsize=10, color=INK)
         guides(ax)

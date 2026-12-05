@@ -20,9 +20,16 @@ OUTPUT = Path(__file__).resolve().parents[2] / "docs/img/grouping-hour.png"
 
 def read_run(run):
     config = ET.parse(run / "output_config.xml")
-    beta = float(config.find(".//module[@name='cablecar']/parameterset[@type='stochasticSharing']/"
-                             "param[@name='beta']").get("value"))
+    module = config.find("module[@name='cablecar']")
+    model = module.find("param[@name='boardingModel']")
+    rule = module.find("parameterset[@type='stochasticSharing']")
     cars = ET.parse(run / "output_cablecar.xml")
+    stop = cars.find("line[@id='L1']/route[@id='AB']/stop[@station='A']")
+    stochastic = model.get("value") == "stochastic" if model is not None else rule is not None
+    if not stochastic or stop.get("sharingRule"):
+        raise ValueError("The pressure plot requires stochastic boarding at Valley")
+    # A current run may use the contrib default without writing a coefficient set.
+    beta = 1.4 if rule is None else float(rule.find("param[@name='beta']").attrib["value"])
     cabin_type = cars.find("line[@id='L1']").get("cabinType")
     capacity = int(cars.find(f"cabinType[@id='{cabin_type}']").get("capacity"))
     it = run / "ITERS/it.0"

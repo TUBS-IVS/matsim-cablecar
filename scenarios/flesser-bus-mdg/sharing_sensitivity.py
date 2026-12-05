@@ -122,11 +122,18 @@ def main():
                 parser.error(f"Missing feeder input at {source}")
             generate(source, "MDG", FEEDER_TYPES[feeder], headway, arrivals=arrivals_for(headway),
                      transfers_per_arrival=DEFAULT_TRANSFERS[feeder])
+        # Older benchmark archives used 2.8 for the pressure policy. Read the
+        # executed value so both generations can supply their matching grid cell.
+        archive_beta = None
+        if archive and settings and not (args.metro_detail or args.pressure_limit):
+            executed = ET.parse(archive / key / f"pressure-{SEEDS[0]}" / "run/output_config.xml")
+            pressure = executed.find("module[@name='cablecar']/parameterset[@type='stochasticSharing']/param[@name='beta']")
+            archive_beta = float(pressure.attrib["value"])
         for a, b, g in settings:
             mode = "random" if b == 0 else "pressure"
             for seed in SEEDS:
                 directory = work / key / f"a{a:g}-b{b:g}-g{g:g}-{seed}"
-                if archive and a == ALPHA and g == GAMMA and b in (0, BETA):
+                if archive and a == ALPHA and g == GAMMA and b in (0, archive_beta):
                     directory = archive / key / f"{mode}-{seed}"
                 cases.append((directory, source, feeder, headway, a, b, g, mode, seed))
         if not (args.metro_detail or args.pressure_limit):
