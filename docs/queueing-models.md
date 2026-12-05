@@ -1,118 +1,105 @@
-# Warteschlangenmodelle der Gondelstation
+# Queueing models at a gondola station
 
-Wer vorne steht, bekommt als Erstes die Gelegenheit einzusteigen. Ob diese Person den letzten freien Platz nimmt, hängt von der eingestellten Einstiegsregel ab. Im stochastischen Modell kann eine Achtergondel auch dann voll werden, wenn hinter der letzten Person niemand mehr wartet. Je länger die Schlange hinter ihr ist, desto wahrscheinlicher wird das Teilen der Kabine.
+The passenger at the front of the queue gets the first chance to board. Whether they take the last place in a cabin depends on the boarding rule. Under stochastic sharing, an eight-seat cabin can leave full even when nobody is waiting behind that passenger. With queue pressure enabled, a longer queue makes them more likely to take the place.
 
-[Documentation index](README.md) · [Konfigurationsbeispiele](../README.md#configure-stochastic-sharing) · [Sensitivitätsanalyse für Bus, BRT und Metro](../README.md#how-sensitive-are-the-results)
+[Documentation index](README.md) · [Configuration examples](../README.md#configure-stochastic-sharing) · [Sensitivity analysis for bus, BRT and metro](../README.md#how-sensitive-are-the-results)
 
-## Eine Schlange für mehrere Kabinen
+## One queue, several cabins
 
-An jeder Station gibt es pro Fahrtrichtung eine gemeinsame Schlange in Ankunftsreihenfolge (FIFO). Jede Kabine hat einen eigenen Einstiegskanal, der jeweils eine Person bedient. Stehen zwei Kabinen gleichzeitig offen, kann in beide parallel eingestiegen werden.
+Each station has one first-in, first-out queue per direction. Each cabin can board one person at a time. When the boarding windows of two cabins overlap, both can serve the same queue at once.
 
-Für Person $i$ seien $a_i$ der Zeitpunkt des Eintritts in die Schlange, $s_i$ der Zeitpunkt des Einstiegsbeginns und $d_i$ die Einstiegsdauer, jeweils in Sekunden. Bis zum Einstiegsbeginn zählt die Person als wartend. Daraus ergeben sich ihre Wartezeit und die Zahl der gleichzeitig Wartenden.
+For passenger *i*, let *aᵢ* be the time they join the queue, *sᵢ* the time they start boarding and *dᵢ* their boarding duration, all in seconds. Their wait ends as soon as boarding starts. The queue length at time *t* counts everyone who has arrived and is still waiting at that instant.
 
-$$
-w_i=s_i-a_i, \qquad W(t)=\sum_i \mathbf{1}\{a_i\le t<s_i\}.
-$$
+![Waiting time wᵢ equals sᵢ − aᵢ. Queue length W(t) counts the passengers for whom aᵢ ≤ t < sᵢ.](img/queueing-wait.png)
 
-Beispiel: 50 Personen kommen gleichzeitig an, zwei beginnen sofort mit dem Einstieg. Nach diesen beiden Starts stehen noch 48 in der Schlange. Für die Entscheidung über den **ersten** Einstieg standen 49 hinter der vordersten Person. Die Kurve der Wartenden und der Druck am Einstieg können deshalb zum selben Zeitstempel unterschiedliche Werte zeigen.
+Suppose 50 people arrive together and two immediately start boarding. Just before the first start, 49 people stand behind the first passenger. After both starts, 48 people remain in the queue. This is why the pressure at boarding and the queue length plotted at the same timestamp can differ.
 
-Die Simulation kann eine Person ab dem Zeitpunkt berücksichtigen, zu dem eine Kabine am Halt sie erstmals als wartend erfasst. Für die Einstiegsentscheidung bezeichnet $W_{\rm obs}$ die Zahl der zu diesem Entscheidungszeitpunkt erfassten Personen, deren Einstieg noch aussteht, einschließlich der vordersten Person. Bei einer begrenzten Wartefläche zählen auch die draußen Wartenden zum Druck. Ihr Weg zum Einstieg kann den frühesten Start verzögern. [Warteflächen und Gehzeit](model.md#waiting-area-limit)
+A cabin first observes a passenger on a simulation call at the stop. At each boarding decision, the **observed queue** includes everyone already seen who has yet to start boarding, including the person at the front. People waiting outside a limited waiting area also contribute to pressure. Walking in can delay their earliest boarding time. [Waiting area and walk-in time](model.md#waiting-area-limit)
 
-Ein Einstieg braucht einen freien Platz und muss **vollständig** vor oder beim Schließen der Kabine enden. Für Kabine $v$ mit Einstiegsschluss $c_v$ muss also $s_i+d_i\le c_v$ gelten. Der früheste Start berücksichtigt die Türöffnung, den freien Kanal nach vorherigen Vorgängen, die Gehzeit, den vorherigen Einstiegsbeginn an der Station und die Einstiegsregel. Unter den geeigneten Kabinen erhält die Person diejenige mit dem frühesten möglichen Start. Bei Gleichstand entscheidet der frühere Einstiegsschluss, danach die Fahrzeug-ID. Passt die vorderste Person in keine Kabine, behalten alle ihren Platz in der Schlange. [Bedienung paralleler Kabinen](model.md#parallel-boarding)
+Boarding requires a free place and enough time to finish. If the cabin closes at time *c*, a passenger can start at *sᵢ* only if *sᵢ* + *dᵢ* ≤ *c*. The earliest start accounts for the door opening, the boarding channel becoming free, the passenger walking in, the previous boarding start at the station and the sharing rule. The passenger takes the eligible cabin that can start first. Ties go to the cabin that closes first, then to the smaller vehicle ID. If the front passenger cannot board any cabin, everyone behind them waits. [Parallel boarding](model.md#parallel-boarding)
 
-## Vier Einstellungen und ihre Konfiguration
+## Four boarding settings
 
-| Einstellung | Entscheidung bei freiem Platz und genügend Zeit | Aktivierung |
+| Setting | Who takes an available place? | Configuration |
 |---|---|---|
-| Nur Kapazität (Standard) | Die vorderste Person steigt ein. | Beide Sharing-Einstellungen weglassen. |
-| Treppenregel | Die aktuelle Belegung muss unter der erlaubten Belegung $L(q)$ liegen. | In `cablecar.xml` eine `sharingRule` definieren und ihre ID am einsteigenden Routenhalt referenzieren. |
-| Stochastisch ohne Druck | Wie weit die Kabine gefüllt wird, variiert von Besuch zu Besuch. Die Länge der Schlange beeinflusst die Akzeptanz eines Platzes nicht. | In der MATSim-`config.xml` im Modul `cablecar` den Parametersatz `stochasticSharing` mit `beta=0` setzen. |
-| Stochastisch mit Druck | Je mehr Menschen hinter der vordersten Person warten, desto eher wird ein weiterer Platz akzeptiert. | Gleicher Parametersatz mit `beta` größer null. |
+| Capacity only (default) | The front passenger boards whenever there is time. | Omit both sharing settings. |
+| Step rule | The passenger boards if current occupancy is below the fill limit *L(q)*. | Define a `sharingRule` in `cablecar.xml` and reference its ID on a boarding route stop. |
+| Random, no pressure | Willingness to share varies between cabin visits and is independent of queue length. | In the MATSim `config.xml`, add `stochasticSharing` to the `cablecar` module and set `beta` to zero. |
+| Random, with pressure | Each additional passenger behind the front passenger increases the chance that the place is accepted. | Use the same parameter set with a positive `beta`. |
 
-Eine lokale Treppenregel hat am jeweiligen Halt Vorrang vor dem globalen stochastischen Modell. Die Regeln bilden das gemeinsame Nutzen einer Kabine ab. Einzelne Reisegruppen haben im Modell keine eigene Identität. [XML der Treppenregel](configuration.md#sharing-rule-element) · [XML der stochastischen Regel](configuration.md#parameter-set-stochasticsharing)
+A local step rule takes precedence over global stochastic sharing at that stop. Both rules represent the tendency to share a cabin with strangers. The model tracks individual passengers without assigning them to named travel parties. [Step rule XML](configuration.md#sharing-rule-element) · [Stochastic sharing XML](configuration.md#parameter-set-stochasticsharing)
 
-### Wie die Treppenregel zählt
+### How the step rule counts demand
 
-Seien $C$ die Kabinenkapazität und $b_v$ die Zahl der Personen, die bei diesem Besuch bereits mit dem Einstieg in diese Kabine begonnen haben. Die Regel zählt $q=W_{\rm obs}+b_v$. Steigt jemand aus der Schlange ein, wechselt er in dieser Summe nur die Seite. Durchfahrende Fahrgäste zählen zur aktuellen Belegung $n$, tragen aber nichts zu $q$ bei.
+The step rule counts the observed queue plus everyone who has already started boarding **this cabin during this visit**. Their sum is *q*. When a passenger starts boarding this cabin, they move from one part of the sum to the other. Through passengers count toward current occupancy *n* and contribute zero to *q*.
 
-Mit der Grundbelegung $g$ (`partySize`), der unteren Schwelle $q_a$ (`aloneUpToQueue`) und der oberen Schwelle $q_f$ (`fullFromQueue`) lautet die zulässige Belegung
+The fill limit starts at the party size *g* (`partySize`) and reaches cabin capacity *C* at the upper queue threshold (`fullFromQueue`). Between the lower threshold (`aloneUpToQueue`) and the upper threshold, the limit increases in whole places. The floor brackets round the increase down.
 
-$$
-L(q)=
-\begin{cases}
-g & q\le q_a,\\
-g+\left\lfloor (C-g)\dfrac{q-q_a}{q_f-q_a}\right\rfloor & q_a<q<q_f,\\
-C & q\ge q_f.
-\end{cases}
-$$
+![The fill limit is g up to the lower threshold qₐ, then g plus the floor of (C − g) times the fraction of the interval covered, and C at or above the upper threshold.](img/queueing-step.png)
 
-Die vorderste Person darf einsteigen, wenn $n<L(q)$. Für acht Plätze, $g=2$, $q_a=5$ und $q_f=20$ ergibt sich bei 16 Personen eine Grenze von $2+\lfloor 6\cdot 11/15\rfloor=6$. Kommen vor Einstiegsschluss vier weitere Personen hinzu, steigt die Grenze auf acht. [Implementierung der Belegungsgrenze](../src/main/java/org/matsim/contrib/cablecar/qsim/FillLimit.java)
+The front passenger can board while *n* < *L(q)*. Take an eight-seat cabin with a party size of two and thresholds of five and twenty. With 16 people waiting, the limit is 2 + floor(6 × 11/15) = **6 places**. If four more arrive before boarding closes, the limit rises to eight. [Fill limit implementation](../src/main/java/org/matsim/contrib/cablecar/qsim/FillLimit.java)
 
-### Wie der stochastische Druck wirkt
+### How stochastic pressure works
 
-Hier zählt die Schlange **hinter** der Person, die gerade einsteigen möchte: $Q=W_{\rm obs}-1$. Wer mit dem Einstieg begonnen hat, trägt keinen Druck mehr bei. Durchfahrende Fahrgäste und bereits belegte oder für einen laufenden Einstieg beanspruchte Plätze zählen zur Belegung $n$. Bei einer Stichprobensimulation zählen die modellierten Begleitpersonen wie Fahrgäste. [Begleitpersonen im Modell](model.md#samples-below-100-)
+Here *Q* counts the observed passengers **behind** the person at the front. Once someone starts boarding, they stop contributing to pressure. Occupancy *n* includes through passengers and a place claimed by a boarding in progress. In a sampled population, companions count as passengers. [Sample companions](model.md#samples-below-100-)
 
-Für $1\le n<C$ errechnet sich die Akzeptanz des nächsten Platzes über Kabinenbesuche hinweg als
+For a cabin with capacity *C* and at least one occupied place, the model combines willingness to share, queue pressure and crowding. The resulting probability *P(n, Q)* is the share of all possible visit draws that would accept the next place at that occupancy and queue length.
 
-$$
-F(Q)=\beta\,\frac{Q}{C}, \qquad
-z=\alpha+F(Q)-\gamma\,\frac{n}{C-1}, \qquad
-P(n,Q)=\frac{1}{1+\exp(-z)}.
-$$
+![Pressure F(Q) = βQ/C. The score z = α + F(Q) − γn/(C − 1). The acceptance probability is 1/(1 + exp(−z)) for 1 ≤ n < C.](img/queueing-sharing.png)
 
-| Größe | Bedeutung am Einstieg |
+| Parameter | Effect on boarding |
 |---|---|
-| $\alpha$ | Grundbereitschaft zum Teilen. Ein höherer Wert erhöht die Akzeptanz für alle weiteren Plätze. |
-| $\beta$ | Stärke des Schlangendrucks. Eine zusätzliche Person hinter der vordersten erhöht $z$ um $\beta/C$. Eine ganze Kabinenladung Wartender erhöht $z$ um $\beta$. |
-| $\gamma$ | Einfluss der Enge. Beim letzten freien Platz ist $n=C-1$, sodass der volle Wert $\gamma$ abgezogen wird. |
+| α · willingness to share | A higher baseline makes every additional place more acceptable. |
+| β · queue pressure | One more person behind the front passenger adds β/C to the score. A full cabin load of waiting passengers adds β. |
+| γ · crowding | Sharing becomes less attractive as the cabin fills. At the last free place, the model subtracts the full value of γ. |
 
-$F$ ist der additive Schlangendruck auf der Log-Odds-Skala. Das Verhältnis $P/(1-P)$ wird mit jeder zusätzlichen Person hinter der vordersten um den Faktor $\exp(\beta/C)$ größer. Die logistische Funktion übersetzt das Ergebnis in eine Wahrscheinlichkeit. Bei $z=0$ beträgt sie genau 50 %. Der erste Platz einer leeren Kabine ist immer akzeptabel. Das gilt auch bei $C=1$. Eine volle Kabine nimmt keine weitere Person auf.
+Pressure acts on the log odds. Each additional person behind the front passenger multiplies the odds of acceptance, *P*/(1 − *P*), by exp(β/C). When *z* = 0, the probability is 50%. The first place in an empty cabin is always acceptable, including in a single-seat cabin. A full cabin has no place to offer.
 
-**Was wird ausgelost?** Jeder Kabinenbesuch erhält eine einzige gleichverteilte Zufallszahl $U_v$ zwischen 0 und 1. Der Platz ist akzeptabel, wenn $U_v<P(n,Q)$. Dieselbe Zahl gilt für alle Plätze und für erneute Entscheidungen bei diesem Besuch. Seed, Fahrzeug, Station und planmäßige Ankunft bestimmen die Ziehung. $\alpha$ ist ein fester Konfigurationswert für alle Personen. Neue Wartende können bei positivem $\beta$ die Akzeptanz über die bereits gezogene Schwelle heben, solange das Einstiegsfenster reicht. [Berechnung der Akzeptanz](../src/main/java/org/matsim/contrib/cablecar/config/StochasticSharing.java) · [Entscheidung beim Kabinenbesuch](../src/main/java/org/matsim/contrib/cablecar/qsim/CablecarStopService.java)
+**What is random?** Each cabin visit receives one uniform random draw *U* between zero and one. A place is acceptable when *U* < *P(n, Q)*. The cabin keeps that same draw for every place and every retry during the visit. The global seed, vehicle, station and scheduled arrival determine the draw. The coefficient α is fixed across passengers. With positive β, new arrivals can raise acceptance above the visit's threshold while there is still time to board. [Acceptance calculation](../src/main/java/org/matsim/contrib/cablecar/config/StochasticSharing.java) · [Boarding decision](../src/main/java/org/matsim/contrib/cablecar/qsim/CablecarStopService.java)
 
-## Rechenbeispiel mit acht Plätzen
+## Worked example with eight seats
 
-Das mitgelieferte BRT-Beispiel setzt $\alpha=2{,}6$, $\beta=1{,}4$ und $\gamma=4$. Bei sieben besetzten Plätzen vereinfacht sich die Gleichung zu $z=-1{,}4+1{,}4\,Q/8$. Stehen hinter der vordersten Person acht weitere, ist $z=0$. Der letzte Platz ist bei der Hälfte der möglichen Besuchsziehungen akzeptabel. Für die eingebaute Einstellung $\beta=2{,}8$ reichen dafür schon vier Personen hinter der vordersten. Diese Koeffizienten sind Szenarioannahmen. [BRT-Beispielkonfiguration](../src/main/resources/cablecar/examples/grouping-brt/config.xml)
+The packaged BRT example uses α = 2.6, β = 1.4 and γ = 4. With seven places occupied, the score simplifies to *z* = −1.4 + 1.4 × *Q*/8. If eight people stand behind the front passenger, the score is zero and the last place is acceptable for 50% of visit draws. With the built-in β of 2.8, four people behind the front passenger suffice. These coefficients are scenario assumptions. [BRT example configuration](../src/main/resources/cablecar/examples/grouping-brt/config.xml)
 
-Wie oft fährt nun eine **ganze** Kabine voll ab? Betrachten wir eine einzelne leere Achtergondel. Alle $m$ Personen warten bereits, es kommt niemand hinzu, der Einstieg hat genügend Zeit und keine andere Kabine bedient die Schlange. Vor Platz $k$ sind $k-1$ Plätze belegt und $m-k$ Personen stehen hinter der vordersten. Jeder weitere Platz ist unter diesen Bedingungen höchstens so leicht zu akzeptieren wie der vorherige. Da dieselbe Ziehung für alle Plätze gilt, reicht es für eine volle Kabine, die Schwelle für **Platz acht** zu unterschreiten.
+Now consider **one empty cabin** with enough boarding time. Everyone is already waiting, nobody else arrives and no other cabin serves the queue. If *m* people are initially waiting, then before place *k* is offered, *k* − 1 places are occupied and *m* − *k* people stand behind the front passenger. Each successive place is at least as hard to accept as the preceding one. Because the cabin keeps a single draw, accepting the eighth place implies that all seven earlier places were acceptable too.
 
-| Anfangs wartend $m$ | Hinter der Person für Platz acht $Q$ | Nur Kapazität, Belegung | Treppenregel, Belegung | Voll bei $\beta=0$ | Voll bei $\beta=1{,}4$ | Voll bei $\beta=2{,}8$ |
-|---:|---:|---:|---:|---:|---:|---:|
-| 8 | 0 | 8 | 3 | 19,8 % | 19,8 % | 19,8 % |
-| 16 | 8 | 8 | 6 | 19,8 % | 50,0 % | 80,2 % |
-| 24 | 16 | 8 | 8 | 19,8 % | 80,2 % | 98,5 % |
+| Initially waiting | 8 people | 16 people | 24 people |
+|---|---:|---:|---:|
+| Behind the passenger for place eight | 0 | 8 | 16 |
+| Capacity only · people on board | 8 | 8 | 8 |
+| Step rule · people on board | 3 | 6 | 8 |
+| Chance of a full cabin · β = 0 | 19.8% | 19.8% | 19.8% |
+| Chance of a full cabin · β = 1.4 | 19.8% | 50.0% | 80.2% |
+| Chance of a full cabin · β = 2.8 | 19.8% | 80.2% | 98.5% |
 
-**Und bei einer 60er-Gondel?** Für den letzten Platz ist $n/(C-1)=1$ bei jeder Kabinengröße. Warten anfangs genau 60 Menschen an der leeren 60er-Gondel, steht hinter der Person für den letzten Platz niemand mehr. Unter denselben Bedingungen beträgt die Chance auf eine volle Kabine ebenfalls 19,8 %. Für 50 % muss bei den BRT-Koeffizienten $Q/C=1$ gelten. Dafür braucht es anfangs 120 Wartende, sodass beim letzten Platz noch 60 hinter der vordersten Person stehen.
+**What about a 60-seat cabin?** With one place left, *n*/(*C* − 1) = 1 for any cabin size. If exactly 60 people are waiting for one empty 60-seat cabin, nobody stands behind the passenger for the last place. Under the same assumptions, the chance of a full departure is again **19.8%**. To reach 50% with the BRT coefficients, *Q/C* must equal one. That takes 120 people initially waiting, leaving 60 behind the passenger for the final place.
 
-Für eine gewünschte Akzeptanz $p$ mit $0<p<1$ lässt sich die nötige Schlange auch direkt berechnen. Beim letzten freien Platz und $\beta>0$ muss $\alpha+\beta Q/C-\gamma$ mindestens $\ln(p/(1-p))$ erreichen. Auf ganze Personen aufgerundet ergibt das
+### How many people produce a given probability?
 
-$$
-Q_{\min}=\max\left(0,\left\lceil\frac{C}{\beta}
-\left[\ln\left(\frac{p}{1-p}\right)-\alpha+\gamma\right]\right\rceil\right).
-$$
+For a target probability *p* between zero and one, first convert *p* to log odds. At the last place, the score α + β × *Q/C* − γ must reach those log odds. Solving for *Q* and rounding up gives the smallest whole number of people needed **behind** the front passenger.
 
-Für mindestens 80 % beim letzten Platz einer Achtergondel braucht es mit den BRT-Koeffizienten demnach 16 Menschen **hinter** der vordersten Person. Bei $\beta=0$ bleibt die Akzeptanz des letzten Platzes für jede Schlangenlänge gleich.
+![For positive β, the minimum queue behind the front passenger is the larger of zero and the ceiling of (C/β) × (ℓ − α + γ), where ℓ = ln(p/(1 − p)).](img/queueing-target.png)
 
-So lässt sich auch die Verteilung der **Teilbelegungen** berechnen. Für mindestens eine wartende Person sei $K=\min(m,C)$ die maximal erreichbare Belegung. Setze $p_1=1$, $p_k=P(k-1,m-k)$ für $2\le k\le K$ und $p_{K+1}=0$. Für die Zahl $N$ der Fahrgäste bei Abfahrt folgt aus der gemeinsamen Ziehung
+With the BRT coefficients, **16 people behind the front passenger** give the last place in an eight-seat cabin at least an 80% chance of acceptance. With β = 0, the probability for that place stays the same at every queue length.
 
-$$
-\Pr(N\ge k)=p_k,\qquad
-\Pr(N=k)=p_k-p_{k+1}\quad (1\le k\le K),\qquad
-\mathbb{E}[N]=\sum_{k=1}^{K}p_k.
-$$
+### How often does a cabin leave partly full?
 
-Damit lässt sich die Frage nach 100 % präzise beantworten. **Einzelne Kabinen können schon bei $Q=0$ voll abfahren.** Bei endlichen Koeffizienten und endlichem $Q$ liegt die theoretische Akzeptanz eines weiteren Platzes unter 100 %. In einer endlichen Stichprobe können trotzdem alle beobachteten Kabinen voll sein. Im laufenden Betrieb hängen die tatsächlich erreichten Belegungen zusätzlich von Ankunftswellen, parallelen Kabinen und der verfügbaren Einstiegszeit ab.
+Under the same single-cabin assumptions, at least one person is waiting and *K* = min(*m*, *C*) is the largest possible load. Let *pₖ* be the probability of reaching place *k*. The first place is always accepted, so *p₁* = 1. For places 2 through *K*, evaluate *P(k − 1, m − k)*. Set the probability of reaching place *K* + 1 to zero. Then the chance of departing with exactly *k* passengers is the difference between the probabilities of reaching places *k* and *k* + 1.
 
-## Was im Stundenlauf in Valley passiert
+![For departure load N, Pr(N ≥ k) = pₖ and Pr(N = k) = pₖ − pₖ₊₁ for 1 ≤ k ≤ K. The expected load is the sum of pₖ from 1 to K.](img/queueing-occupancy.png)
 
-[![BRT-Beispiel in Valley von 07:30 bis 08:30 Uhr. Untereinander stehen die Wartenden, der Druck bei Einstiegsbeginn und die Belegung jeder abfahrenden Gondel.](img/grouping-hour.png)](img/grouping-hour.png)
+**Individual cabins can leave full even at zero pressure.** For a place in a partly occupied cabin, finite coefficients and a finite queue give a theoretical probability below 100%. Every cabin in a finite sample could still depart full. In service, arrival waves, parallel boarding and the time before doors close also affect the observed loads.
 
-Im Lauf mit Seed 4711 bringen zwölf BRT-Fahrzeuge jeweils 50 Personen. Beim ersten Einstieg der ersten Welle ist $Q=49$ und der Druckterm beträgt $1{,}4\cdot49/8=8{,}575$. Die gelben Punkte zeigen diesen Term jeweils bei einem tatsächlichen Einstiegsbeginn. Magenta zeigt die Belegung bei Abfahrt. Zwischen den Bussen fährt die Gondelbahn weiter.
+## One hour at Valley
 
-| Kennzahl von 07:30 bis vor 08:30 Uhr | Berechnung | Ergebnis |
+[![Valley from 07:30 to 08:30. The panels show the queue, the pressure at each boarding start and the load of every departing gondola.](img/grouping-hour.png)](img/grouping-hour.png)
+
+In the run with seed 4711, twelve BRT vehicles each bring 50 passengers. The first person to board has 49 people behind them, giving a pressure term of 1.4 × 49/8 = **8.575**. Amber dots show that term at each boarding start. Magenta marks show cabin loads at departure. Gondolas continue to run between buses.
+
+| Measure from 07:30 up to 08:30 | Calculation | Result |
 |---|---|---:|
-| Volle unter den besetzten Abfahrten | 50 volle / 95 besetzte Kabinen | 52,6 % |
-| Volle unter allen Abfahrten | 50 volle / 450 abgefahrene Kabinen | 11,1 % |
-| Nutzung aller angebotenen Plätze | 600 Fahrgäste / (450 Kabinen × 8 Plätze) | 16,7 % |
+| Occupied departures that left full | 50 full / 95 occupied cabins | 52.6% |
+| All departures that left full | 50 full / 450 departures | 11.1% |
+| Offered places used | 600 passengers / (450 cabins × 8 places) | 16.7% |
 
-Die erste Zahl beantwortet „Wie oft wird eine genutzte Gondel voll?“, die letzte „Wie viel der angebotenen Kapazität wird gebraucht?“. Die 600 Personen warten im Mittel **18,4 s** bis zum Einstiegsbeginn, das 95. Perzentil beträgt **42,5 s**. Wie sich diese Werte mit anderen Zubringern, Takten und Koeffizienten verschieben, zeigt die Sensitivitätsanalyse. [Stundenlauf reproduzieren](visualization.md#one-hour-at-valley) · [Vergleich der Einstellungen](../README.md#how-sensitive-are-the-results)
+The 600 passengers waited an average of **18.4 s** before boarding. The 95th percentile was **42.5 s**. The sensitivity study repeats the comparison with different feeders, headways and sharing coefficients. [Reproduce the hourly plot](visualization.md#one-hour-at-valley) · [Compare boarding settings](../README.md#how-sensitive-are-the-results)

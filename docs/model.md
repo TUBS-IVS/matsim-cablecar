@@ -108,7 +108,7 @@ Why the earliest start and not the earliest departure: if the head always waited
 
 ## Sharing rule
 
-For a mathematical comparison of the boarding settings, including the distribution of passengers per cabin and a worked BRT hour, see [Warteschlangenmodelle (in German)](queueing-models.md).
+The queueing guide derives the distribution of passengers per cabin and compares the rules with a simulated BRT hour. [Queueing models](queueing-models.md)
 
 While the queue is short, people often keep a cabin to their own party; as the queue grows they accept strangers. MATSim agents travel alone, so the model represents parties statistically, by a fill limit per cabin visit. A `sharingRule` element defines it with three integers, and a route stop that boards may reference one rule through its `sharingRule` attribute (see [Configuration](configuration.md#sharing-rule-element)):
 
