@@ -71,3 +71,100 @@ To vary one operating point, generate its inputs and point the Java runner at th
 ```powershell
 python scenarios/flesser-bus-mdg/generate.py output/feeder-subway/input --system TDG --feeder subway
 ```
+
+## Stochastic sharing comparison
+
+The regular-bus example compares three boarding rules at station A. Each run uses the checked-in network, population, feeder schedule, cabin timetable and service times. The observation period ends at 10:03 instead of 09:30 so that passengers still waiting after 09:30 can finish with the existing cabin service. The step rule uses the contrib's illustrative leisure settings (party size 2, short queue through 5, full from 20). Both random variants use alpha 2.6 and gamma 4.0. Beta is 0 without pressure and 2.8 with pressure. These are demonstration coefficients. [Model and parameter definitions](../../docs/model.md#stochastic-sharing)
+
+Each variant ran with the same five MATSim seeds, 4711 through 4715. All 4,800 people completed the transfer and alighted at station B in every run. The occupancy columns cover every departure in the fixed interval 07:30–08:30 (450 per run, including empty cabins). Passenger waits cover the whole cohort, including those boarding after 08:30. The table shows arithmetic means of the five run statistics.
+
+| Boarding rule | Mean load / 8 | Full departures | Waiting at 08:30 | Mean wait | 95th-percentile wait | Minutes to clear after 08:30 |
+|---|---:|---:|---:|---:|---:|---:|
+| Step rule | 7.98 | 99.56% | 1,194 | 10.35 min | 19.35 min | 21.0 |
+| Random, beta = 0 | 4.85 | 19.24% | 2,605 | 35.67 min | 67.09 min | 70.8 |
+| Random, beta = 2.8 | 7.98 | 99.56% | 1,194 | 10.35 min | 19.35 min | 20.4 |
+
+With beta zero, the mean passenger wait ranged from 33.59 to 36.89 minutes across seeds. Queue pressure brought the mean wait down by 25.32 minutes relative to this otherwise identical model. The step and pressure rules yield nearly identical peak-hour results because the bus arrivals rapidly build a persistent queue. They differ near the end as demand subsides. This overloaded case demonstrates their operational consequences. To estimate the coefficients, observe cabin visits across short and intermediate queues, including cabins leaving with free places while people are ready to board.
+
+![Observed station queue, occupancy at departure and individual waiting times](results/sharing/operations.png)
+
+The second figure shows the probability implied by each rule when a cabin **arrives** with through passengers, there is enough time for boarding, and one person stands at the head. For example, with seven already aboard, four waiting behind the head raise the chance of taking the eighth place from about 20% to 50% in the pressure model. It is an illustration of the equation. It is separate from the departure counts observed at the origin in the first figure.
+
+![Probability of accepting each place for different queue lengths](results/sharing/probabilities.png)
+
+At 08:49:52 the step rule dispatched seven people and the pressure model eight in every seed. At 08:50:00 the step rule dispatched four and the pressure model six to eight. This difference is visible at individual departures even though both rules dispatched 448 full cabins out of 450 in the peak hour.
+
+![Passenger counts by departure around 08:50](results/sharing/departures.png)
+
+[All figures as a vector PDF](results/sharing/sharing-comparison.pdf) · [Per-run metrics](results/sharing/runs.csv) · [Occupancy counts](results/sharing/occupancies.csv) · [Minute-end queues](results/sharing/queues.csv) · [Waiting-time distributions](results/sharing/waits.csv) · [Cabin-level detail around 08:50](results/sharing/last-departures.csv)
+
+To reproduce, use JDK 25 and the runner built above. Give the run command a fresh working directory. It writes one complete MATSim config and cable car file per case. Omit `--jar` to reanalyse the existing runs. Regenerating the plots needs the figure dependencies listed above.
+
+```powershell
+python scenarios/flesser-bus-mdg/sharing_study.py output/sharing-bus --jar target/cablecar-2.0.0-runner.jar --results scenarios/flesser-bus-mdg/results/sharing
+python scenarios/flesser-bus-mdg/sharing_plots.py scenarios/flesser-bus-mdg/results/sharing
+```
+
+## Bus, BRT and metro feeder benchmark
+
+The benchmark runs the same boarding models with regular services every **10, 7.5 and 5 minutes**. All feeders start at 07:30 and deliver passengers for one hour. The gondola has eight places and departs every eight seconds. Holding the passengers per arrival fixed means that moving from a 10-minute to a 5-minute headway doubles the hourly demand.
+
+| Feeder | Vehicle capacity | Assumed transfers per arrival | Transfers per hour at 10 / 7.5 / 5 min |
+|---|---:|---:|---:|
+| Bus | 80 | 20 | 120 / 160 / 240 |
+| BRT | 200 | 50 | 300 / 400 / 600 |
+| Metro | 900 | 225 | 1,350 / 1,800 / 2,700 |
+
+Vehicle sizes follow the published feeder example. The selected intervals span urban service examples. Vancouver's RapidBus offers peak service every ten minutes or better. Metro de Medellín reported off-peak intervals of 5 min 45 s on line A and around 7 min on line B. The three intervals are controlled experiment settings. [Flesser et al.](https://doi.org/10.1016/j.jpubtr.2024.100094) · [TransLink RapidBus](https://www.translink.ca/schedules-and-maps/rapidbus) · [Metro de Medellín service intervals](https://www.metrodemedellin.gov.co/al-dia/noticias/con-los-nuevos-trenes-mejoro-la-frecuencia-en-horas-pico-y-valle)
+
+The default transfer cohort equals one quarter of vehicle capacity. This is a scenario assumption that can be replaced with passenger counts. Only the connecting passengers are simulated. They enter the gondola queue together after alighting, as in the original experiment. Real walking distances, arrival delays and passengers arriving independently could spread or overlap these pulses.
+
+Each operating point has one deterministic reference run and two stochastic variants with the same five seeds. The benchmark checks each feeder visit, the expected cohort size, passenger identities, boardings, alightings and queue balance. It measures the passengers still waiting immediately before the next feeder's cohort arrives. Occupancy is computed over all gondolas carrying at least one member of the cohort, through the final transfer. This denominator makes runs with long empty intervals comparable. The earlier reference comparison reports all scheduled peak-hour departures.
+
+All 84,370 transfers completed across the 99 runs. The table shows the 95th percentile of passenger waiting times in the five-minute timetable, averaged over runs of each rule.
+
+| Feeder | Step rule | Random without pressure | Random with pressure |
+|---|---:|---:|---:|
+| Bus | 0.50 min | 0.44 min | 0.23 min |
+| BRT | 0.85 min | 1.23 min | 0.67 min |
+| Metro | 3.43 min | 16.14 min | 3.41 min |
+
+With 225 transfers per metro train and no queue pressure, the station cleared every queue before the next train at 7.5-minute intervals. At five-minute intervals, people from the previous train were still waiting at every subsequent arrival in all five runs. Both the step and pressure rules cleared every queue before the next train. Smaller cohorts reveal how these two rules differ. With a bus every five minutes, occupied cabins averaged 3.08 passengers under the step rule and 4.82 with stochastic pressure.
+
+[Two figures as PDF](results/feeder-benchmark/benchmark.pdf) · [Comparison by operating point](results/feeder-benchmark/comparison.csv) · [Per-run metrics](results/feeder-benchmark/runs.csv) · [Minute-end queues and peaks](results/feeder-benchmark/queues.csv) · [Queue events during the first three intervals](results/feeder-benchmark/pulses.csv)
+
+![Passenger waiting times and cabin loads across feeder timetables](results/feeder-benchmark/comparison.png)
+
+![Queue build-up and clearance in the five-minute timetable](results/feeder-benchmark/pulses.png)
+
+Run the full benchmark with the JDK 25 runner and the Python figure dependencies. Omit `--jar` to reanalyse existing simulations. The generated inputs and each complete MATSim config remain in the working directory.
+
+```powershell
+python scenarios/flesser-bus-mdg/feeder_benchmark.py output/sharing-feeders --jar target/cablecar-2.0.0-runner.jar --results scenarios/flesser-bus-mdg/results/feeder-benchmark
+python scenarios/flesser-bus-mdg/feeder_benchmark_plots.py scenarios/flesser-bus-mdg/results/feeder-benchmark
+```
+
+To try a measured transfer count, select any subset of modes and headways. This example compares two metro schedules with 160 transfers per train and sets the pressure coefficient to 1.4. The stochastic control always uses beta zero.
+
+```powershell
+python scenarios/flesser-bus-mdg/feeder_benchmark.py output/metro160 --jar target/cablecar-2.0.0-runner.jar --results output/metro160-results --feeders metro --metro-transfers 160 --headways 10 5 --beta 1.4
+python scenarios/flesser-bus-mdg/feeder_benchmark_plots.py output/metro160-results
+```
+
+## Sensitivity of stochastic boarding
+
+The full factorial experiment runs all 27 combinations of alpha (1.6, 2.6, 3.6), beta (0, 1.4, 2.8) and gamma (3, 4, 5) on each of the nine feeder timetables above. The five paired MATSim seeds capture variation in the cabin-level draws. Each timetable also has one deterministic step-rule reference. Six additional beta values (0.025, 0.05, 0.1, 0.2, 0.35 and 0.7) resolve the transition to persistent waiting at the five-minute metro with default alpha and gamma. These levels are experimental settings.
+
+[Results and interpretation in German](results/sensitivity/auswertung.md) · [Twelve-page figure atlas](results/sensitivity/sensitivitaet.pdf) · [All parameter combinations and seed ranges](results/sensitivity/cells.csv) · [Paired changes between levels](results/sensitivity/paired-effects.csv) · [Main effects and interactions](results/sensitivity/variance.csv)
+
+To reproduce with JDK 25 and the figure dependencies, run the three commands below. The optional `--benchmark output/sharing-feeders` reuses the nine inputs and 99 validated reference runs of the preceding benchmark. Without it, the script generates inputs and runs the references in its own work directory. Existing run outputs can be reanalysed by omitting `--jar`. Each new simulation keeps the passenger file and the raw MATSim events. Graphs, animations and geometry exports for individual simulations are disabled.
+
+```powershell
+python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2.0.0-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --workers 4
+python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2.0.0-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --workers 4 --metro-detail
+python scenarios/flesser-bus-mdg/sensitivity_plots.py scenarios/flesser-bus-mdg/results/sensitivity
+```
+
+Each stochastic cell is the arithmetic mean of five per-run statistics. Waiting is measured from queue entry to service start. Full and partially filled departures use occupied cabins as their denominator. A person still waiting at departure has entered the queue and has yet to start boarding any cabin, including other cabins boarding in parallel. Confirmed deferrals match a personal deferred-service event on a cabin closing for the sharing limit to subsequent boarding of another cabin. They provide a lower bound. Carryover counts the passengers still waiting immediately before a new feeder cohort arrives.
+
+The variance decomposition uses the equally weighted 27 cell means for each feeder, timetable and outcome. Each main effect is its marginal mean minus the grand mean. Higher-order terms subtract the contributing lower-order effects from each marginal mean. The percentages describe variation within the chosen grid. Within-cell variation across seeds is exported separately. The six additional metro settings and the deterministic reference are excluded from this calculation. Paired contrasts report changes both with the other two parameters fixed at their defaults and averaged over their nine combinations.

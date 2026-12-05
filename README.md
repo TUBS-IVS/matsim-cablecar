@@ -14,8 +14,9 @@
 
 <p align="center">
   <a href="#run-the-grid">Run the Grid</a> ·
-  <a href="#replay-your-run">Replay your run</a> ·
-  <a href="#can-the-gondola-keep-up-with-the-bus">Compare feeder queues</a> ·
+  <a href="#how-full-will-the-next-cabin-be">Boarding rules</a> ·
+  <a href="#run-the-grouping-example">Run the grouping example</a> ·
+  <a href="#how-sensitive-are-the-results">Sensitivity atlas</a> ·
   <a href="#documentation">Read the docs</a>
 </p>
 
@@ -88,13 +89,132 @@ at that instant. Two larger feeder services show a similar difference. [Publishe
 Run the bus case directly from the supplied config, or explore all **24 combinations of four gondola systems and
 six feeder services**. [Runnable example](scenarios/flesser-bus-mdg/README.md) · [All queue profiles](scenarios/flesser-bus-mdg/results/queues.png) · [Results by operating point](scenarios/flesser-bus-mdg/results/systems.csv)
 
+## How full will the next cabin be?
+
+A passenger reaches the front of the queue. There is one place left in the cabin, and another cabin is approaching. The sharing rule determines whether the passenger can take that place. Every rule uses the same first-in, first-out queue per station and direction. Boarding needs a free place and enough time before the doors close. Where several cabins are open, the passenger goes to the eligible cabin that can start boarding them first. [Station model](docs/model.md#parallel-boarding)
+
+![Three measured queue traces. One bus brings 20 people and its queue clears in under a minute. With 225 people per metro, the random rule without pressure carries a queue into the next arrival.](docs/img/boarding-queues.png)
+
+| Boarding rule | What happens at the door | Where to configure it |
+|---|---|---|
+| **Capacity only** · default | Every available place can be used until boarding closes. | Omit both sharing settings below. |
+| **Step rule** | The permitted load rises in integer steps from a small party to a full cabin as demand grows. | Define a `sharingRule` in `cablecar.xml` and reference its ID on a boarding route stop. |
+| **Random, no pressure** | Willingness to share varies between cabin visits. A full cabin is possible even with nobody waiting behind the front passenger. | In MATSim `config.xml`, add `stochasticSharing` to module `cablecar` with `<param name="beta" value="0"/>`. |
+| **Random, with pressure** | More people waiting behind the front passenger make it more likely that the next place is taken. | Use the same parameter set with a positive `beta`. |
+
+A **local step rule takes precedence** over global stochastic sharing. Grouping represents the tendency to share space with strangers through the load of each cabin. Travelling parties have no individual group identity in this model. A separate setting controls how many people physically fit inside the station waiting area. Set `waitingAreaCapacity` on the route stop, or use `auto` with `waitingAreaSquareMeters`. People waiting outside enter in queue order as space opens. [Waiting area and walk-in time](docs/model.md#waiting-area-limit)
+
+### Configure stochastic sharing
+
+For a first scenario with grouping, **start with α = 2.6, β = 1.4 and γ = 4**. Imagine eight-seat cabins arriving with seven through passengers. Across visits, the last place is acceptable about **20%** of the time with nobody behind the front passenger, **50%** with eight behind and **80%** with sixteen behind. The built-in β of **2.8** reaches 50% with four behind. Both settings are illustrative. A busy station with staff directing passengers may warrant a different calibration from a ski lift where friends board together.
+
+```xml
+<module name="cablecar">
+    <param name="cablecarFile" value="cablecar.xml"/>
+    <parameterset type="stochasticSharing">
+        <param name="alpha" value="2.6"/>
+        <param name="beta" value="1.4"/>
+        <param name="gamma" value="4.0"/>
+    </parameterset>
+</module>
+```
+
+| Parameter | What a higher value does | Built-in value when the set is present |
+|---|---|---:|
+| `alpha` · willingness to share | Raises acceptance across occupancy levels. | 2.6 |
+| `beta` · queue pressure | Raises acceptance as the queue behind the front passenger grows. Zero turns off the pressure effect. | 2.8 |
+| `gamma` · crowding | Lowers acceptance as the cabin fills. | 4.0 |
+
+<details>
+<summary><b>The equation, the random draw and the local step-rule XML</b></summary>
+
+For a cabin with capacity **C**, **n** places occupied and **Q** people waiting behind the front passenger, the probability across cabin visits is
+
+**P(accept place n + 1) = logistic(α + β × Q/C − γ × n/(C − 1)).**
+
+The first place is always accepted. Through passengers count toward occupancy. The coefficient α is fixed across passengers. Each cabin draws one uniform random number per station visit and compares it with the probability at each decision. New arrivals can increase the probability while the doors are open. The draw stays with that visit. The global MATSim random seed makes it reproducible. [Equation and assumptions](docs/model.md#stochastic-sharing)
+
+For the step rule, place the definition before the stations in `cablecar.xml`. Add the reference to the existing stop inside the relevant route. These two fragments use the boarding window and service profile of the grouping example.
+
+```xml
+<sharingRule id="leisure" partySize="2" aloneUpToQueue="5" fullFromQueue="20"/>
+```
+
+```xml
+<stop station="A" boardingOpen="0" boardingClose="16" ropeCoupling="16"
+      boardingProfile="board" sharingRule="leisure"/>
+```
+
+At demand up to five the permitted load is two. From twenty it is the full capacity. Between those thresholds the limit rises in whole places. For this rule, demand counts people waiting plus those who have already started boarding this cabin during the visit. [Worked step-rule example](docs/model.md#example) · [XML reference](docs/configuration.md#sharing-rule-element)
+
+</details>
+
+## Run the grouping example
+
+Twelve BRT vehicles arrive in Valley at five-minute intervals starting at **07:30**. Fifty passengers per vehicle step off at the gondola entrance. Eight-seat cabins depart every eight seconds for Middle. The example uses the Grid road network and its **1,540 m Valley–Middle section**, including the tower and the four-minute section travel time. The config, plans, vehicles, timetable, network and alignment ship together as resources of the contrib. [Open the example](src/main/resources/cablecar/examples/grouping-brt) · [Edit the grouping parameters](src/main/resources/cablecar/examples/grouping-brt/config.xml) · [Inspect the geometry](src/main/resources/cablecar/examples/grouping-brt/cablecar.xml)
+
+```powershell
+. .\scripts\env.ps1
+.\mvnw.cmd -Prunner -DskipTests package
+java -jar target/cablecar-2.0.0-runner.jar run --config src/main/resources/cablecar/examples/grouping-brt/config.xml --output output/grouping-brt --iterations 0
+```
+
+With just the runner JAR, extract the six inputs into a working directory and run the same example there.
+
+```sh
+jar xf cablecar-2.0.0-runner.jar cablecar/examples/grouping-brt
+java -jar cablecar-2.0.0-runner.jar run --config cablecar/examples/grouping-brt/config.xml --output output/grouping-brt --iterations 0
+```
+
+With the supplied seed **4711**, all **600** passengers boarded at Valley and alighted at Middle under each of the three rules. Only the boarding setting changed between runs.
+
+| Valley boarding rule | Mean wait | P95 wait | Full / occupied cabins | Departures closed by sharing | Passengers confirmed to have taken another cabin |
+|---|---:|---:|---:|---:|---:|
+| Local step rule (2 places, thresholds 5 and 20) | 19.1 s | 50.9 s | 48 / 120 | 48 | 30 |
+| Random, β = 0 | 32.2 s | 71.8 s | 19 / 132 | 95 | 83 |
+| **Packaged example, β = 1.4** | **18.4 s** | **42.5 s** | **50 / 95** | **22** | **14** |
+
+Both stochastic runs use α = 2.6 and γ = 4. In the packaged example, 45 occupied cabins left with free places. The station file `ITERS/it.0/0.cablecar_stations.csv` counts sharing closures. A confirmed deferral counts an individual who later boarded another cabin after a sharing closure. Parallel boarding makes this person-level count a lower bound. Open the vehicle replay just after 07:30 to see the first wave. [Replay instructions](docs/visualization.md#replay-a-grid-run-offline)
+
+## How sensitive are the results?
+
+The testbench holds the eight-seat gondola service fixed and varies the feeder. A bus brings **20** transferring passengers, a BRT **50** and a metro **225**, each at **5, 7.5 or 10 minutes**. Halving the feeder interval doubles the hourly demand. Cohorts join the queue together. The transfer counts and coefficients are scenario assumptions.
+
+| Five-minute feeder | Step rule | Random, β = 0 | Random, β = 2.8 |
+|---|---:|---:|---:|
+| Bus · P95 wait | 30 s | 27 s | 14 s |
+| BRT · P95 wait | 51 s | 74 s | 40 s |
+| Metro · P95 wait | 3.43 min | 16.14 min | 3.41 min |
+
+P95 measures time from queue entry until boarding begins. The stochastic results average the five run-level percentiles at α = 2.6 and γ = 4. The metro illustrates why two rules can produce nearly identical waits and different cabin loads. The step rule filled **79.7%** of occupied departures, and stochastic pressure filled **89.6%**. In the overloaded one-bus-per-minute reference, both rules filled **448 of 450** scheduled peak-hour departures. The difference reappeared as the queue drained. [Cabin-by-cabin comparison](scenarios/flesser-bus-mdg/results/sharing/departures.png) · [Feeder results](scenarios/flesser-bus-mdg/results/feeder-benchmark/comparison.csv)
+
+![Metro P95 waiting time falls steeply at low pressure. The adjacent chart separates the effects of willingness, queue pressure, crowding and their interactions for bus, BRT and metro.](docs/img/boarding-sensitivity.png)
+
+**When does the next train encounter a queue?** At the five-minute metro with α = 2.6 and γ = 4, people from the preceding train were still waiting at **55 of 55** subsequent arrivals with β = 0, **50 of 55** with β = 0.05, **2 of 55** with β = 0.10 and **0 of 55** with β = 0.20. Stronger pressure continued to shorten waits within each wave. These counts describe the five paired seeds at this operating point. [Metro pressure sweep](scenarios/flesser-bus-mdg/results/sensitivity/metro-druck.png)
+
+**What should a station measure?** Record the queue behind the next passenger, the number already aboard and whether boarding starts while time and space remain. Three parameter pairs in the experiment give the same 20% acceptance for the last place with zero pressure, yet produce metro P95 waits of **25.15, 16.14 and 10.63 minutes**. Observations across several occupancy levels can distinguish those settings. [Occupancy distributions](scenarios/flesser-bus-mdg/results/sensitivity/platzverteilung.png) · [Empirical background](docs/model.md#stochastic-sharing)
+
+<details>
+<summary><b>Explore all nine operating points, parameter interactions and reproducible runs</b></summary>
+
+The full design crosses **α = 1.6 / 2.6 / 3.6**, **β = 0 / 1.4 / 2.8** and **γ = 3 / 4 / 5**. Each of the 27 combinations runs with five common seeds per operating point. Nine deterministic references and thirty additional metro runs bring the total to **1,254 runs and 1,124,120 completed transfers**, including 99 reused benchmark runs. In the five-minute metro, P95 spanned **4.08–56.55 minutes** across α and γ at β = 0 and **3.41–3.50 minutes** at β = 1.4. This interaction matters when estimating the coefficients from observations.
+
+| Explore | Results |
+|---|---|
+| Waits and full cabins across all parameter combinations | [12-page figure atlas (German)](scenarios/flesser-bus-mdg/results/sensitivity/sensitivitaet.pdf) · [Results and interpretation (German)](scenarios/flesser-bus-mdg/results/sensitivity/auswertung.md) |
+| Which coefficients drive each outcome? | [Main effects and interactions](scenarios/flesser-bus-mdg/results/sensitivity/einfluss.png) · [Paired effect sizes](scenarios/flesser-bus-mdg/results/sensitivity/paired-effects.csv) · [Variance shares](scenarios/flesser-bus-mdg/results/sensitivity/variance.csv) |
+| How often does someone let a cabin pass? | [Free places, queues and confirmed deferrals](scenarios/flesser-bus-mdg/results/sensitivity/einstieg.png) |
+| Reanalyse or run another case | [243 cell means and seed ranges](scenarios/flesser-bus-mdg/results/sensitivity/cells.csv) · [Raw run metrics](scenarios/flesser-bus-mdg/results/sensitivity/runs.csv) · [Additional metro runs](scenarios/flesser-bus-mdg/results/sensitivity/metro-detail.csv) · [Reproduction commands](scenarios/flesser-bus-mdg/README.md#sensitivity-of-stochastic-boarding) |
+
+</details>
+
 ## Model features
 
 | | |
 |---|---|
 | **Deterministic cabins** | One vehicle per departure, run by the SBB engine without delay. Cabins never bunch or wait. |
 | **Real stations** | Alighting and boarding windows relative to the cabin's arrival, keyed random service times, parallel boarding of several cabins from one queue. |
-| **Sharing rule** | Optional: while the queue is short a party keeps the cabin to itself; under pressure it takes strangers. |
+| **Cabin sharing** | Capacity-only boarding, local step limits and stochastic acceptance with configurable queue pressure. [Compare the rules](#how-full-will-the-next-cabin-be) |
 | **Flesser LOS** | Waiting time grades A–F, waiting area per person, λ, μ and ρ per minute, peak hour, the 20-minute benchmark. |
 | **Strict validation** | One call checks `cablecar.xml` and the config together and lists every problem with a code. |
 | **Visualization** | Stations, alignment, towers and heights as GeoJSON; every cabin run as a kepler.gl trip. |
@@ -158,8 +278,8 @@ record their own run context.
 
 ## Status
 
-Version `2.0.0` is released (2026-11): the features above are built and documented, and the grid example ships with
-the contrib. Target: MATSim 2026.0, Java 25. Capacity learning in SwissRailRaptor is off by default; it is not
+The latest release documented here is `2.0.0` (2026-11). Build the current checkout for the stochastic grouping example.
+The contrib targets MATSim 2026.0 and Java 25. Capacity learning in SwissRailRaptor is off by default; it is not
 supported with samples. With it on, a local workaround covers
 [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim contains the fix; see
 [known limitations](docs/limitations.md).

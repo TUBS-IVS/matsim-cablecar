@@ -51,6 +51,11 @@ class ConfigurationDocsTest {
 	}
 
 	@Test
+	void stochasticSharingParameters() throws IOException {
+		assertSection("## Parameter set `stochasticSharing`", new StochasticSharing());
+	}
+
+	@Test
 	void parameterSetEvaluation() throws IOException {
 		assertSection("## Parameter set `evaluation`", new CablecarConfigGroup().getEvaluationParameters());
 	}
