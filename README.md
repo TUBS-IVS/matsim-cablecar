@@ -15,6 +15,7 @@
 <p align="center">
   <a href="#run-the-grid">Run the Grid</a> ·
   <a href="#how-full-will-the-next-cabin-be">Boarding rules</a> ·
+  <a href="#choosing-the-queue-pressure-coefficient">Parameter evidence</a> ·
   <a href="#run-the-grouping-example">Run the grouping example</a> ·
   <a href="#how-sensitive-are-the-results">Sensitivity atlas</a> ·
   <a href="#documentation">Read the docs</a>
@@ -110,7 +111,7 @@ A **local step rule takes precedence** over global stochastic sharing. Grouping 
 
 For a worked comparison of all four settings, follow queues of 8, 16 and 24 people through the boarding decisions. [Eight-seat cabin example](docs/queueing-models.md#worked-example-with-eight-seats)
 
-For a first scenario with grouping, **start with α = 2.6, β = 1.4 and γ = 4**. Imagine eight-seat cabins arriving with seven through passengers. Across visits, the last place is acceptable about **20%** of the time with nobody behind the front passenger, **50%** with eight behind and **80%** with sixteen behind. The built-in β of **2.8** reaches 50% with four behind. Both settings are illustrative. A busy station with staff directing passengers may warrant a different calibration from a ski lift where friends board together.
+For a first scenario with grouping, **start with α = 2.6, β = 1.4 and γ = 4**. Imagine eight-seat cabins arriving with seven through passengers. Across visits, the last place is acceptable about **20%** of the time with nobody behind the front passenger, **50%** with eight behind and **80%** with sixteen behind. The built-in β of **2.8** reaches 50% with four behind. The Valisera gondola provides a field comparison for these scenario values. [Choosing the queue pressure coefficient](#choosing-the-queue-pressure-coefficient)
 
 ```xml
 <module name="cablecar">
@@ -152,6 +153,35 @@ For the step rule, place the definition before the stations in `cablecar.xml`. A
 At demand up to five the permitted load is two. From twenty it is the full capacity. Between those thresholds the limit rises in whole places. For this rule, demand counts people waiting plus those who have already started boarding this cabin during the visit. [Worked step-rule example](docs/model.md#example) · [XML reference](docs/configuration.md#sharing-rule-element)
 
 </details>
+
+### Choosing the queue pressure coefficient
+
+The operator of the **10-seat Valisera gondola** reports **75–80% peak occupancy on section I** and **up to 95% on section II**. We use section I as a target of **7.5–8 occupied seats per departure on average**. The report gives neither a count of full departures nor the number of people waiting as each cabin opens. [Silvretta Montafon, OITAF 2024, slide 22](https://oitaf2024.com/wp-content/uploads/2024/07/OITAF2024_AURO_v2-LOW.pdf#page=22)
+
+[![The upper chart shows mean occupancy at three pressure settings and under FIFO. The lower chart gives the beta values that match the reported Valisera range for 12, 15, 20 or 30 people initially waiting.](docs/img/valisera-queue-pressure.png)](docs/img/valisera-queue-pressure.png)
+
+Suppose **15 people** stand in front of one empty cabin. Nobody else arrives, all ten places are available and everyone has time to board. With α = 2.6 and γ = 4 fixed, **β ≈ 1.36** reproduces the middle of the operator's range (77.5%). The example's **β = 1.4** gives **77.9%**. At the same β, doubling the queue to 30 people raises mean occupancy to **95.2%**.
+
+| People waiting when the cabin opens | Mean occupancy at β = 1.4 | β giving 75–80% mean occupancy |
+|---:|---:|---:|
+| 12 | 72.5% | 1.81–2.82 |
+| **15** | **77.9%** | **1.10–1.64** |
+| 20 | 85.6% | 0.67–0.97 |
+| 30 | 95.2% | 0.37–0.54 |
+
+Each interval shows which values reproduce the two ends of the reported range **for that assumed queue**. Even the built-in β = 2.8 fits if twelve people are waiting. The missing queue counts leave the station's β uncertain, and the calculation holds α and γ fixed. For a new scenario, compare β = **0, 1.4 and 2.8**, alongside **capacity-only FIFO**. At β = 0, passengers can still wait for the next cabin because of crowding. Under FIFO, all ten places fill in this isolated example. [Derivation of the mean load](docs/queueing-models.md#how-often-does-a-cabin-leave-partly-full) · [Reproduce the chart and table](scripts/figures/valisera_queue_pressure.py)
+
+**What other stations and surveys tell us**
+
+| Evidence | What it tells us about boarding |
+|---|---|
+| **La Plagne, France · ski lift** | From half-hourly gate counts on the busy six-seat Blanchet chairlift, the authors infer about one empty place per chair on average. This gives another example of unused capacity under heavy demand. [Poulhès & Mirial, Fig. 5 and preceding text](https://arxiv.org/pdf/2011.11976#page=15) |
+| **Ecatepec, Mexico · urban gondola** | Even with peak waits of 5–10 minutes, the operator periodically sent empty cabins through the first station to provide places downstream. A calibration needs to identify these reserved cabins before attributing empty places to passenger choices. [Erharter & Abed, p. 7](https://oitaf2024.com/wp-content/uploads/2024/07/The-transport-capacity-of-a-cable-car-system-in-public-transportation_DEF-1.pdf#page=7) |
+| **Kraków, Poland · bus and tram survey** | With moderate standing crowding, 10–30% of respondents would skip the vehicle. Under extreme crowding, 50–70% would consider doing so. This supports a crowding penalty (γ). Its size for a gondola remains an assumption. [Drabicki et al.](https://doi.org/10.1016/j.rtbm.2023.100963) |
+| **Medellín, Colombia · Metrocable Line K survey** | The 228 morning-peak surveys relate perceived waiting time to the choice between Metrocable and bus. Estimating β would require observing whether someone takes a free place or waits for the next cabin as the queue behind them changes. [Jurado & Mesa-Arango](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4238047) |
+| **Self-service queue experiment** | Participants saw either one or sixteen people waiting behind them. In the main experiment, those facing the longer queue chose a shorter service time only after the longest wait tested. This motivates recording who stands behind the passenger and leaves the size of the gondola pressure effect open. [Kim, Lee & Park](https://www.mdpi.com/2076-3387/8/4/75) |
+
+**How to calibrate a station.** Start with the last free place. Count how often the front passenger takes it with **0, 5 or 15 people behind them**, comparing cabins of the same size with time left to board. A difference across these queues helps estimate β. With nobody behind, the model's last-place threshold depends on **α − γ**. Repeat the observation in lightly loaded and half-full cabins to separate baseline willingness (α) from sensitivity to crowding (γ). Record the cabin visit, people already aboard, queue behind the passenger, time before closing, alternative open cabins and any staff restrictions. Keep decisions from the same visit together when fitting the model, since they share one random draw. [Boarding probabilities and visit draws](docs/queueing-models.md#how-stochastic-pressure-works)
 
 ## Run the grouping example
 
