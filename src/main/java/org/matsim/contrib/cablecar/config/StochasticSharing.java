@@ -22,7 +22,7 @@ package org.matsim.contrib.cablecar.config;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
-/** Coefficients of the cumulative logistic cabin occupancy model. Presence of this set enables it. */
+/** Configurable coefficients of the default cumulative logistic cabin occupancy model. */
 public final class StochasticSharing extends ReflectiveConfigGroup {
 	public static final String TYPE = "stochasticSharing";
 
@@ -31,8 +31,8 @@ public final class StochasticSharing extends ReflectiveConfigGroup {
 	private double alpha = 2.6;
 
 	@Parameter
-	@Comment("Increase in log odds per cabin capacity of people waiting behind the head. Zero disables pressure. Default: 2.8.")
-	private double beta = 2.8;
+	@Comment("Increase in log odds per cabin capacity of people waiting behind the head. Zero disables pressure. Default: 1.4.")
+	private double beta = 1.4;
 
 	@Parameter
 	@Comment("Decrease in log odds between the first and last place. Illustrative default: 4.0.")

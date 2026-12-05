@@ -51,7 +51,7 @@ class SharingRuleTest {
 		StochasticSharing sharing = new StochasticSharing();
 		for (int behind : new int[] {0, 4, 8}) {
 			for (int occupied = 1; occupied < 8; occupied++) {
-				double p = 1 / (1 + Math.exp(-(2.6 + 2.8 * behind / 8 - 4.0 * occupied / 7)));
+				double p = 1 / (1 + Math.exp(-(2.6 + 1.4 * behind / 8 - 4.0 * occupied / 7)));
 				for (double u : new double[] {p - 0.000001, p + 0.000001}) {
 					assertThat(sharing.accepts(occupied, 8, behind, Math.log(u / (1 - u)))).isEqualTo(u < p);
 				}

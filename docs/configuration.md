@@ -85,6 +85,7 @@ run --output out --iterations 100 --sample 0.1
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `cablecarFile` | string | `none` | The cable car file, relative to the config file; a run with a cable car needs it. |
+| `boardingModel` | stochastic or fifo | `stochastic` | Global boarding policy at stops without a local step rule. Choose `fifo` for capacity-only boarding. |
 | `writeAnalysisInterval` | int, 0 or more | `1` | How often the per-iteration analysis files and charts are written; 0 switches them off. |
 | `writeGeometry` | boolean | `true` | Write the geometry of the cable car once at startup. |
 | `analysis` | boolean | `true` | Switch the whole cable car analysis on or off. |
@@ -135,12 +136,12 @@ The KPI files and charts also use settings of other modules, listed under [Other
 
 ## Parameter set `stochasticSharing`
 
-In the MATSim `cablecar` module, add one optional parameter set to enable stochastic sharing at boarding stops. An explicit `sharingRule` on a route stop takes precedence. For the default capacity-only FIFO control, omit this parameter set and leave the boarding route stop without a local rule. Setting `beta` to zero instead enables stochastic sharing independent of queue length. [Compare the four settings](queueing-models.md#four-boarding-settings)
+In the MATSim `cablecar` module, use the optional coefficient set to customise the default stochastic policy. An explicit `sharingRule` on a route stop takes precedence. For the capacity-only FIFO control, set `<param name="boardingModel" value="fifo"/>` and leave the boarding route stop without a local rule. Setting `beta` to zero instead enables stochastic sharing independent of queue length. [Compare the four settings](queueing-models.md#four-boarding-settings)
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `alpha` | number | `2.6` | Baseline willingness to share, in log odds. Any finite value. |
-| `beta` | number | `2.8` | Increase in log odds per cabin capacity of people behind the queue head. Finite and nonnegative. Set to zero for stochastic sharing independent of pressure. |
+| `beta` | number | `1.4` | Increase in log odds per cabin capacity of people behind the queue head. Finite and nonnegative. Set to zero for stochastic sharing independent of pressure. |
 | `gamma` | number | `4` | Decrease in log odds across the occupancy range. Finite and nonnegative. |
 
 ```xml
@@ -148,15 +149,15 @@ In the MATSim `cablecar` module, add one optional parameter set to enable stocha
     <param name="cablecarFile" value="cablecar.xml"/>
     <parameterset type="stochasticSharing">
         <param name="alpha" value="2.6"/>
-        <param name="beta" value="2.8"/>
+        <param name="beta" value="1.4"/>
         <param name="gamma" value="4.0"/>
     </parameterset>
 </module>
 ```
 
-The coefficients are illustrative. With one place left, the defaults give about a 20%, 50% or 80% chance of accepting it when zero, half a cabin load or a full cabin load waits behind the head. [Boarding model](model.md#stochastic-sharing)
+The coefficients are illustrative. With one place left, the defaults give about a 20%, 50% or 80% chance of accepting it when zero, one or two cabin loads wait behind the head. [Boarding model](model.md#stochastic-sharing)
 
-For a first grouping scenario, the packaged BRT example uses `alpha=2.6`, `beta=1.4` and `gamma=4`. Its gentler response reaches the same three probabilities with zero, one or two cabin loads waiting behind the head. [Runnable example config](../src/main/resources/cablecar/examples/grouping-brt/config.xml) · [Sensitivity across nine operating points](../README.md#how-sensitive-are-the-results)
+For a first grouping scenario, the packaged BRT example uses `alpha=2.6`, `beta=1.4` and `gamma=4`. These are the contrib defaults. [Runnable example config](../src/main/resources/cablecar/examples/grouping-brt/config.xml) · [Sensitivity across nine operating points](../README.md#how-sensitive-are-the-results)
 
 ## Parameter set `evaluation`
 

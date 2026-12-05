@@ -72,6 +72,7 @@ final class CapacityLearningScenario {
 	/** Builds the scenario and runs both iterations. */
 	static CapacityLearningScenario run(String outputDirectory, boolean raptorOccupancyFix) {
 		Config config = CreateCablecarGridExample.createConfig(outputDirectory, "fixture-learning.xml");
+		config.getModules().get("cablecar").addParam("boardingModel", "fifo");
 		ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).setUseCapacityConstraints(true);
 		ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).setRaptorOccupancyFix(raptorOccupancyFix);
 		config.controller().setLastIteration(1);

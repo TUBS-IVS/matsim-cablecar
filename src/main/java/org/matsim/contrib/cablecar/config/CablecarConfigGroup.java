@@ -79,6 +79,12 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	@Comment("Path to cablecar.xml, relative to the config file. Required to add cable cars with CablecarSupplyBuilder.addCablecars.")
 	private String cablecarFile;
 
+	public enum BoardingModel { stochastic, fifo }
+
+	@Parameter
+	@Comment("Boarding at stops without a local sharing rule: stochastic (default) or fifo (capacity only).")
+	private BoardingModel boardingModel = BoardingModel.stochastic;
+
 	@Parameter
 	@Comment("Write the per-iteration analysis files and charts in the first and last iteration and every n-th iteration. 0 "
 			+ "switches them off. The over-iteration files (cablecar_stats.csv and others) are written in every iteration. "
@@ -294,9 +300,13 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 		super.addParameterSet(set);
 	}
 
-	/** Optional default for boarding stops without an explicit local sharing rule. */
+	/** Effective stochastic coefficients at stops without a local rule, or empty for capacity-only FIFO. */
 	public Optional<StochasticSharing> getStochasticSharing() {
-		return getParameterSets(StochasticSharing.TYPE).stream().map(StochasticSharing.class::cast).findFirst();
+		if (boardingModel == BoardingModel.fifo) {
+			return Optional.empty();
+		}
+		return getParameterSets(StochasticSharing.TYPE).stream().map(StochasticSharing.class::cast).findFirst()
+				.or(() -> Optional.of(new StochasticSharing()));
 	}
 
 	/** The {@code evaluation} parameter set; the group always has one. */

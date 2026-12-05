@@ -62,6 +62,7 @@ class FeederPulseTest {
 	@Test
 	void t26FeederPulse() {
 		Config config = CreateCablecarGridExample.createConfig(utils.getOutputDirectory(), "fixture-mdg.xml");
+		config.getModules().get("cablecar").addParam("boardingModel", "fifo");
 		config.qsim().setEndTime(Time.parseTime("10:00:00"));
 		Scenario scenario = CreateCablecarGridExample.createScenario(config);
 		// 2,400 pulse travelers and 120 background travelers

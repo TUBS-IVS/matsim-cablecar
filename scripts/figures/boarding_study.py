@@ -13,7 +13,7 @@ RESULTS = ROOT / "scenarios/flesser-bus-mdg/results"
 IMAGES = ROOT / "docs/img"
 RULES = (("fifo", "FIFO · capacity only", neon.WHITE, "-"),
          ("step", "Step rule", neon.AMBER, ":"), ("random", "Random, no pressure", neon.MAGENTA, "-"),
-         ("pressure", "Random, with pressure", neon.CYAN, "--"))
+         ("pressure", "Default · β = 1.4", neon.CYAN, "--"))
 
 
 def rows(path):
@@ -23,6 +23,9 @@ def rows(path):
 
 def boarding():
     data = rows(RESULTS / "feeder-benchmark/pulses.csv")
+    settings = rows(RESULTS / "feeder-benchmark/runs.csv")
+    if {float(r["beta"]) for r in settings if r["model"] == "pressure"} != {1.4}:
+        raise ValueError("The default queue chart requires pressure runs with beta = 1.4")
     fig = neon.card(7.5, 9.8, "How quickly does the queue clear?",
                     "Eight-seat cabins. One feeder every five minutes. Same timetable and seed (4711).",
                     "Queue length after boarding starts at each instant. Vertical guides mark feeder arrivals.")
@@ -144,7 +147,7 @@ def occupancy_and_deferrals():
             offset = {"bus": -.18, "brt": 0, "metro": .18}[feeder]
             ax.plot(control_x + offset, baseline, marker=marker, color=colour, clip_on=False, zorder=4)
         ax.axvline(x[-1]+.85, color=neon.TEXT2, lw=.7, ls=":")
-        ax.set(xticks=[*x, control_x], xticklabels=[*[f"{beta:g}" for beta in betas], "FIFO"],
+        ax.set(xticks=[*x, control_x], xticklabels=[*["1.4\ndefault" if beta == 1.4 else f"{beta:g}" for beta in betas], "FIFO"],
                xlim=(-.15, control_x+.5), ylim=(0, limit), ylabel="Share (%)",
                xlabel="Stochastic queue pressure β    ·    FIFO = capacity only")
     fig.legend(*ax.get_legend_handles_labels(), loc="center", bbox_to_anchor=(.46, .855), ncols=3, fontsize=9)

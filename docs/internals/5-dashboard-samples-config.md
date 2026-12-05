@@ -66,7 +66,7 @@ The same check then runs on every parameter set. Every message names the full pa
 | `autoAreaPerPersonSquareMeters` | double | `DEFAULT_AUTO_AREA_PER_PERSON = 0.30` | finite, above 0; passed to `CablecarReaderXMLv1.read` (resolves `waitingAreaCapacity="auto"`, page 2) |
 | `writePassengerFile`, `writeTrajectories`, `writeVehicleAnimation` | boolean | true | into `AnalysisSettings` |
 
-*Parameter sets.* The constructor adds default `evaluation` and `dashboard` sets so that config overrides can find them. A supplied evaluation or dashboard set replaces the corresponding default. The other two supported types, `fare` and `stochasticSharing`, are optional and each may appear once. With no fare set, `getFareParameters()` returns a fresh default with fares off. With no stochastic set, `getStochasticSharing()` returns an empty optional. [Boarding configuration](../configuration.md#parameter-set-stochasticsharing)
+*Parameter sets.* The constructor adds default `evaluation` and `dashboard` sets so that config overrides can find them. A supplied evaluation or dashboard set replaces the corresponding default. The other two supported types, `fare` and `stochasticSharing`, are optional and each may appear once. With no fare set, `getFareParameters()` returns a fresh default with fares off. With `boardingModel=stochastic` the getter supplies default coefficients if the set is absent. With `boardingModel=fifo` it returns an empty optional. [Boarding configuration](../configuration.md#parameter-set-stochasticsharing)
 
 `FareParameterSet` (type `fare`):
 

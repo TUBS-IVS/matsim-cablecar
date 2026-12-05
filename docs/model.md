@@ -124,7 +124,7 @@ The queue pressure q of a cabin is the number of people who started boarding it 
 
 The head boards while the cabin's occupancy, including through passengers and a boarding in progress, is below the limit. Once the limit is reached, the head can move to another eligible cabin. Passengers behind the head keep their queue positions. New arrivals can raise the limit and allow boarding to resume while the cabin is open. If the cabin leaves with free seats because the head declined, the visit closes with `SHARING_LIMIT`. The passenger retains their service-time draw for the next cabin.
 
-At a stop without a local step rule, an enabled `stochasticSharing` set in the MATSim config controls boarding. When both settings are absent, the default is capacity-only FIFO. Every available place is acceptable if boarding fits before the doors close. [Measured FIFO comparison](queueing-models.md#capacity-only-fifo) The example thresholds are illustrative. [Compare the boarding rules](../README.md#how-full-will-the-next-cabin-be)
+At a stop without a local step rule, the default stochastic policy uses α = 2.6, β = 1.4 and γ = 4. Set `boardingModel=fifo` for capacity-only boarding, where every available place is acceptable if boarding fits before the doors close. [Measured FIFO comparison](queueing-models.md#capacity-only-fifo) The example thresholds are illustrative. [Compare the boarding rules](../README.md#how-full-will-the-next-cabin-be)
 
 ### Example
 
@@ -134,11 +134,11 @@ With 6 seats and p = 2, qa = 4, qf = 8 the fill limit is:
 |---|---|---|---|---|---|
 | Fill limit L(q) | 2 | 3 | 4 | 5 | 6 |
 
-A cabin takes 2 of 3 waiting, 4 of 6, and fills up with 9. In the first case the third person rides in the next cabin. With two through passengers on board and three waiting, nobody boards: the queue pressure is 3, because through passengers do not count, so the limit is 2, and the occupancy of 2, where they do count, is not below it. Without a rule all three would board the first cabin.
+A cabin takes 2 of 3 waiting, 4 of 6, and fills up with 9. In the first case the third person rides in the next cabin. With two through passengers on board and three waiting, nobody boards: the queue pressure is 3, because through passengers do not count, so the limit is 2, and the occupancy of 2, where they do count, is not below it. Under capacity-only FIFO all three would board the first cabin.
 
 ### Stochastic sharing
 
-The optional `stochasticSharing` set in the MATSim cablecar module supplies a default for boarding stops without a local step rule. For a cabin of capacity *C* and current occupancy *n*, the probability across cabin visits of accepting place *n + 1* at a fixed pressure is
+The optional `stochasticSharing` set in the MATSim cablecar module customises the stochastic coefficients for boarding stops without a local step rule. For a cabin of capacity *C* and current occupancy *n*, the probability across cabin visits of accepting place *n + 1* at a fixed pressure is
 
 `P = logistic(alpha + beta × Q / C − gamma × n / (C − 1))`.
 

@@ -96,14 +96,14 @@ A passenger reaches the front of the queue. There is one place left in the cabin
 
 [![Four boarding rules on the same queue. The white capacity-only FIFO trace clears the first bus, BRT and metro waves at 12.5, 42.7 and 217.8 seconds after the first feeder arrives.](docs/img/boarding-queues.png)](docs/img/boarding-queues.png)
 
-The white line is **FIFO with sharing disabled**. After the first bus arrives, its 20 transferring passengers have all started boarding by **12.5 s** under FIFO, **24.9 s** with stochastic pressure (β = 2.8), **32.9 s** with the step rule and **42.7 s** with random sharing at β = 0. All four keep the same passenger order. [Event-level queue traces](scenarios/flesser-bus-mdg/results/feeder-benchmark/pulses.csv)
+The white line is **FIFO with sharing disabled**. After the first bus arrives, its 20 transferring passengers have all started boarding by **12.5 s** under FIFO, **25.8 s** with the default stochastic pressure (β = 1.4), **32.9 s** with the step rule and **42.7 s** with random sharing at β = 0. All four keep the same passenger order. [Event-level queue traces](scenarios/flesser-bus-mdg/results/feeder-benchmark/pulses.csv)
 
 | Boarding rule | What happens at the door | Where to configure it |
 |---|---|---|
-| **FIFO · capacity only** (default) | Every available place can be used until boarding closes. | Omit both sharing settings below. |
+| **FIFO · capacity only** | Every available place can be used until boarding closes. | Set `<param name="boardingModel" value="fifo"/>` in the MATSim `cablecar` module and leave the stop without a local rule. |
 | **Step rule** | The permitted load rises in integer steps from a small party to a full cabin as demand grows. | Define a `sharingRule` in `cablecar.xml` and reference its ID on a boarding route stop. |
 | **Random, no pressure** | Willingness to share varies between cabin visits. A full cabin is possible even with nobody waiting behind the front passenger. | In MATSim `config.xml`, add `stochasticSharing` to module `cablecar` with `<param name="beta" value="0"/>`. |
-| **Random, with pressure** | More people waiting behind the front passenger make it more likely that the next place is taken. | Use the same parameter set with a positive `beta`. |
+| **Random, with pressure** (default) | More people waiting behind the front passenger make it more likely that the next place is taken. | Omit the boarding settings for α = 2.6, β = 1.4 and γ = 4, or set the coefficients explicitly. |
 
 A **local step rule takes precedence** over global stochastic sharing. Grouping represents the tendency to share space with strangers through the load of each cabin. Travelling parties have no individual group identity in this model. A separate setting controls how many people physically fit inside the station waiting area. Set `waitingAreaCapacity` on the route stop, or use `auto` with `waitingAreaSquareMeters`. People waiting outside enter in queue order as space opens. [Waiting area and walk-in time](docs/model.md#waiting-area-limit)
 
@@ -111,7 +111,7 @@ A **local step rule takes precedence** over global stochastic sharing. Grouping 
 
 For a worked comparison of all four settings, follow queues of 8, 16 and 24 people through the boarding decisions. [Eight-seat cabin example](docs/queueing-models.md#worked-example-with-eight-seats)
 
-For a first scenario with grouping, **start with α = 2.6, β = 1.4 and γ = 4**. Imagine eight-seat cabins arriving with seven through passengers. Across visits, the last place is acceptable about **20%** of the time with nobody behind the front passenger, **50%** with eight behind and **80%** with sixteen behind. The built-in β of **2.8** reaches 50% with four behind. The Valisera gondola provides a field comparison for these scenario values. [Choosing the queue pressure coefficient](#choosing-the-queue-pressure-coefficient)
+The contrib defaults to **α = 2.6, β = 1.4 and γ = 4**. Imagine eight-seat cabins arriving with seven through passengers. Across visits, the last place is acceptable about **20%** of the time with nobody behind the front passenger, **50%** with eight behind and **80%** with sixteen behind. The stronger comparison β of **2.8** reaches 50% with four behind. The Valisera gondola provides a field comparison for these scenario values. [Choosing the queue pressure coefficient](#choosing-the-queue-pressure-coefficient)
 
 ```xml
 <module name="cablecar">
@@ -124,10 +124,10 @@ For a first scenario with grouping, **start with α = 2.6, β = 1.4 and γ = 4**
 </module>
 ```
 
-| Parameter | What a higher value does | Built-in value when the set is present |
+| Parameter | What a higher value does | Default value |
 |---|---|---:|
 | `alpha` · willingness to share | Raises acceptance across occupancy levels. | 2.6 |
-| `beta` · queue pressure | Raises acceptance as the queue behind the front passenger grows. Zero turns off the pressure effect. | 2.8 |
+| `beta` · queue pressure | Raises acceptance as the queue behind the front passenger grows. Zero turns off the pressure effect. | 1.4 |
 | `gamma` · crowding | Lowers acceptance as the cabin fills. | 4.0 |
 
 <details>
@@ -169,7 +169,7 @@ Suppose **15 people** stand in front of one empty cabin. Nobody else arrives, al
 | 20 | 85.6% | 0.67–0.97 |
 | 30 | 95.2% | 0.37–0.54 |
 
-Each interval shows which values reproduce the two ends of the reported range **for that assumed queue**. Even the built-in β = 2.8 fits if twelve people are waiting. The missing queue counts leave the station's β uncertain, and the calculation holds α and γ fixed. For a new scenario, compare β = **0, 1.4 and 2.8**, alongside **capacity-only FIFO**. At β = 0, passengers can still wait for the next cabin because of crowding. Under FIFO, all ten places fill in this isolated example. [Derivation of the mean load](docs/queueing-models.md#how-often-does-a-cabin-leave-partly-full) · [Reproduce the chart and table](scripts/figures/valisera_queue_pressure.py)
+Each interval shows which values reproduce the two ends of the reported range **for that assumed queue**. Even the stronger β = 2.8 fits if twelve people are waiting. The missing queue counts leave the station's β uncertain, and the calculation holds α and γ fixed. For a new scenario, compare β = **0, 1.4 and 2.8**, alongside **capacity-only FIFO**. At β = 0, passengers can still wait for the next cabin because of crowding. Under FIFO, all ten places fill in this isolated example. [Derivation of the mean load](docs/queueing-models.md#how-often-does-a-cabin-leave-partly-full) · [Reproduce the chart and table](scripts/figures/valisera_queue_pressure.py)
 
 **What other stations and surveys tell us**
 
@@ -200,7 +200,7 @@ jar xf cablecar-2026.4-runner.jar cablecar/examples/grouping-brt
 java -jar cablecar-2026.4-runner.jar run --config cablecar/examples/grouping-brt/config.xml --output output/grouping-brt --iterations 0
 ```
 
-With the supplied seed **4711**, all **600** passengers boarded at Valley and alighted at Middle under all four settings. To reproduce the FIFO control, remove the `stochasticSharing` parameter set from the example config and leave the Valley route stop without a `sharingRule`.
+With the supplied seed **4711**, all **600** passengers boarded at Valley and alighted at Middle under all four settings. For the FIFO control with a runner built from this source, set `boardingModel=fifo` in the example config. With the published 2026.4 runner, remove the `stochasticSharing` parameter set. Both controls use a Valley route stop without a `sharingRule`.
 
 | Valley boarding rule | Mean wait | P95 wait | Full / occupied cabins | Departures closed by sharing | Passengers confirmed to have taken another cabin |
 |---|---:|---:|---:|---:|---:|
@@ -221,13 +221,13 @@ The first BRT arrives at **07:30:00**. Two seconds later, 50 people join the que
 
 The testbench holds the eight-seat gondola service fixed and varies the feeder. A bus brings **20** transferring passengers, a BRT **50** and a metro **225**, each at **5, 7.5 or 10 minutes**. Halving the feeder interval doubles the hourly demand. Cohorts join the queue together. The transfer counts and coefficients are scenario assumptions.
 
-| Five-minute feeder | FIFO · capacity only | Step rule | Random, β = 0 | Random, β = 2.8 |
+| Five-minute feeder | FIFO · capacity only | Step rule | Random, β = 0 | Default, β = 1.4 |
 |---|---:|---:|---:|---:|
-| Bus · P95 wait | 10 s | 30 s | 27 s | 14 s |
-| BRT · P95 wait | 38.5 s | 51 s | 74 s | 40 s |
-| Metro · P95 wait | 3.41 min | 3.43 min | 16.14 min | 3.41 min |
+| Bus · P95 wait | 10 s | 30 s | 27 s | 17.5 s |
+| BRT · P95 wait | 38.5 s | 51 s | 74 s | 42.7 s |
+| Metro · P95 wait | 3.41 min | 3.43 min | 16.14 min | 3.44 min |
 
-P95 measures time from queue entry until boarding begins. The stochastic results average the five run-level percentiles at α = 2.6 and γ = 4. The deterministic controls use seed 4711. With the five-minute metro, FIFO filled **93.1%** of occupied cabins, the step rule **79.7%** and stochastic pressure **89.6%**, despite similar P95 waits. In the overloaded one-bus-per-minute reference, all three filled **448 of 450** scheduled peak-hour departures. The difference reappeared as the queue drained. [Cabin-by-cabin comparison](scenarios/flesser-bus-mdg/results/sharing/departures.png) · [Feeder results](scenarios/flesser-bus-mdg/results/feeder-benchmark/comparison.csv)
+P95 measures time from queue entry until boarding begins. The stochastic results average the five run-level percentiles at α = 2.6 and γ = 4. The deterministic controls use seed 4711. With the five-minute metro, FIFO filled **93.1%** of occupied cabins, the step rule **79.7%** and default stochastic pressure **86.4%**, despite similar P95 waits. In the separate overloaded one-bus-per-minute comparison, FIFO, the step rule and the stronger β = 2.8 setting each filled **448 of 450** scheduled peak-hour departures. The difference reappeared as the queue drained. [Cabin-by-cabin comparison](scenarios/flesser-bus-mdg/results/sharing/departures.png) · [Feeder results](scenarios/flesser-bus-mdg/results/feeder-benchmark/comparison.csv)
 
 ![Metro P95 waiting time falls toward the dotted capacity-only FIFO reference as pressure increases. The adjacent chart separates the effects of willingness, queue pressure, crowding and their interactions for bus, BRT and metro.](docs/img/boarding-sensitivity.png)
 
@@ -248,7 +248,7 @@ The full design crosses **α = 1.6 / 2.6 / 3.6**, **β = 0 / 1.4 / 2.8** and **�
 
 | Explore | Results |
 |---|---|
-| Waits and full cabins across all parameter combinations | [12-page figure atlas (German)](scenarios/flesser-bus-mdg/results/sensitivity/sensitivitaet.pdf) · [Results and interpretation (German)](scenarios/flesser-bus-mdg/results/sensitivity/auswertung.md) |
+| Waits and full cabins across all parameter combinations | [12-page figure atlas](scenarios/flesser-bus-mdg/results/sensitivity/sensitivitaet.pdf) · [Results and interpretation](scenarios/flesser-bus-mdg/results/sensitivity/auswertung.md) |
 | Which coefficients drive each outcome? | [Main effects and interactions](scenarios/flesser-bus-mdg/results/sensitivity/einfluss.png) · [Paired effect sizes](scenarios/flesser-bus-mdg/results/sensitivity/paired-effects.csv) · [Variance shares](scenarios/flesser-bus-mdg/results/sensitivity/variance.csv) |
 | How often does someone let a cabin pass? | [Free places, queues and confirmed deferrals](scenarios/flesser-bus-mdg/results/sensitivity/einstieg.png) |
 | Reanalyse or run another case | [243 cell means and seed ranges](scenarios/flesser-bus-mdg/results/sensitivity/cells.csv) · [Raw run metrics](scenarios/flesser-bus-mdg/results/sensitivity/runs.csv) · [Additional metro runs](scenarios/flesser-bus-mdg/results/sensitivity/metro-detail.csv) · [Reproduction commands](scenarios/flesser-bus-mdg/README.md#sensitivity-of-stochastic-boarding) |
@@ -321,6 +321,14 @@ records the v1 and v2 designs and implementation plans.
 
 ## Related research
 
+### Comparing the two Sioux Falls alignments
+
+The site comparison uses one operating plan on each alignment. L1-West connects South, Middle and North over 3.85 km. The Southeast alignment connects Avera, Lowell and Lewis over 2.35 km. Both use the regular monocable gondola (`MDG`), with eight seats, an eight-second cabin interval and a rope speed of 6 m/s. These are planning assumptions for the proposed lines. [Technology and station windows](docs/configuration.md#technologies)
+
+Use the default stochastic boarding coefficients (α = 2.6, β = 1.4, γ = 4) and the existing full-population Sioux Falls routing settings. **Boarding** decides whether the next passenger can take a place in the open cabin. **Capacity learning** lets SwissRailRaptor use boarding conditions observed in earlier iterations when routing future trips. The Sioux Falls comparison enables it with `swissRailRaptor.useCapacityConstraints=true`. [Capacity learning and population samples](docs/limitations.md#capacity-learning)
+
+Updating this comparison requires **two new runs**, one per alignment. Each uses the v2026.4 bus network, the same equilibrium input plans, seed 4711, full demand and a final iteration of 500. The corresponding capacity-only runs supply the FIFO comparisons for each alignment. The shared bus-only run supplies the reference for mode share. The five-technology study answers a separate question. [Original west alignment and technology study](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/siouxfalls-cablecar-first-line.md)
+
 The [Sioux Falls cable car study](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar) is maintained in its own
 repository, with [provenance for the scenario and figure scripts](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/PROVENANCE.md).
 The study's [historical run results](https://github.com/TUBS-IVS/matsim-siouxfalls-cablecar/blob/main/docs/siouxfalls-v2-runs.md)
@@ -328,7 +336,7 @@ record their own run context.
 
 ## Status
 
-Version **2026.4** adds optional queue-dependent cabin sharing, the packaged BRT example and the feeder sensitivity study. Existing configs keep their boarding behaviour. [Release notes and figures](docs/releases/2026.4.md)
+In this source revision, boarding stops use stochastic sharing by default. When upgrading a 2026.4 scenario that relied on capacity-only boarding, set `boardingModel=fifo`. A 2026.4 stochastic configuration that relied on its implicit β of 2.8 can retain that value explicitly. [Release notes and figures](docs/releases/2026.4.md)
 The contrib targets MATSim 2026.0 and Java 25. Capacity learning in SwissRailRaptor is off by default; it is not
 supported with samples. With it on, a local workaround covers
 [matsim-org/matsim-libs#5236](https://github.com/matsim-org/matsim-libs/issues/5236) until MATSim contains the fix; see

@@ -70,4 +70,4 @@ fixed_7=pt:cc_L1/cc_AC
 fixed_8=pt:cc_L1/cc_AC
 fixed_9=pt:cc_L1/cc_AC
 [executedScoreSum]
-3375.9125
+3375.8314

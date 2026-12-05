@@ -9,12 +9,13 @@ from pathlib import Path
 import subprocess
 
 from generate import FEEDERS, FIRST_ARRIVAL, generate
-from sharing_study import ALPHA, BETA, GAMMA, MODES, SEEDS, check_rule, prepare
+from sharing_study import ALPHA, GAMMA, MODES, SEEDS, check_rule, prepare
 from study import read_table, validate, write_rows
 
 
 FEEDER_TYPES = {"bus": "bus", "brt": "brt", "metro": "subway"}
 DEFAULT_TRANSFERS = {"bus": 20, "brt": 50, "metro": 225}
+DEFAULT_BETA = 1.4
 
 
 def arrivals_for(headway):
@@ -85,7 +86,7 @@ def main():
     parser.add_argument("--feeders", choices=FEEDER_TYPES, nargs="+", default=list(FEEDER_TYPES))
     for feeder, count in DEFAULT_TRANSFERS.items():
         parser.add_argument(f"--{feeder}-transfers", type=int, default=count)
-    for name, value in dict(alpha=ALPHA, beta=BETA, gamma=GAMMA).items():
+    for name, value in dict(alpha=ALPHA, beta=DEFAULT_BETA, gamma=GAMMA).items():
         parser.add_argument(f"--{name}", type=float, default=value)
     parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
     parser.add_argument("--workers", type=int, default=2)

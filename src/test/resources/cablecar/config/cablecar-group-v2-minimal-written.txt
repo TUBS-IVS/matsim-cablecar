@@ -3,6 +3,8 @@
 		<param name="analysis" value="true" />
 		<!-- Square meters per waiting person that resolve waitingAreaCapacity="auto" of the cable car file: the capacity is floor(waitingAreaSquareMeters / this). Above 0. Default: 0.3 (Flesser's LOS D bound). -->
 		<param name="autoAreaPerPersonSquareMeters" value="0.3" />
+		<!-- Boarding at stops without a local sharing rule: stochastic (default) or fifo (capacity only). -->
+		<param name="boardingModel" value="stochastic" />
 		<!-- Path to cablecar.xml, relative to the config file. Required to add cable cars with CablecarSupplyBuilder.addCablecars. -->
 		<param name="cablecarFile" value="cablecar.xml" />
 		<!-- Path to the user's cost parameter file, relative to the config file. It replaces the shipped defaults (cablecar-costs.xml) key by key. Default: none, the shipped defaults. -->

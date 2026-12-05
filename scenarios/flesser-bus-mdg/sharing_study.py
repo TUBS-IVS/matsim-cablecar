@@ -24,6 +24,11 @@ def prepare(directory, mode, seed, scenario=SCENARIO, *, alpha=ALPHA, beta=BETA,
     directory.mkdir(parents=True, exist_ok=True)
     config = ET.parse(scenario / "config.xml").getroot()
     cablecar = config.find("module[@name='cablecar']")
+    boarding = cablecar.find("param[@name='boardingModel']")
+    if boarding is None:
+        boarding = ET.Element("param", name="boardingModel")
+        cablecar.insert(0, boarding)
+    boarding.set("value", "stochastic" if mode in ("random", "pressure") else "fifo")
     for module, name in (("plans", "inputPlansFile"), ("network", "inputNetworkFile"),
                          ("transit", "vehiclesFile"), ("transit", "transitScheduleFile")):
         param = config.find(f"module[@name='{module}']/param[@name='{name}']")
@@ -50,6 +55,10 @@ def prepare(directory, mode, seed, scenario=SCENARIO, *, alpha=ALPHA, beta=BETA,
 def check_rule(run, mode, seed, *, alpha=ALPHA, beta=BETA, gamma=GAMMA):
     config = ET.parse(run / "output_config.xml")
     settings = config.find("module[@name='cablecar']/parameterset[@type='stochasticSharing']")
+    boarding = config.find("module[@name='cablecar']/param[@name='boardingModel']")
+    expected_model = "fifo" if mode in ("fifo", "step") else "stochastic"
+    if boarding is not None and boarding.get("value") != expected_model:
+        raise ValueError(f"{run}: wrong global boarding model")
     actual_seed = int(config.find("module[@name='global']/param[@name='randomSeed']").get("value"))
     if mode not in MODES or actual_seed != seed or (settings is None) != (mode in ("fifo", "step")):
         raise ValueError(f"{run}: wrong seed or model in the executed configuration")

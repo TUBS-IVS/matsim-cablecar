@@ -106,7 +106,7 @@ def generate(directory, system="MDG", feeder="bus", headway=None, *, arrivals=No
                        "compressionType": "gzip", "lastIteration": "0"},
         "network": {"inputNetworkFile": os.path.relpath(GRID / "network.xml", directory).replace(os.sep, "/")},
         "SBBPt": {"deterministicServiceModes": f"{mode},cablecar"},
-        "cablecar": {"cablecarFile": "cablecar.xml"},
+        "cablecar": {"cablecarFile": "cablecar.xml", "boardingModel": "fifo"},
         "plans": {"inputPlansFile": "population.xml.gz"},
         "qsim": {"endTime": clock(end)},
     }

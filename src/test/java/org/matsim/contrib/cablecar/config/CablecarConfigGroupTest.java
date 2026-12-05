@@ -69,7 +69,17 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
-	void stochasticSharingIsAnOptionalSingletonWithThreeConfigurableCoefficients() throws IOException {
+	void stochasticSharingIsTheDefaultAndFifoCanBeSelected() {
+		CablecarConfigGroup group = new CablecarConfigGroup();
+		assertThat(group.getStochasticSharing()).isPresent();
+		assertThat(group.getStochasticSharing().orElseThrow().getParams())
+				.containsEntry("alpha", "2.6").containsEntry("beta", "1.4").containsEntry("gamma", "4.0");
+		group.addParam("boardingModel", "fifo");
+		assertThat(group.getStochasticSharing()).isEmpty();
+	}
+
+	@Test
+	void stochasticSharingCoefficientsCanBeConfiguredOnce() throws IOException {
 		Config config = ConfigUtils.createConfig();
 		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
 		assertThat(group.getParameterSets("stochasticSharing")).isEmpty();

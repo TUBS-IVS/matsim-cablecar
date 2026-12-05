@@ -4,7 +4,7 @@ A full bus arrives every minute. Eighty people get off together at station A and
 
 ![The feeder route and the first five bus arrivals at the gondola station](results/scenario.png)
 
-The checked-in inputs run this regular-bus case directly. The study script also generates the other scheduled-feeder cases from Flesser, Shalaby & Friedrich. Each case has a single feeder service, one boarding station and one destination. [Flesser et al. (2024), Figs. 3–4 and Tables 4–5](https://doi.org/10.1016/j.jpubtr.2024.100094)
+The checked-in inputs select `boardingModel=fifo` to reproduce this published capacity benchmark. The study script also generates the other scheduled-feeder cases from Flesser, Shalaby & Friedrich. Each case has a single feeder service, one boarding station and one destination. The bus, BRT and metro comparison below includes the contrib's default stochastic boarding rule. [Flesser et al. (2024), Figs. 3–4 and Tables 4–5](https://doi.org/10.1016/j.jpubtr.2024.100094)
 
 ## Run the bus example
 
@@ -74,7 +74,7 @@ python scenarios/flesser-bus-mdg/generate.py output/feeder-subway/input --system
 
 ## Stochastic sharing comparison
 
-The regular-bus example compares capacity-only FIFO (sharing disabled) and three sharing rules at station A. Each run uses the checked-in network, population, feeder schedule, cabin timetable and service times. The observation period ends at 10:03 instead of 09:30 so that passengers still waiting after 09:30 can finish with the existing cabin service. The step rule uses the contrib's illustrative leisure settings (party size 2, short queue through 5, full from 20). Both random variants use alpha 2.6 and gamma 4.0. Beta is 0 without pressure and 2.8 with pressure. These are demonstration coefficients. [Model and parameter definitions](../../docs/model.md#stochastic-sharing)
+The regular-bus example compares capacity-only FIFO (sharing disabled) and three sharing rules at station A. Each run uses the checked-in network, population, feeder schedule, cabin timetable and service times. The observation period ends at 10:03 instead of 09:30 so that passengers still waiting after 09:30 can finish with the existing cabin service. The step rule uses the contrib's illustrative leisure settings (party size 2, short queue through 5, full from 20). Both random variants use alpha 2.6 and gamma 4.0. This archived overload comparison uses β = 0 and a high-pressure setting of β = 2.8. The feeder benchmark below uses the contrib default of 1.4. These are demonstration coefficients. [Model and parameter definitions](../../docs/model.md#stochastic-sharing)
 
 Each variant ran with the same five MATSim seeds, 4711 through 4715. All 4,800 people completed the transfer and alighted at station B in every run. The occupancy columns cover every departure in the fixed interval 07:30–08:30 (450 per run, including empty cabins). Passenger waits cover the whole cohort, including those boarding after 08:30. The table shows arithmetic means of the five run statistics.
 
@@ -124,13 +124,13 @@ Each operating point has two deterministic controls (FIFO and step, seed 4711) a
 
 All 92,040 transfers completed across 108 runs, including the nine capacity-only FIFO controls. The table shows the 95th percentile of passenger waiting times in the five-minute timetable, averaged over runs of each rule.
 
-| Feeder | FIFO · capacity only | Step rule | Random without pressure | Random with pressure |
+| Feeder | FIFO · capacity only | Step rule | Random without pressure | Default pressure, β = 1.4 |
 |---|---:|---:|---:|---:|---:|
-| Bus | 0.17 min | 0.50 min | 0.44 min | 0.23 min |
-| BRT | 0.64 min | 0.85 min | 1.23 min | 0.67 min |
-| Metro | 3.41 min | 3.43 min | 16.14 min | 3.41 min |
+| Bus | 0.17 min | 0.50 min | 0.44 min | 0.29 min |
+| BRT | 0.64 min | 0.85 min | 1.23 min | 0.71 min |
+| Metro | 3.41 min | 3.43 min | 16.14 min | 3.44 min |
 
-With 225 transfers per metro train and no queue pressure, the station cleared every queue before the next train at 7.5-minute intervals. At five-minute intervals, people from the previous train were still waiting at every subsequent arrival in all five runs. FIFO, the step rule and stochastic sharing with pressure cleared every queue before the next train. Smaller cohorts reveal how these two rules differ. With a bus every five minutes, occupied cabins averaged 5.71 passengers under FIFO, 3.08 under the step rule and 4.82 with stochastic pressure.
+With 225 transfers per metro train and no queue pressure, the station cleared every queue before the next train at 7.5-minute intervals. At five-minute intervals, people from the previous train were still waiting at every subsequent arrival in all five runs. FIFO, the step rule and stochastic sharing with pressure cleared every queue before the next train. Smaller cohorts reveal how these two rules differ. With a bus every five minutes, occupied cabins averaged 5.71 passengers under FIFO, 3.08 under the step rule and 4.53 with default stochastic pressure.
 
 [Two figures as PDF](results/feeder-benchmark/benchmark.pdf) · [Comparison by operating point](results/feeder-benchmark/comparison.csv) · [Per-run metrics](results/feeder-benchmark/runs.csv) · [Minute-end queues and peaks](results/feeder-benchmark/queues.csv) · [Queue events during the first three intervals](results/feeder-benchmark/pulses.csv)
 
@@ -163,7 +163,7 @@ python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/boarding-pressure
 python scripts/figures/boarding_study.py
 ```
 
-[Results and interpretation in German](results/sensitivity/auswertung.md) · [Twelve-page figure atlas](results/sensitivity/sensitivitaet.pdf) · [All parameter combinations and seed ranges](results/sensitivity/cells.csv) · [Paired changes between levels](results/sensitivity/paired-effects.csv) · [Main effects and interactions](results/sensitivity/variance.csv)
+[Results and interpretation](results/sensitivity/auswertung.md) · [Twelve-page figure atlas](results/sensitivity/sensitivitaet.pdf) · [All parameter combinations and seed ranges](results/sensitivity/cells.csv) · [Paired changes between levels](results/sensitivity/paired-effects.csv) · [Main effects and interactions](results/sensitivity/variance.csv)
 
 To reproduce with JDK 25 and the figure dependencies, run the commands below. The optional `--benchmark output/sharing-feeders` reuses the nine inputs and 99 validated step and stochastic runs of the preceding benchmark. The separate `--fifo-reference` analysis reads its nine capacity-only runs. Without `--benchmark`, the script generates inputs and runs the controls in its own work directory. The FIFO points appear in the operating and boarding comparisons and have no sharing coefficients. [FIFO measurements](results/sensitivity/fifo-reference.csv)
 

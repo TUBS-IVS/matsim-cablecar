@@ -231,6 +231,7 @@ class GridRoutingTest {
 	private void run(String name, Map<String, Double> stationSeconds, Consumer<Scenario> population) {
 		outputDirectory = utils.getOutputDirectory() + name + "/";
 		Config config = CreateCablecarGridExample.createConfig(outputDirectory, "grid-cablecar.xml");
+		config.getModules().get("cablecar").addParam("boardingModel", "fifo");
 		if (!stationSeconds.isEmpty()) {
 			CablecarSpecification spec = CablecarReaderXMLv1.read(getClass().getResource("/cablecar/grid-cablecar.xml"));
 			List<Station> stations = spec.stations().stream().map(st -> {
