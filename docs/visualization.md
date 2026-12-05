@@ -83,8 +83,13 @@ Run `python scripts/figures/boarding_study.py` from the repository root to regen
 | `boarding-queues.png` | `boarding_study.py`, from the bus and metro queue traces | [Boarding rules](../README.md#how-full-will-the-next-cabin-be) |
 | `boarding-sensitivity.png` | `boarding_study.py`, from the pressure sweep and variance shares | [Sensitivity](../README.md#how-sensitive-are-the-results) |
 | `boarding-occupancy.png` | `boarding_study.py`, from the original three pressure settings and the [four higher settings](../scenarios/flesser-bus-mdg/results/sensitivity/pressure-limit.csv) through saturation | [Sensitivity](../README.md#how-sensitive-are-the-results) |
+| `grouping-hour.png` | `grouping_hour.py`, from the packaged BRT run at Valley | [One hour at Valley](../README.md#one-hour-at-valley) |
 | `sharing-rule.png` | This repository, `make_figures.py` | [Model](model.md#sharing-rule) |
 | `los-scales.png` | This repository, `make_figures.py` | [Analysis](analysis.md#flesser-level-of-service) |
+
+### One hour at Valley
+
+After running the [packaged grouping example](../README.md#run-the-grouping-example), run `python scripts/figures/grouping_hour.py output/grouping-brt`. The two panels show the same run over the hour starting at 07:30 (up to 08:30 exclusive) and the first 72 seconds. Feeder arrival times come from the iteration's feeder arrivals CSV. Queue entries and virtual boarding starts come from its passenger CSV. The queue is drawn after all starts at a given instant. At each successful start the script reconstructs the stochastic pressure term βQ/C from the people waiting behind that passenger just before boarding. FIFO order resolves simultaneous starts. Only successful starts receive a pressure dot. Each cabin load comes from the stop-closure event and is placed at the vehicle's actual departure time. Empty departures appear at zero.
 
 ### Regenerating the Grid figure
 
