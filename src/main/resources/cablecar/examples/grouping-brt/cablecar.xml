@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">
+<cablecar>
+    <geoAnchor lon="10.5268" lat="52.2689"/>
+    <cabinType id="cabin8" capacity="8"/>
+    <serviceTimeProfile id="board" type="constant" value="0.9"/>
+    <serviceTimeProfile id="alight" type="constant" value="0.5"/>
+    <station id="A" name="Valley" x="1050" y="2000" z="80.0"/>
+    <station id="B" name="Middle" x="2500" y="2500" z="95.0"/>
+    <line id="L1" cabinType="cabin8">
+        <!-- Valley to Middle follows the first section of scenarios/grid/cablecar.xml. -->
+        <section id="AB" from="A" to="B" travelTimeSeconds="240" distanceMeters="1540">
+            <geometry>
+                <vertex station="A"/>
+                <vertex x="1800" y="2260" z="112.0"><support height="30.0"/></vertex>
+                <vertex station="B"/>
+            </geometry>
+        </section>
+        <route id="AB" firstDeparture="07:00:16" lastDeparture="08:30:00" headwaySeconds="8">
+            <stop station="A" boardingOpen="0" boardingClose="16" ropeCoupling="16" boardingProfile="board"/>
+            <stop station="B" alightingClose="12" alightingProfile="alight"/>
+        </route>
+    </line>
+</cablecar>

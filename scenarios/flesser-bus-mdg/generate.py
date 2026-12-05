@@ -73,11 +73,14 @@ def passenger(population, person_id, departure):
     ET.SubElement(plan, "activity", type="w", link="cc_AB_1", x="2500", y="2500")
 
 
-def generate(directory, system="MDG", feeder="bus", headway=None, *, arrivals=None):
+def generate(directory, system="MDG", feeder="bus", headway=None, *, arrivals=None, transfers_per_arrival=None):
     directory.mkdir(parents=True, exist_ok=True)
     config = ET.parse(GRID / "config.xml").getroot()
     seats, interval = SYSTEMS[system]
     load, mode = FEEDERS[feeder]
+    transfers = load if transfers_per_arrival is None else transfers_per_arrival
+    if not 1 <= transfers <= load:
+        raise ValueError(f"{feeder}: expected 1 to {load} transfers per arrival, got {transfers}")
     if headway is None:
         headway = HEADWAYS[system][list(FEEDERS).index(feeder)]
     if arrivals is None:
@@ -94,7 +97,7 @@ def generate(directory, system="MDG", feeder="bus", headway=None, *, arrivals=No
     route.find("stop[@station='A']").attrib.update(boardingClose=str(boarding_window), ropeCoupling=str(boarding_window))
     route.find("stop[@station='B']").set("alightingClose", str(max(12, math.ceil(0.5 * seats) + 2)))
     # Allow all passengers to finish even for headways shorter than the reference headway.
-    batch_service = math.ceil(load / seats) * interval
+    batch_service = math.ceil(transfers / seats) * interval
     end = max(9 * 3600 + 1800, arrivals[-1] + batch_service + 300,
               arrivals[0] + len(arrivals) * batch_service + 300)
     route.set("lastDeparture", clock(max(10 * 3600, end - 120)))
@@ -147,7 +150,7 @@ def generate(directory, system="MDG", feeder="bus", headway=None, *, arrivals=No
         vehicle = f"{feeder}_{batch:02}"
         ET.SubElement(vehicles, f"{{{namespace}}}vehicle", id=vehicle, type=feeder)
         ET.SubElement(departures, "departure", id=vehicle, departureTime=clock(departure), vehicleRefId=vehicle)
-        for index in range(load):
+        for index in range(transfers):
             passenger(population, f"p{batch:02}_{index:02}", departure)
 
     write_xml(directory / "config.xml", config, "config_v2.dtd")

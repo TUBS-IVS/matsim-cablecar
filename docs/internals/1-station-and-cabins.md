@@ -229,8 +229,8 @@ While the queue is short, small parties like to keep a cabin for themselves. The
 
 **Where.** `qsim/FillLimit#of`; `qsim/CablecarStopService#earliestStart`, `#belowFillLimit`; `qsim/CablecarStationState#waitingSeenBy`, `#firstSeenTimesAbove`; the rule record `specification/CablecarSpecification.SharingRule(id, partySize, aloneUpToQueue, fullFromQueue)`, which reaches the stop service through `StopTemplate#sharingRule`.
 
-**How it is computed.** With p = `partySize`, qa = `aloneUpToQueue`, qf = `fullFromQueue`, C = cabin capacity, q = queue pressure:
-- `L(q) = C` if there is no rule or `q >= qf`.
+**Local step rule.** The following calculation applies at a stop that names a `sharingRule`. Here p = `partySize`, qa = `aloneUpToQueue`, qf = `fullFromQueue`, C = cabin capacity and q = queue pressure.
+- `L(q) = C` when `q >= qf`.
 - `L(q) = p` if `q <= qa`.
 - Otherwise `L(q) = p + floor( (C - p) * (q - qa) / (qf - qa) )` (integer division of non-negative terms).
 - Queue pressure at time t: `q(t) = boardedThisVisit + waitingSeenBy(t)`: people who started boarding this cabin in this visit, plus queue members who are not in service and were first seen at or before t. Companions count; people outside a full waiting area count too; through passengers do not.
@@ -239,7 +239,7 @@ While the queue is short, small parties like to keep a cabin for themselves. The
 
 Table (C = 6, p = 2, qa = 4, qf = 8): q = 0 to 4 gives 2; q = 5 gives 3; 6 gives 4; 7 gives 5; 8 or more gives 6. Worked example: two through passengers on board and three waiting: q = 3, so L = 2, and the occupancy 2 is not below 2. Nobody boards. Without a rule all three would.
 
-**Inputs and outputs.** Config: the `sharingRule` element and a stop's `sharingRule` attribute (page 2). Output: close reason `SHARING_LIMIT`; `DURATION_ASSIGNED` for the held head (section 7).
+**Stochastic sharing.** At a stop without a local rule, an enabled `stochasticSharing` set routes the decision through `StochasticSharing.accepts`. Pressure counts the people waiting behind the head. All retries at this cabin visit use the same keyed random threshold. At β = 0, later arrivals cannot change a refusal. When both sharing settings are absent, capacity is the load limit. Both rules can close a visit with `SHARING_LIMIT`. [Equation and random draw](../model.md#stochastic-sharing) · [Configuration](../configuration.md#parameter-set-stochasticsharing)
 
 **When it runs.** Inside `earliestStart`, called in steps 4f, 4h, 4i and by other cabins' `chooseCabin`.
 

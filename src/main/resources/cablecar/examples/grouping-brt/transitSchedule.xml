@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE transitSchedule SYSTEM "http://www.matsim.org/files/dtd/transitSchedule_v2.dtd">
+<transitSchedule>
+  <attributes>
+    <attribute name="coordinateReferenceSystem" class="java.lang.String">Atlantis</attribute>
+  </attributes>
+  <transitStops>
+    <stopFacility id="F0" x="1010.0" y="1000.0" linkRefId="2111" name="F0" isBlocking="false" />
+    <stopFacility id="FA" x="1050" y="2000" linkRefId="1112" name="FA" isBlocking="false" />
+  </transitStops>
+  <transitLine id="feeder">
+    <transitRoute id="F">
+      <transportMode>bus</transportMode>
+      <routeProfile>
+        <stop refId="F0" departureOffset="00:00:00" awaitDeparture="true" />
+        <stop refId="FA" arrivalOffset="00:03:30" awaitDeparture="true" />
+      </routeProfile>
+      <route>
+        <link refId="2111" />
+        <link refId="1112" />
+      </route>
+      <departures>
+        <departure id="brt_00" departureTime="07:26:30" vehicleRefId="brt_00" />
+        <departure id="brt_01" departureTime="07:31:30" vehicleRefId="brt_01" />
+        <departure id="brt_02" departureTime="07:36:30" vehicleRefId="brt_02" />
+        <departure id="brt_03" departureTime="07:41:30" vehicleRefId="brt_03" />
+        <departure id="brt_04" departureTime="07:46:30" vehicleRefId="brt_04" />
+        <departure id="brt_05" departureTime="07:51:30" vehicleRefId="brt_05" />
+        <departure id="brt_06" departureTime="07:56:30" vehicleRefId="brt_06" />
+        <departure id="brt_07" departureTime="08:01:30" vehicleRefId="brt_07" />
+        <departure id="brt_08" departureTime="08:06:30" vehicleRefId="brt_08" />
+        <departure id="brt_09" departureTime="08:11:30" vehicleRefId="brt_09" />
+        <departure id="brt_10" departureTime="08:16:30" vehicleRefId="brt_10" />
+        <departure id="brt_11" departureTime="08:21:30" vehicleRefId="brt_11" />
+      </departures>
+    </transitRoute>
+  </transitLine>
+</transitSchedule>

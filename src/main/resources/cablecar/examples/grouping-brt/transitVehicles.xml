@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vehicleDefinitions xmlns="http://www.matsim.org/files/dtd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.matsim.org/files/dtd http://www.matsim.org/files/dtd/vehicleDefinitions_v2.0.xsd">
+  <vehicleType id="brt">
+    <attributes>
+      <attribute name="accessTimeInSecondsPerPerson" class="java.lang.Double">0.0</attribute>
+      <attribute name="egressTimeInSecondsPerPerson" class="java.lang.Double">0.0</attribute>
+    </attributes>
+    <capacity seats="50" standingRoomInPersons="150">
+
+		</capacity>
+    <length meter="7.5" />
+    <width meter="1.0" />
+    <costInformation>
+
+		</costInformation>
+    <passengerCarEquivalents pce="1.0" />
+    <networkMode networkMode="car" />
+    <flowEfficiencyFactor factor="1.0" />
+  </vehicleType>
+  <vehicle id="brt_00" type="brt" />
+  <vehicle id="brt_01" type="brt" />
+  <vehicle id="brt_02" type="brt" />
+  <vehicle id="brt_03" type="brt" />
+  <vehicle id="brt_04" type="brt" />
+  <vehicle id="brt_05" type="brt" />
+  <vehicle id="brt_06" type="brt" />
+  <vehicle id="brt_07" type="brt" />
+  <vehicle id="brt_08" type="brt" />
+  <vehicle id="brt_09" type="brt" />
+  <vehicle id="brt_10" type="brt" />
+  <vehicle id="brt_11" type="brt" />
+</vehicleDefinitions>

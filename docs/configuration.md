@@ -133,6 +133,31 @@ The `cablecar` module with all its parameters (`costsFile` is optional; `my-cost
 
 The KPI files and charts also use settings of other modules, listed under [Other MATSim settings](#other-matsim-settings). The files and charts are in [Analysis](analysis.md).
 
+## Parameter set `stochasticSharing`
+
+In the MATSim `cablecar` module, add one optional parameter set to enable stochastic sharing at boarding stops. An explicit `sharingRule` on a route stop takes precedence. Without either setting, the cabin can fill to capacity.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `alpha` | number | `2.6` | Baseline willingness to share, in log odds. Any finite value. |
+| `beta` | number | `2.8` | Increase in log odds per cabin capacity of people behind the queue head. Finite and nonnegative. Set to zero for stochastic sharing independent of pressure. |
+| `gamma` | number | `4` | Decrease in log odds across the occupancy range. Finite and nonnegative. |
+
+```xml
+<module name="cablecar">
+    <param name="cablecarFile" value="cablecar.xml"/>
+    <parameterset type="stochasticSharing">
+        <param name="alpha" value="2.6"/>
+        <param name="beta" value="2.8"/>
+        <param name="gamma" value="4.0"/>
+    </parameterset>
+</module>
+```
+
+The coefficients are illustrative. With one place left, the defaults give about a 20%, 50% or 80% chance of accepting it when zero, half a cabin load or a full cabin load waits behind the head. [Boarding model](model.md#stochastic-sharing)
+
+For a first grouping scenario, the packaged BRT example uses `alpha=2.6`, `beta=1.4` and `gamma=4`. Its gentler response reaches the same three probabilities with zero, one or two cabin loads waiting behind the head. [Runnable example config](../src/main/resources/cablecar/examples/grouping-brt/config.xml) · [Sensitivity across nine operating points](../README.md#how-sensitive-are-the-results)
+
 ## Parameter set `evaluation`
 
 The parameter set `evaluation` holds the settings of the cable car analysis. A config without it uses the defaults below.
@@ -664,7 +689,7 @@ A `sharingRule` limits how full a cabin gets while the queue is short, because p
 | `aloneUpToQueue` | Up to this queue pressure the limit is `partySize`, qa. At least 0. |
 | `fullFromQueue` | From this queue pressure on the limit is the capacity, qf. Greater than `aloneUpToQueue`. |
 
-A route stop that boards switches the rule on through its `sharingRule` attribute, and a stop names at most one rule. A stop without the attribute fills up to the capacity: the rule is off by default. A stop that does not board must not name a rule. This is from `src/test/resources/cablecar/fixture-sharing.xml`, a file with 6-seat cabins:
+A boarding route stop can name one local step rule through its `sharingRule` attribute. This overrides global stochastic sharing for that stop. If the attribute is absent, the stop uses the global stochastic model when enabled and capacity-only boarding otherwise. Only boarding stops can name a rule. The following six-seat example comes from `src/test/resources/cablecar/fixture-sharing.xml`.
 
 ```xml
 <sharingRule id="pairs" partySize="2" aloneUpToQueue="4" fullFromQueue="8"/>

@@ -26,6 +26,7 @@ import com.google.inject.Inject;
 import com.google.inject.name.Named;
 import org.matsim.api.core.v01.Message;
 import org.matsim.contrib.cablecar.config.CablecarConfigGroup;
+import org.matsim.contrib.cablecar.config.StochasticSharing;
 import org.matsim.contrib.cablecar.service.DistributionServiceTimeModel;
 import org.matsim.contrib.cablecar.service.PassengerServiceTimeModel;
 import org.matsim.contrib.cablecar.service.ServiceTimeRegistry;
@@ -60,6 +61,7 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 	private final double outsideWaitingUtilsPerHour;
 	private final double sampleSize;
 	private final long seed;
+	private final StochasticSharing stochasticSharing;
 	/** One model per profile, shared by all handlers of the QSim. */
 	private final Map<ProfileSpec, PassengerServiceTimeModel> models = new HashMap<>();
 	/** Handlers created for cabins and handlers delegated to the default factory; the QSim has one thread. */
@@ -76,9 +78,10 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 		this.registry = registry;
 		this.events = events;
 		this.tracker = tracker;
-		this.outsideWaitingUtilsPerHour = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class)
-				.getOutsideWaitingUtilsPerHour();
-		this.sampleSize = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class).getSampleSize();
+		CablecarConfigGroup cablecar = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		this.outsideWaitingUtilsPerHour = cablecar.getOutsideWaitingUtilsPerHour();
+		this.sampleSize = cablecar.getSampleSize();
+		this.stochasticSharing = cablecar.getStochasticSharing().orElse(null);
 		this.seed = config.global().getRandomSeed();
 	}
 
@@ -88,7 +91,7 @@ public final class CablecarTransitStopHandlerFactory implements TransitStopHandl
 				.<TransitStopHandler> map(service -> {
 					cabinHandlers++;
 					return new CablecarTransitStopHandler(service, stations, registry, events, tracker, this::model,
-							outsideWaitingUtilsPerHour, sampleSize, seed);
+							outsideWaitingUtilsPerHour, sampleSize, seed, stochasticSharing);
 				})
 				.orElseGet(() -> {
 					delegatedHandlers++;

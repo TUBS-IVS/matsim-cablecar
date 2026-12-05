@@ -69,6 +69,33 @@ class CablecarConfigGroupTest {
 	}
 
 	@Test
+	void stochasticSharingIsAnOptionalSingletonWithThreeConfigurableCoefficients() throws IOException {
+		Config config = ConfigUtils.createConfig();
+		CablecarConfigGroup group = ConfigUtils.addOrGetModule(config, CablecarConfigGroup.class);
+		assertThat(group.getParameterSets("stochasticSharing")).isEmpty();
+		var rule = group.createParameterSet("stochasticSharing");
+		rule.addParam("alpha", "-1.2");
+		rule.addParam("beta", "0");
+		rule.addParam("gamma", "3.75");
+		group.addParameterSet(rule);
+		assertThatThrownBy(() -> group.addParameterSet(group.createParameterSet("stochasticSharing")))
+				.hasMessageContaining("stochasticSharing");
+		config.checkConsistency();
+		Path file = Files.createDirectories(Path.of(utils.getOutputDirectory())).resolve("config.xml");
+		new ConfigWriter(config).write(file.toString());
+		Config read = ConfigUtils.loadConfig(file.toUri().toURL(), new CablecarConfigGroup());
+		var back = ConfigUtils.addOrGetModule(read, CablecarConfigGroup.class).getParameterSets("stochasticSharing")
+				.iterator().next();
+		assertThat(back.getParams()).containsEntry("alpha", "-1.2").containsEntry("beta", "0.0").containsEntry("gamma", "3.75");
+		for (String[] bad : new String[][] {{"alpha", "NaN"}, {"beta", "-1"}, {"gamma", "Infinity"}}) {
+			String previous = rule.getValue(bad[0]);
+			rule.addParam(bad[0], bad[1]);
+			assertThatThrownBy(config::checkConsistency).hasMessageContaining(bad[0]);
+			rule.addParam(bad[0], previous);
+		}
+	}
+
+	@Test
 	void raptorOccupancyFixDefaultsToTrue() {
 		assertThat(new CablecarConfigGroup().isRaptorOccupancyFix()).isTrue();
 	}
