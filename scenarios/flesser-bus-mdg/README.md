@@ -74,12 +74,13 @@ python scenarios/flesser-bus-mdg/generate.py output/feeder-subway/input --system
 
 ## Stochastic sharing comparison
 
-The regular-bus example compares three boarding rules at station A. Each run uses the checked-in network, population, feeder schedule, cabin timetable and service times. The observation period ends at 10:03 instead of 09:30 so that passengers still waiting after 09:30 can finish with the existing cabin service. The step rule uses the contrib's illustrative leisure settings (party size 2, short queue through 5, full from 20). Both random variants use alpha 2.6 and gamma 4.0. Beta is 0 without pressure and 2.8 with pressure. These are demonstration coefficients. [Model and parameter definitions](../../docs/model.md#stochastic-sharing)
+The regular-bus example compares capacity-only FIFO (sharing disabled) and three sharing rules at station A. Each run uses the checked-in network, population, feeder schedule, cabin timetable and service times. The observation period ends at 10:03 instead of 09:30 so that passengers still waiting after 09:30 can finish with the existing cabin service. The step rule uses the contrib's illustrative leisure settings (party size 2, short queue through 5, full from 20). Both random variants use alpha 2.6 and gamma 4.0. Beta is 0 without pressure and 2.8 with pressure. These are demonstration coefficients. [Model and parameter definitions](../../docs/model.md#stochastic-sharing)
 
 Each variant ran with the same five MATSim seeds, 4711 through 4715. All 4,800 people completed the transfer and alighted at station B in every run. The occupancy columns cover every departure in the fixed interval 07:30–08:30 (450 per run, including empty cabins). Passenger waits cover the whole cohort, including those boarding after 08:30. The table shows arithmetic means of the five run statistics.
 
 | Boarding rule | Mean load / 8 | Full departures | Waiting at 08:30 | Mean wait | 95th-percentile wait | Minutes to clear after 08:30 |
 |---|---:|---:|---:|---:|---:|---:|
+| FIFO · capacity only | 7.98 | 99.56% | 1,194 | 10.35 min | 19.35 min | 20.0 |
 | Step rule | 7.98 | 99.56% | 1,194 | 10.35 min | 19.35 min | 21.0 |
 | Random, beta = 0 | 4.85 | 19.24% | 2,605 | 35.67 min | 67.09 min | 70.8 |
 | Random, beta = 2.8 | 7.98 | 99.56% | 1,194 | 10.35 min | 19.35 min | 20.4 |
@@ -92,7 +93,7 @@ The second figure shows the probability implied by each rule when a cabin **arri
 
 ![Probability of accepting each place for different queue lengths](results/sharing/probabilities.png)
 
-At 08:49:52 the step rule dispatched seven people and the pressure model eight in every seed. At 08:50:00 the step rule dispatched four and the pressure model six to eight. This difference is visible at individual departures even though both rules dispatched 448 full cabins out of 450 in the peak hour.
+At 08:49:52 FIFO dispatched eight, the step rule seven and the pressure model eight in every seed. At 08:50:00 FIFO dispatched eight, the step rule four and the pressure model six to eight. This difference is visible at individual departures even though all three dispatched 448 full cabins out of 450 in the peak hour.
 
 ![Passenger counts by departure around 08:50](results/sharing/departures.png)
 
@@ -107,7 +108,7 @@ python scenarios/flesser-bus-mdg/sharing_plots.py scenarios/flesser-bus-mdg/resu
 
 ## Bus, BRT and metro feeder benchmark
 
-The benchmark runs the same boarding models with regular services every **10, 7.5 and 5 minutes**. All feeders start at 07:30 and deliver passengers for one hour. The gondola has eight places and departs every eight seconds. Holding the passengers per arrival fixed means that moving from a 10-minute to a 5-minute headway doubles the hourly demand.
+The benchmark runs capacity-only FIFO, the local step rule and both stochastic variants with regular services every **10, 7.5 and 5 minutes**. All feeders start at 07:30 and deliver passengers for one hour. The gondola has eight places and departs every eight seconds. Holding the passengers per arrival fixed means that moving from a 10-minute to a 5-minute headway doubles the hourly demand.
 
 | Feeder | Vehicle capacity | Assumed transfers per arrival | Transfers per hour at 10 / 7.5 / 5 min |
 |---|---:|---:|---:|
@@ -119,17 +120,17 @@ Vehicle sizes follow the published feeder example. The selected intervals span u
 
 The default transfer cohort equals one quarter of vehicle capacity. This is a scenario assumption that can be replaced with passenger counts. Only the connecting passengers are simulated. They enter the gondola queue together after alighting, as in the original experiment. Real walking distances, arrival delays and passengers arriving independently could spread or overlap these pulses.
 
-Each operating point has one deterministic reference run and two stochastic variants with the same five seeds. The benchmark checks each feeder visit, the expected cohort size, passenger identities, boardings, alightings and queue balance. It measures the passengers still waiting immediately before the next feeder's cohort arrives. Occupancy is computed over all gondolas carrying at least one member of the cohort, through the final transfer. This denominator makes runs with long empty intervals comparable. The earlier reference comparison reports all scheduled peak-hour departures.
+Each operating point has two deterministic controls (FIFO and step, seed 4711) and two stochastic variants with the same five seeds (4711–4715). The benchmark checks each feeder visit, the expected cohort size, passenger identities, boardings, alightings and queue balance. It measures the passengers still waiting immediately before the next feeder's cohort arrives. Occupancy is computed over all gondolas carrying at least one member of the cohort, through the final transfer. This denominator makes runs with long empty intervals comparable. The earlier reference comparison reports all scheduled peak-hour departures.
 
-All 84,370 transfers completed across the 99 runs. The table shows the 95th percentile of passenger waiting times in the five-minute timetable, averaged over runs of each rule.
+All 92,040 transfers completed across 108 runs, including the nine capacity-only FIFO controls. The table shows the 95th percentile of passenger waiting times in the five-minute timetable, averaged over runs of each rule.
 
-| Feeder | Step rule | Random without pressure | Random with pressure |
-|---|---:|---:|---:|
-| Bus | 0.50 min | 0.44 min | 0.23 min |
-| BRT | 0.85 min | 1.23 min | 0.67 min |
-| Metro | 3.43 min | 16.14 min | 3.41 min |
+| Feeder | FIFO · capacity only | Step rule | Random without pressure | Random with pressure |
+|---|---:|---:|---:|---:|---:|
+| Bus | 0.17 min | 0.50 min | 0.44 min | 0.23 min |
+| BRT | 0.64 min | 0.85 min | 1.23 min | 0.67 min |
+| Metro | 3.41 min | 3.43 min | 16.14 min | 3.41 min |
 
-With 225 transfers per metro train and no queue pressure, the station cleared every queue before the next train at 7.5-minute intervals. At five-minute intervals, people from the previous train were still waiting at every subsequent arrival in all five runs. Both the step and pressure rules cleared every queue before the next train. Smaller cohorts reveal how these two rules differ. With a bus every five minutes, occupied cabins averaged 3.08 passengers under the step rule and 4.82 with stochastic pressure.
+With 225 transfers per metro train and no queue pressure, the station cleared every queue before the next train at 7.5-minute intervals. At five-minute intervals, people from the previous train were still waiting at every subsequent arrival in all five runs. FIFO, the step rule and stochastic sharing with pressure cleared every queue before the next train. Smaller cohorts reveal how these two rules differ. With a bus every five minutes, occupied cabins averaged 5.71 passengers under FIFO, 3.08 under the step rule and 4.82 with stochastic pressure.
 
 [Two figures as PDF](results/feeder-benchmark/benchmark.pdf) · [Comparison by operating point](results/feeder-benchmark/comparison.csv) · [Per-run metrics](results/feeder-benchmark/runs.csv) · [Minute-end queues and peaks](results/feeder-benchmark/queues.csv) · [Queue events during the first three intervals](results/feeder-benchmark/pulses.csv)
 
@@ -164,11 +165,14 @@ python scripts/figures/boarding_study.py
 
 [Results and interpretation in German](results/sensitivity/auswertung.md) · [Twelve-page figure atlas](results/sensitivity/sensitivitaet.pdf) · [All parameter combinations and seed ranges](results/sensitivity/cells.csv) · [Paired changes between levels](results/sensitivity/paired-effects.csv) · [Main effects and interactions](results/sensitivity/variance.csv)
 
-To reproduce with JDK 25 and the figure dependencies, run the three commands below. The optional `--benchmark output/sharing-feeders` reuses the nine inputs and 99 validated reference runs of the preceding benchmark. Without it, the script generates inputs and runs the references in its own work directory. Existing run outputs can be reanalysed by omitting `--jar`. Each new simulation keeps the passenger file and the raw MATSim events. Graphs, animations and geometry exports for individual simulations are disabled.
+To reproduce with JDK 25 and the figure dependencies, run the commands below. The optional `--benchmark output/sharing-feeders` reuses the nine inputs and 99 validated step and stochastic runs of the preceding benchmark. The separate `--fifo-reference` analysis reads its nine capacity-only runs. Without `--benchmark`, the script generates inputs and runs the controls in its own work directory. The FIFO points appear in the operating and boarding comparisons and have no sharing coefficients. [FIFO measurements](results/sensitivity/fifo-reference.csv)
+
+Existing run outputs can be reanalysed by omitting `--jar`. Each new simulation keeps the passenger file and the raw MATSim events. Graphs, animations and geometry exports for individual simulations are disabled.
 
 ```powershell
 python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2026.4-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --workers 4
 python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2026.4-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --workers 4 --metro-detail
+python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/sensitivity --benchmark output/sharing-feeders --jar target/cablecar-2026.4-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --fifo-reference
 python scenarios/flesser-bus-mdg/sensitivity_plots.py scenarios/flesser-bus-mdg/results/sensitivity
 ```
 

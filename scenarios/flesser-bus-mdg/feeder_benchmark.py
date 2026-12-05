@@ -45,10 +45,11 @@ def analyse(directory, feeder, headway, transfers, mode, seed, coefficients, inc
     carryover = [i * transfers - bisect_left(starts, t) for i, t in enumerate(pulse_times) if i]
     ids = dict(feeder=feeder, headway_min=headway, model=mode, seed=seed)
     applied_beta = 0 if mode == "random" else coefficients["beta"]
+    stochastic = mode in ("random", "pressure")
     metrics = dict(**ids, vehicle_capacity=FEEDERS[FEEDER_TYPES[feeder]][0], transfers_per_vehicle=transfers,
-                   alpha=coefficients["alpha"] if mode != "step" else "",
-                   beta=applied_beta if mode != "step" else "",
-                   gamma=coefficients["gamma"] if mode != "step" else "",
+                   alpha=coefficients["alpha"] if stochastic else "",
+                   beta=applied_beta if stochastic else "",
+                   gamma=coefficients["gamma"] if stochastic else "",
                    arrivals=len(arrivals), completed=summary["transferred"], max_queue=summary["max_event_queue"],
                    queue_at_0830=summary["queue_at_60"], mean_wait_min=summary["mean_wait_min"],
                    p95_wait_min=summary["p95_wait_min"], max_wait_min=summary["max_wait_min"],
@@ -112,7 +113,7 @@ def main():
                          transfers_per_arrival=transfers)
             for mode in MODES:
                 # The deterministic reference is identical across the five seeds in the reference experiment.
-                for seed in args.seeds[:1] if mode == "step" else args.seeds:
+                for seed in args.seeds[:1] if mode in ("fifo", "step") else args.seeds:
                     cases.append((directory, feeder, headway, transfers, mode, seed))
 
     def run_case(case):

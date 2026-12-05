@@ -1,4 +1,4 @@
-"""Compare three sharing rules on the checked-in 4,800-passenger bus feeder."""
+"""Compare capacity-only FIFO and three sharing rules on the 4,800-passenger bus feeder."""
 
 import argparse
 from bisect import bisect_right
@@ -14,7 +14,7 @@ from study import read_table, validate, write_rows
 
 
 SCENARIO = Path(__file__).resolve().parent
-MODES = ("step", "random", "pressure")
+MODES = ("fifo", "step", "random", "pressure")
 SEEDS = (4711, 4712, 4713, 4714, 4715)
 ALPHA, BETA, GAMMA = 2.6, 2.8, 4.0
 STEP = dict(partySize="2", aloneUpToQueue="5", fullFromQueue="20")
@@ -32,7 +32,7 @@ def prepare(directory, mode, seed, scenario=SCENARIO, *, alpha=ALPHA, beta=BETA,
     if mode == "step":
         cars.insert(list(cars).index(cars.find("station")), ET.Element("sharingRule", id="leisure", **STEP))
         cars.find("line/route/stop[@station='A']").set("sharingRule", "leisure")
-    else:
+    elif mode in ("random", "pressure"):
         rule = ET.SubElement(cablecar, "parameterset", type="stochasticSharing")
         for name, value in dict(alpha=alpha, beta=beta if mode == "pressure" else 0, gamma=gamma).items():
             ET.SubElement(rule, "param", name=name, value=str(value))
@@ -40,7 +40,7 @@ def prepare(directory, mode, seed, scenario=SCENARIO, *, alpha=ALPHA, beta=BETA,
         stream.write(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE cablecar SYSTEM "cablecar_v1.dtd">\n')
         ET.ElementTree(cars).write(stream, encoding="utf-8")
     config.find("module[@name='global']/param[@name='randomSeed']").set("value", str(seed))
-    # Observe the existing service until its final arrival. All three variants keep the same supply.
+    # Observe the same supply until its final arrival for every boarding policy.
     last_departure = cars.find("line/route").get("lastDeparture")
     h, m, s = map(int, last_departure.split(":"))
     config.find("module[@name='qsim']/param[@name='endTime']").set("value", clock(h*3600 + m*60 + s + 180))
@@ -51,11 +51,14 @@ def check_rule(run, mode, seed, *, alpha=ALPHA, beta=BETA, gamma=GAMMA):
     config = ET.parse(run / "output_config.xml")
     settings = config.find("module[@name='cablecar']/parameterset[@type='stochasticSharing']")
     actual_seed = int(config.find("module[@name='global']/param[@name='randomSeed']").get("value"))
-    if actual_seed != seed or (settings is None) != (mode == "step"):
+    if mode not in MODES or actual_seed != seed or (settings is None) != (mode in ("fifo", "step")):
         raise ValueError(f"{run}: wrong seed or model in the executed configuration")
     cars = ET.parse(run / "output_cablecar.xml")
     stop = cars.find("line/route/stop[@station='A']")
-    if mode == "step":
+    if mode == "fifo":
+        if stop.get("sharingRule"):
+            raise ValueError(f"{run}: capacity-only FIFO cannot have a local sharing override")
+    elif mode == "step":
         rule = cars.find(f"sharingRule[@id='{stop.get('sharingRule')}']")
         if rule is None or any(rule.get(k) != v for k, v in STEP.items()):
             raise ValueError(f"{run}: wrong local sharing rule")

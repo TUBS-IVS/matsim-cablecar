@@ -135,7 +135,7 @@ The KPI files and charts also use settings of other modules, listed under [Other
 
 ## Parameter set `stochasticSharing`
 
-In the MATSim `cablecar` module, add one optional parameter set to enable stochastic sharing at boarding stops. An explicit `sharingRule` on a route stop takes precedence. Without either setting, the cabin can fill to capacity.
+In the MATSim `cablecar` module, add one optional parameter set to enable stochastic sharing at boarding stops. An explicit `sharingRule` on a route stop takes precedence. For the default capacity-only FIFO control, omit this parameter set and leave the boarding route stop without a local rule. Setting `beta` to zero instead enables stochastic sharing independent of queue length. [Compare the four settings](queueing-models.md#four-boarding-settings)
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|

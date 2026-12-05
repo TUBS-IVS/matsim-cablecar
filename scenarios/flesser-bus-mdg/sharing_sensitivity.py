@@ -87,6 +87,7 @@ def main():
     parser.add_argument("--benchmark", type=Path, help="Reuse inputs and completed default runs from feeder_benchmark.py.")
     parser.add_argument("--workers", type=int, default=4)
     study = parser.add_mutually_exclusive_group()
+    study.add_argument("--fifo-reference", action="store_true", help="Measure the capacity-only control at each operating point.")
     study.add_argument("--metro-detail", action="store_true", help="Resolve the onset of carryover at the five-minute metro.")
     study.add_argument("--pressure-limit", action="store_true", help="Extend queue pressure to saturation for all five-minute feeders.")
     args = parser.parse_args()
@@ -97,7 +98,11 @@ def main():
     jar = args.jar.resolve() if args.jar else None
     cases = []
     # Begin with the most demanding low-throughput case so its observation horizon is checked up front.
-    if args.metro_detail:
+    if args.fifo_reference:
+        operating_points = product(("metro", "bus", "brt"), HEADWAYS)
+        settings = []
+        filename = "fifo-reference.csv"
+    elif args.metro_detail:
         operating_points = [("metro", 5)]
         settings = list(product([ALPHA], DETAIL_BETAS, [GAMMA]))
         filename = "metro-detail.csv"
@@ -125,8 +130,9 @@ def main():
                     directory = archive / key / f"{mode}-{seed}"
                 cases.append((directory, source, feeder, headway, a, b, g, mode, seed))
         if not (args.metro_detail or args.pressure_limit):
-            cases.append(((archive or work) / key / f"step-{SEEDS[0]}", source, feeder, headway,
-                          ALPHA, BETA, GAMMA, "step", SEEDS[0]))
+            control = "fifo" if args.fifo_reference else "step"
+            cases.append(((archive or work) / key / f"{control}-{SEEDS[0]}", source, feeder, headway,
+                          ALPHA, BETA, GAMMA, control, SEEDS[0]))
 
     def run_case(case):
         directory, source, feeder, h, a, b, g, mode, seed = case

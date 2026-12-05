@@ -12,7 +12,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.lines import Line2D
 import numpy as np
 
-from sharing_plots import COLORS, INK, LABELS, MUTED, PAPER, header, rows
+from sharing_plots import COLORS, INK, LABELS, MUTED, PAPER, STYLES, header, rows
 from sharing_study import MODES
 from study import write_rows
 
@@ -42,21 +42,21 @@ def summarize(runs):
 
 
 def legend(fig):
-    fig.legend([Line2D([], [], color=COLORS[m], lw=2.5, ls="--" if m == "pressure" else "-") for m in MODES],
-               [LABELS[m] for m in MODES], ncols=3, loc="upper right", bbox_to_anchor=(.96, .865), frameon=False)
+    fig.legend([Line2D([], [], color=COLORS[m], lw=2.5, ls=STYLES[m]) for m in MODES],
+               [LABELS[m] for m in MODES], ncols=len(MODES), loc="upper right", bbox_to_anchor=(.96, .865), frameon=False)
 
 
 def comparison(summary, feeders):
     fig, axes = plt.subplots(2, len(feeders), squeeze=False, figsize=(13, 8))
     fig.subplots_adjust(left=.085, right=.965, top=.73, bottom=.16, wspace=.34, hspace=.45)
-    header(fig, "Wie Zubringertakt und Umsteigerzahl zusammenwirken",
-           "Wartezeit und Gondelbelegung pro Betriebsfall. Die Striche an den Punkten zeigen die Spannweite der Zufallsstarts.")
+    header(fig, "Waiting time and cabin loads by feeder headway",
+           "Eight-seat cabins. Error bars span the measured range across seeds at each operating point.")
     legend(fig)
     for column, feeder in enumerate(feeders):
         cases = [r for r in summary if r["feeder"] == feeder]
         headways = sorted({r["headway_min"] for r in cases}, reverse=True)
         x = np.arange(len(headways))
-        axes[0, column].set_title(f"{NAMES[feeder]}  ·  {cases[0]['transfers_per_vehicle']} Umsteiger",
+        axes[0, column].set_title(f"{NAMES[feeder]}  ·  {cases[0]['transfers_per_vehicle']} transfers",
                                   loc="left", fontsize=14, fontweight="bold", pad=10)
         for row, field in enumerate(("p95_wait_min", "mean_occupied_load")):
             ax = axes[row, column]
@@ -65,19 +65,19 @@ def comparison(summary, feeders):
                 y = np.array([r[field] for r in points])
                 lo = np.array([r[field + "_min"] for r in points])
                 hi = np.array([r[field + "_max"] for r in points])
-                ax.errorbar(x + .055*(i-1), y, yerr=np.maximum(0, [y-lo, hi-y]), color=COLORS[mode],
-                            ls="--" if mode == "pressure" else "-", marker=["s", "o", "D"][i],
+                ax.errorbar(x + .055*(i-1.5), y, yerr=np.maximum(0, [y-lo, hi-y]), color=COLORS[mode],
+                            ls=STYLES[mode], marker=["^", "s", "o", "D"][i],
                             lw=2, ms=5, capsize=3)
-            ax.set(xticks=x, xticklabels=[f"{h:g}".replace(".", ",") for h in headways],
+            ax.set(xticks=x, xticklabels=[f"{h:g}" for h in headways],
                    xlim=(-.28, max(x)+.28))
             ax.set_ylim(bottom=0, top=8.5 if row else None)
             ax.grid(axis="y", alpha=.24)
             if row:
-                ax.set_xlabel("Takt in Minuten")
+                ax.set_xlabel("Feeder headway (min)")
             if column == 0:
-                ax.set_ylabel("95. Perzentil der Wartezeit (min)" if row == 0 else "Personen je besetzter Gondel")
-    fig.text(.085, .057, "Wartezeit ab Eintritt in die Seilbahnschlange. Jede belegte Gondel zählt einmal. "
-             "Die Wartezeitachsen sind je Zubringer skaliert.", color=MUTED, fontsize=10)
+                ax.set_ylabel("95th-percentile wait (min)" if row == 0 else "People per occupied cabin")
+    fig.text(.085, .057, "Waiting ends when boarding starts. Loads count occupied cabins. "
+             "The waiting-time scale varies by feeder.", color=MUTED, fontsize=10)
     return fig
 
 
@@ -86,8 +86,8 @@ def pulse_detail(trace, feeders):
     selected = [r for r in trace if float(r["headway_min"]) == headway]
     fig, axes = plt.subplots(len(feeders), 1, squeeze=False, figsize=(13, 8), sharex=True)
     fig.subplots_adjust(left=.12, right=.965, top=.76, bottom=.14, hspace=.68)
-    header(fig, "Was zwischen zwei Ankünften passiert",
-           f"Die ersten drei Intervalle im {headway:g}-Minuten-Takt. Gezählt wird ab Ankunft am Einstieg bis zum Beginn des Einsteigens.")
+    header(fig, "How the queue changes between arrivals",
+           f"First three intervals of the {headway:g}-minute service. Each passenger leaves the queue when boarding starts.")
     legend(fig)
     for i, feeder in enumerate(feeders):
         ax = axes[i, 0]
@@ -98,13 +98,13 @@ def pulse_detail(trace, feeders):
             data = [r for r in selected if r["model"] == mode and r["feeder"] == feeder]
             x = [float(r["elapsed_s"])/60 for r in data]
             y = [int(r["waiting"]) for r in data]
-            ax.step(x, y, where="post", color=COLORS[mode], ls="--" if mode == "pressure" else "-",
-                    lw=2.5 if mode == "step" else 1.8)
-        ax.set(xlim=(0, 3*headway), ylim=(0, None), ylabel="Wartende")
+            ax.step(x, y, where="post", color=COLORS[mode], ls=STYLES[mode],
+                    lw=4 if mode == "fifo" else 1.8)
+        ax.set(xlim=(0, 3*headway), ylim=(0, None), ylabel="People waiting")
         ax.grid(axis="y", alpha=.2)
-    axes[-1, 0].set_xlabel("Minuten seit 07:30 Uhr")
-    fig.text(.12, .042, f"Einzellauf mit Zufallsstart {selected[0]['seed']}. "
-             "Gepunktete Linien markieren die planmäßigen Ankünfte der Zubringer.", color=MUTED, fontsize=10)
+    axes[-1, 0].set_xlabel("Minutes after 07:30")
+    fig.text(.12, .042, f"One run per rule, seed {selected[0]['seed']}. "
+             "Vertical guides mark scheduled feeder arrivals.", color=MUTED, fontsize=10)
     return fig
 
 
