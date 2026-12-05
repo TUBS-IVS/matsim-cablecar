@@ -12,6 +12,7 @@ A cable car runs as a regular public transport line with many small vehicles. Th
 
 | Page | What you find there |
 |---|---|
+| [Queueing models · Warteschlangenmodelle (DE)](queueing-models.md) | Derive the waiting time, queue pressure and cabin occupancy for all four boarding settings. Compare exact probabilities for an eight-seat cabin with a simulated BRT hour at Valley. |
 | [Tutorial](tutorial.md) | The grid example step by step: the scenario, the build, the first run, which output to open first, the dashboard, changing the line, the three profiles and a sample run. |
 | [Feeder queues example](../scenarios/flesser-bus-mdg/README.md) | Run a full bus-to-gondola transfer and compare queue length, waiting time and station area across 24 published operating points. |
 | [Grouping example](../README.md#run-the-grouping-example) | Run twelve BRT arrivals at Valley, vary the sharing parameters and inspect cabin closures. [Packaged scenario inputs](../src/main/resources/cablecar/examples/grouping-brt) |

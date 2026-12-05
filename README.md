@@ -106,6 +106,8 @@ A **local step rule takes precedence** over global stochastic sharing. Grouping 
 
 ### Configure stochastic sharing
 
+For a worked comparison of all four settings, follow one queue of 8, 16 or 24 people through the boarding decisions. [Warteschlangenmodelle · mathematical guide in German](docs/queueing-models.md#rechenbeispiel-mit-acht-plätzen)
+
 For a first scenario with grouping, **start with α = 2.6, β = 1.4 and γ = 4**. Imagine eight-seat cabins arriving with seven through passengers. Across visits, the last place is acceptable about **20%** of the time with nobody behind the front passenger, **50%** with eight behind and **80%** with sixteen behind. The built-in β of **2.8** reaches 50% with four behind. Both settings are illustrative. A busy station with staff directing passengers may warrant a different calibration from a ski lift where friends board together.
 
 ```xml
@@ -264,8 +266,11 @@ default. [Getting started](docs/getting-started.md) has the full setup and the r
 
 ## Documentation
 
+All four boarding settings serve the same FIFO queue. In the stochastic model, each person waiting behind the front passenger adds $\beta/C$ to the log odds of accepting the next place, where $C$ is cabin capacity. The same random draw applies to every place during a cabin visit.
+
 | Page | What you find there |
 |---|---|
+| [Queueing models · Warteschlangenmodelle (DE)](docs/queueing-models.md) | FIFO, waiting time, step and stochastic rules, configuration, and the probability of a full departure |
 | [Tutorial](docs/tutorial.md) | The grid example step by step: first run, the outputs, changing the line, profiles, samples |
 | [Getting started](docs/getting-started.md) | Build, activation, the runners `RunCablecarGrid` and `RunCablecar`, the runner jar |
 | [Configuration](docs/configuration.md) | Config group and fare, required settings, the `cablecar.xml` format with technologies |
