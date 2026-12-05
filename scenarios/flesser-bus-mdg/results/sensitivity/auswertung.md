@@ -8,11 +8,11 @@ Bei 225 Umsteigern je Metro und fünf Minuten Takt entsteht der größte Untersc
 
 Bei der Metro im Fünf-Minuten-Takt ergeben die Treppenregel und das aktuelle Druckmodell fast die gleiche Wartezeit. Die Verteilung der Belegung unterscheidet sich dennoch. Im Druckmodell sind rund zehn Prozentpunkte mehr der besetzten Gondeln voll. Beim Bus bleibt unter der Treppenregel in diesem Takt jede besetzte Kabine unter acht Personen.
 
-| Zubringer alle 5 min | Treppenregel | Zufall ohne Druck | Zufall mit Standarddruck |
-|---|---:|---:|---:|
-| Bus, Anteil voller besetzter Kabinen | 0,0 % | 9,1 % | 18,9 % |
-| BRT, Anteil voller besetzter Kabinen | 40,0 % | 13,8 % | 62,0 % |
-| Metro, Anteil voller besetzter Kabinen | 79,7 % | 19,4 % | 89,6 % |
+| Five-minute feeder · full cabins among occupied departures | [FIFO · capacity only](fifo-reference.csv) | Step rule | Random, β = 0 | Random, β = 2.8 |
+|---|---:|---:|---:|---:|
+| Bus | 42.9% | 0.0% | 9.1% | 18.9% |
+| BRT | 78.6% | 40.0% | 13.8% | 62.0% |
+| Metro | 93.1% | 79.7% | 19.4% | 89.6% |
 
 ![Wartezeiten und volle Kabinen bei allen neun Fahrplänen](betriebsvergleich.png)
 

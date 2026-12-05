@@ -74,15 +74,15 @@ The feeder-queue figure reads the checked-in minute counts and four points from 
 
 To regenerate the four-system queue replay, run `python scripts/figures/feeder_queue_replay.py`. Each frame uses the end and maximum queue counts from the same simulated minute in all four regular-bus runs. [Minute counts](../scenarios/flesser-bus-mdg/results/minutes.csv)
 
-Run `python scripts/figures/boarding_study.py` from the repository root to regenerate the three boarding figures. The queue traces use the same feeder arrivals and seed for each rule. The sensitivity figures use run-level percentiles, the additional metro runs, the variance decomposition and five-seed summaries of cabin loads and confirmed deferrals. [Queue traces](../scenarios/flesser-bus-mdg/results/feeder-benchmark/pulses.csv) · [Sensitivity data and figure atlas](../scenarios/flesser-bus-mdg/results/sensitivity)
+Run `python scripts/figures/boarding_study.py` from the repository root to regenerate the three boarding figures. The queue traces use the same feeder arrivals and seed for all four rules. The white line shows capacity-only FIFO. The label in each panel gives the first time its queue returns to zero after that feeder arrives. The sensitivity figures use run-level percentiles, the additional metro runs, the variance decomposition and five-seed summaries of cabin loads and confirmed deferrals. [Queue traces](../scenarios/flesser-bus-mdg/results/feeder-benchmark/pulses.csv) · [Sensitivity data and figure atlas](../scenarios/flesser-bus-mdg/results/sensitivity)
 
 | Figure | Drawn by | Shown on |
 |---|---|---|
 | `architecture.png` | This repository, `make_figures.py` | The [README](../README.md) and the [documentation index](README.md) |
 | `feeder-queue.png` | This repository, `feeder_queue.py`, from the regular-bus example | The [README](../README.md) |
-| `boarding-queues.png` | `boarding_study.py`, from the bus and metro queue traces | [Boarding rules](../README.md#how-full-will-the-next-cabin-be) |
-| `boarding-sensitivity.png` | `boarding_study.py`, from the pressure sweep and variance shares | [Sensitivity](../README.md#how-sensitive-are-the-results) |
-| `boarding-occupancy.png` | `boarding_study.py`, from the original three pressure settings and the [four higher settings](../scenarios/flesser-bus-mdg/results/sensitivity/pressure-limit.csv) through saturation | [Sensitivity](../README.md#how-sensitive-are-the-results) |
+| `boarding-queues.png` | `boarding_study.py`, from the bus, BRT and metro event traces with a capacity-only FIFO control | [Boarding rules](../README.md#how-full-will-the-next-cabin-be) |
+| `boarding-sensitivity.png` | `boarding_study.py`, from the pressure sweep, FIFO wait reference and stochastic variance shares | [Sensitivity](../README.md#how-sensitive-are-the-results) |
+| `boarding-occupancy.png` | `boarding_study.py`, from the original three pressure settings and the [four higher settings](../scenarios/flesser-bus-mdg/results/sensitivity/pressure-limit.csv) through saturation, with [capacity-only FIFO controls](../scenarios/flesser-bus-mdg/results/sensitivity/fifo-reference.csv) | [Sensitivity](../README.md#how-sensitive-are-the-results) |
 | `grouping-hour.png` | `grouping_hour.py`, from the packaged BRT run at Valley | [One hour at Valley](../README.md#one-hour-at-valley) |
 | `sharing-rule.png` | This repository, `make_figures.py` | [Model](model.md#sharing-rule) |
 | `los-scales.png` | This repository, `make_figures.py` | [Analysis](analysis.md#flesser-level-of-service) |

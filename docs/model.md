@@ -124,7 +124,7 @@ The queue pressure q of a cabin is the number of people who started boarding it 
 
 The head boards while the cabin's occupancy, including through passengers and a boarding in progress, is below the limit. Once the limit is reached, the head can move to another eligible cabin. Passengers behind the head keep their queue positions. New arrivals can raise the limit and allow boarding to resume while the cabin is open. If the cabin leaves with free seats because the head declined, the visit closes with `SHARING_LIMIT`. The passenger retains their service-time draw for the next cabin.
 
-At a stop without a local step rule, an enabled `stochasticSharing` set in the MATSim config controls boarding. When both settings are absent, the fill limit is the cabin capacity. The example thresholds are illustrative. [Compare the boarding rules](../README.md#how-full-will-the-next-cabin-be)
+At a stop without a local step rule, an enabled `stochasticSharing` set in the MATSim config controls boarding. When both settings are absent, the default is capacity-only FIFO. Every available place is acceptable if boarding fits before the doors close. [Measured FIFO comparison](queueing-models.md#capacity-only-fifo) The example thresholds are illustrative. [Compare the boarding rules](../README.md#how-full-will-the-next-cabin-be)
 
 ### Example
 

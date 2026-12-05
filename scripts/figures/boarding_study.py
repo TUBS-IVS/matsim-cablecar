@@ -11,7 +11,8 @@ from matplotlib.patches import Patch
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "scenarios/flesser-bus-mdg/results"
 IMAGES = ROOT / "docs/img"
-RULES = (("step", "Step rule", neon.AMBER, ":"), ("random", "Random, no pressure", neon.MAGENTA, "-"),
+RULES = (("fifo", "FIFO · capacity only", neon.WHITE, "-"),
+         ("step", "Step rule", neon.AMBER, ":"), ("random", "Random, no pressure", neon.MAGENTA, "-"),
          ("pressure", "Random, with pressure", neon.CYAN, "--"))
 
 
@@ -22,12 +23,13 @@ def rows(path):
 
 def boarding():
     data = rows(RESULTS / "feeder-benchmark/pulses.csv")
-    fig = neon.card(11, 4.85, "One queue, three ways to fill a cabin",
-                    "The same five-minute feeder timetable and eight-seat gondolas, with boarding rules varied at the station.",
-                    "Measured at station A from queue entry until boarding starts. Seed 4711. Vertical guides mark scheduled feeder arrivals.")
-    for feeder, left, title, end, unit in (("bus", .085, "20 transfers per bus", 60, 1),
-                                           ("metro", .56, "225 transfers per metro", 900, 60)):
-        ax = fig.add_axes([left, .26, .385, .45])
+    fig = neon.card(7.5, 9.8, "How quickly does the queue clear?",
+                    "Eight-seat cabins. One feeder every five minutes. Same timetable and seed (4711).",
+                    "Queue length after boarding starts at each instant. Vertical guides mark feeder arrivals.")
+    for feeder, bottom, title, end, unit in (("bus", .66, "Bus   ·   20 transfers per arrival", 60, 1),
+                                              ("brt", .375, "BRT   ·   50 transfers per arrival", 120, 1),
+                                              ("metro", .09, "Metro   ·   225 transfers per arrival", 900, 60)):
+        ax = fig.add_axes([.12, bottom, .81, .17])
         neon.style_axes(ax)
         ax.set_title(title, loc="left", fontsize=12, weight="bold", pad=9)
         for mode, label, color, style in RULES:
@@ -35,16 +37,21 @@ def boarding():
                              and r["model"] == mode and float(r["headway_min"]) == 5 and int(r["seed"]) == 4711)
             times, counts = np.asarray(samples).T
             ax.step(times / unit, counts, where="post", label=label, color=color, ls=style,
-                    lw=3.1 if mode == "step" else 1.65)
+                    lw=4 if mode == "fifo" else 1.7)
+            if mode == "fifo":
+                first_clear = times[(times > times[counts > 0][0]) & (counts == 0)][0]
+                ax.text(.99, .96, f"FIFO clears the first wave at +{first_clear:g} s",
+                        transform=ax.transAxes, ha="right", va="top", fontsize=9, color=neon.WHITE,
+                        bbox=dict(facecolor=neon.BG, edgecolor="none", pad=2))
         for t in range(0, end, 300):
             ax.axvline(t/unit, color=neon.TEXT2, lw=.7, ls=":", zorder=0)
         ax.set(xlim=(0, end/unit), ylim=(0, None), ylabel="People waiting",
-               xticks=[0, 15, 30, 45, 60] if feeder == "bus" else [0, 5, 10, 15],
-               xlabel="Seconds after 07:30" if feeder == "bus" else "Minutes after 07:30")
+               xticks=np.linspace(0, end/unit, 5 if unit == 1 else 4),
+               xlabel="Seconds after 07:30" if unit == 1 else "Minutes after 07:30")
         if feeder == "bus":
-            ax.set(ylim=(0, 20), yticks=[0, 5, 10, 15, 20])
-    fig.legend(*ax.get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(.5, .065), ncols=3, fontsize=9)
-    neon.save(fig, IMAGES / "boarding-queues.png")
+            ax.set(ylim=(-.5, 20), yticks=[0, 5, 10, 15, 20])
+    fig.legend(*ax.get_legend_handles_labels(), loc="center", bbox_to_anchor=(.5, .89), ncols=2, fontsize=9.5)
+    neon.save(fig, IMAGES / "boarding-queues.png", glow=False)
 
 
 def sensitivity():
@@ -64,6 +71,10 @@ def sensitivity():
     ax.set_title("Metro   ·   225 transfers per arrival", loc="left", fontsize=11, weight="bold", pad=9)
     ax.fill_between(xs, [min(levels[b]) for b in xs], [max(levels[b]) for b in xs], color=neon.CYAN, alpha=.19)
     ax.plot(xs, [np.mean(levels[b]) for b in xs], color=neon.CYAN, lw=2, marker="o", ms=4)
+    fifo = fifo_references()["metro"]
+    ax.axhline(float(fifo["p95_wait_min"]), color=neon.WHITE, ls=":", lw=1.5,
+               label="FIFO · capacity only")
+    ax.legend(loc="upper right", fontsize=8)
     ax.set_xscale("symlog", linthresh=.05, linscale=.65)
     ax.set(xticks=[0, .05, .2, .7, 2.8], xticklabels=["0", "0.05", "0.2", "0.7", "2.8"],
            ylabel="95th-percentile wait (min)", xlabel="Queue pressure β", ylim=(0, None))
@@ -89,6 +100,11 @@ def sensitivity():
     neon.save(fig, IMAGES / "boarding-sensitivity.png", glow=False)
 
 
+def fifo_references():
+    return {r["feeder"]: r for r in rows(RESULTS / "sensitivity/fifo-reference.csv")
+            if r["model"] == "fifo" and float(r["headway_min"]) == 5 and int(r["seed"]) == 4711}
+
+
 def occupancy_and_deferrals():
     directory = RESULTS / "sensitivity"
     records = rows(directory / "runs.csv") + rows(directory / "pressure-limit.csv")
@@ -96,6 +112,8 @@ def occupancy_and_deferrals():
                 and float(r["alpha"]) == 2.6 and float(r["gamma"]) == 4]
     betas = sorted({float(r["beta"]) for r in selected})
     x = np.arange(len(betas))
+    control_x = x[-1] + 1.7
+    reference = fifo_references()
     fig = neon.card(7.5, 8.0, "Do all occupied cabins ever leave full?",
                     "Eight places per cabin. Bus, BRT and metro feeders arrive every five minutes.")
     metrics = (("full_cabins", "occupied_cabins", "Full cabins among occupied departures", .56, 106),
@@ -120,14 +138,19 @@ def occupancy_and_deferrals():
             ax.fill_between(x, np.min(values, axis=1), np.max(values, axis=1), color=colour, alpha=.16)
             ax.plot(x, means, color=colour, marker=marker, lw=2, label=label)
             if numerator == "full_cabins":
-                ax.annotate(f"{means[-1]:.1f}%", (x[-1], means[-1]), xytext=(8, 0), textcoords="offset points",
-                            color=colour, va="center", weight="bold", annotation_clip=False)
-        ax.set(xticks=x, xticklabels=[f"{beta:g}" for beta in betas], xlim=(-.15, x[-1]+.13), ylim=(0, limit),
-               ylabel="Share (%)", xlabel="Tested queue pressure β")
+                ax.annotate(f"{means[-1]:.1f}%", (x[-1], means[-1]), xytext=(5, 1),
+                            textcoords="offset points", color=colour, va="center", fontsize=8)
+            baseline = 100 * int(reference[feeder][numerator]) / int(reference[feeder][denominator])
+            offset = {"bus": -.18, "brt": 0, "metro": .18}[feeder]
+            ax.plot(control_x + offset, baseline, marker=marker, color=colour, clip_on=False, zorder=4)
+        ax.axvline(x[-1]+.85, color=neon.TEXT2, lw=.7, ls=":")
+        ax.set(xticks=[*x, control_x], xticklabels=[*[f"{beta:g}" for beta in betas], "FIFO"],
+               xlim=(-.15, control_x+.5), ylim=(0, limit), ylabel="Share (%)",
+               xlabel="Stochastic queue pressure β    ·    FIFO = capacity only")
     fig.legend(*ax.get_legend_handles_labels(), loc="center", bbox_to_anchor=(.46, .855), ncols=3, fontsize=9)
     fig.text(.05, .09, "At β = 320, every place is accepted when someone is waiting behind the queue head.",
              color=neon.TEXT, fontsize=9)
-    fig.text(.05, .055, "Markers average five runs. Shading spans their range. The β settings are equally spaced on the chart.",
+    fig.text(.05, .055, "Lines average five stochastic runs. Separate FIFO markers show sharing disabled at seed 4711.",
              color=neon.TEXT2, fontsize=8)
     neon.save(fig, IMAGES / "boarding-occupancy.png", glow=False)
 

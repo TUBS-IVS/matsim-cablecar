@@ -93,11 +93,13 @@ six feeder services**. [Runnable example](scenarios/flesser-bus-mdg/README.md) �
 
 A passenger reaches the front of the queue. There is one place left in the cabin, and another cabin is approaching. The sharing rule determines whether the passenger can take that place. Every rule uses the same first-in, first-out queue per station and direction. Boarding needs a free place and enough time before the doors close. Where several cabins are open, the passenger goes to the eligible cabin that can start boarding them first. [Station model](docs/model.md#parallel-boarding)
 
-![Three measured queue traces. One bus brings 20 people and its queue clears in under a minute. With 225 people per metro, the random rule without pressure carries a queue into the next arrival.](docs/img/boarding-queues.png)
+[![Four boarding rules on the same queue. The white capacity-only FIFO trace clears the first bus, BRT and metro waves at 12.5, 42.7 and 217.8 seconds after the first feeder arrives.](docs/img/boarding-queues.png)](docs/img/boarding-queues.png)
+
+The white line is **FIFO with sharing disabled**. After the first bus arrives, its 20 transferring passengers have all started boarding by **12.5 s** under FIFO, **24.9 s** with stochastic pressure (β = 2.8), **32.9 s** with the step rule and **42.7 s** with random sharing at β = 0. All four keep the same passenger order. [Event-level queue traces](scenarios/flesser-bus-mdg/results/feeder-benchmark/pulses.csv)
 
 | Boarding rule | What happens at the door | Where to configure it |
 |---|---|---|
-| **Capacity only** · default | Every available place can be used until boarding closes. | Omit both sharing settings below. |
+| **FIFO · capacity only** (default) | Every available place can be used until boarding closes. | Omit both sharing settings below. |
 | **Step rule** | The permitted load rises in integer steps from a small party to a full cabin as demand grows. | Define a `sharingRule` in `cablecar.xml` and reference its ID on a boarding route stop. |
 | **Random, no pressure** | Willingness to share varies between cabin visits. A full cabin is possible even with nobody waiting behind the front passenger. | In MATSim `config.xml`, add `stochasticSharing` to module `cablecar` with `<param name="beta" value="0"/>`. |
 | **Random, with pressure** | More people waiting behind the front passenger make it more likely that the next place is taken. | Use the same parameter set with a positive `beta`. |
@@ -168,10 +170,11 @@ jar xf cablecar-2026.4-runner.jar cablecar/examples/grouping-brt
 java -jar cablecar-2026.4-runner.jar run --config cablecar/examples/grouping-brt/config.xml --output output/grouping-brt --iterations 0
 ```
 
-With the supplied seed **4711**, all **600** passengers boarded at Valley and alighted at Middle under each of the three rules. Only the boarding setting changed between runs.
+With the supplied seed **4711**, all **600** passengers boarded at Valley and alighted at Middle under all four settings. To reproduce the FIFO control, remove the `stochasticSharing` parameter set from the example config and leave the Valley route stop without a `sharingRule`.
 
 | Valley boarding rule | Mean wait | P95 wait | Full / occupied cabins | Departures closed by sharing | Passengers confirmed to have taken another cabin |
 |---|---:|---:|---:|---:|---:|
+| FIFO · capacity only | 17.5 s | 38.5 s | 66 / 84 | 0 | 0 |
 | Local step rule (2 places, thresholds 5 and 20) | 19.1 s | 50.9 s | 48 / 120 | 48 | 30 |
 | Random, β = 0 | 32.2 s | 71.8 s | 19 / 132 | 95 | 83 |
 | **Packaged example, β = 1.4** | **18.4 s** | **42.5 s** | **50 / 95** | **22** | **14** |
@@ -188,21 +191,21 @@ The first BRT arrives at **07:30:00**. Two seconds later, 50 people join the que
 
 The testbench holds the eight-seat gondola service fixed and varies the feeder. A bus brings **20** transferring passengers, a BRT **50** and a metro **225**, each at **5, 7.5 or 10 minutes**. Halving the feeder interval doubles the hourly demand. Cohorts join the queue together. The transfer counts and coefficients are scenario assumptions.
 
-| Five-minute feeder | Step rule | Random, β = 0 | Random, β = 2.8 |
-|---|---:|---:|---:|
-| Bus · P95 wait | 30 s | 27 s | 14 s |
-| BRT · P95 wait | 51 s | 74 s | 40 s |
-| Metro · P95 wait | 3.43 min | 16.14 min | 3.41 min |
+| Five-minute feeder | FIFO · capacity only | Step rule | Random, β = 0 | Random, β = 2.8 |
+|---|---:|---:|---:|---:|
+| Bus · P95 wait | 10 s | 30 s | 27 s | 14 s |
+| BRT · P95 wait | 38.5 s | 51 s | 74 s | 40 s |
+| Metro · P95 wait | 3.41 min | 3.43 min | 16.14 min | 3.41 min |
 
-P95 measures time from queue entry until boarding begins. The stochastic results average the five run-level percentiles at α = 2.6 and γ = 4. The metro illustrates why two rules can produce nearly identical waits and different cabin loads. The step rule filled **79.7%** of occupied departures, and stochastic pressure filled **89.6%**. In the overloaded one-bus-per-minute reference, both rules filled **448 of 450** scheduled peak-hour departures. The difference reappeared as the queue drained. [Cabin-by-cabin comparison](scenarios/flesser-bus-mdg/results/sharing/departures.png) · [Feeder results](scenarios/flesser-bus-mdg/results/feeder-benchmark/comparison.csv)
+P95 measures time from queue entry until boarding begins. The stochastic results average the five run-level percentiles at α = 2.6 and γ = 4. The deterministic controls use seed 4711. With the five-minute metro, FIFO filled **93.1%** of occupied cabins, the step rule **79.7%** and stochastic pressure **89.6%**, despite similar P95 waits. In the overloaded one-bus-per-minute reference, all three filled **448 of 450** scheduled peak-hour departures. The difference reappeared as the queue drained. [Cabin-by-cabin comparison](scenarios/flesser-bus-mdg/results/sharing/departures.png) · [Feeder results](scenarios/flesser-bus-mdg/results/feeder-benchmark/comparison.csv)
 
-![Metro P95 waiting time falls steeply at low pressure. The adjacent chart separates the effects of willingness, queue pressure, crowding and their interactions for bus, BRT and metro.](docs/img/boarding-sensitivity.png)
+![Metro P95 waiting time falls toward the dotted capacity-only FIFO reference as pressure increases. The adjacent chart separates the effects of willingness, queue pressure, crowding and their interactions for bus, BRT and metro.](docs/img/boarding-sensitivity.png)
 
 **When does the next train encounter a queue?** At the five-minute metro with α = 2.6 and γ = 4, people from the preceding train were still waiting at **55 of 55** subsequent arrivals with β = 0, **50 of 55** with β = 0.05, **2 of 55** with β = 0.10 and **0 of 55** with β = 0.20. Stronger pressure continued to shorten waits within each wave. These counts describe the five paired seeds at this operating point. [Metro pressure sweep](scenarios/flesser-bus-mdg/results/sensitivity/metro-druck.png)
 
-![A dashed line marks 100% full occupied departures. At saturated pressure the curves end at 38.7% for bus, 67.6% for BRT and 91.9% for metro. The lower panel shows confirmed deferrals.](docs/img/boarding-occupancy.png)
+![Separate FIFO control markers show 42.9%, 78.6% and 93.1% full for bus, BRT and metro. A dashed line marks 100% full occupied departures. At saturated pressure the curves end at 38.7% for bus, 67.6% for BRT and 91.9% for metro. The lower panel shows confirmed deferrals.](docs/img/boarding-occupancy.png)
 
-**When do all occupied cabins leave full?** None of the three five-minute feeders reaches 100%. In 60 additional runs, the share levels off at **38.7% for bus, 67.6% for BRT and 91.9% for metro** at β = 320, averaged over five seeds. At this setting any passenger with someone waiting behind them accepts an available place. The last person in the queue feels zero pressure, and boarding still needs time. A bus brings 20 people to eight-seat cabins. Even if they fit into just three cabins, their loads would be 8, 8 and 4. In the first simulated bus wave at seed 4711, overlapping boarding windows spread them over four cabins with loads of 6, 8, 5 and 1. [High-pressure runs and cabin-load counts](scenarios/flesser-bus-mdg/results/sensitivity/pressure-limit.csv)
+**When do all occupied cabins leave full?** With sharing disabled, **42.9% of occupied bus-fed cabins, 78.6% of BRT-fed cabins and 93.1% of metro-fed cabins** left full. Capacity-only FIFO still has finite boarding windows and gaps between feeder waves. In 60 additional runs, the share levels off at **38.7% for bus, 67.6% for BRT and 91.9% for metro** at β = 320, averaged over five seeds. At this setting any passenger with someone waiting behind them accepts an available place. The last person in the queue feels zero pressure, and boarding still needs time. A bus brings 20 people to eight-seat cabins. Even if they fit into just three cabins, their loads would be 8, 8 and 4. In the first simulated bus wave at seed 4711, overlapping boarding windows spread them over four cabins with loads of 6, 8, 5 and 1. [High-pressure runs and cabin-load counts](scenarios/flesser-bus-mdg/results/sensitivity/pressure-limit.csv)
 
 With **225 transfers per metro**, increasing β from 0 to the example value of 1.4 raised the share of full occupied cabins from **19.4% to 86.4%**. The share of passengers observed taking another cabin after a sharing closure fell from **16.38% to 0.50%**. These percentages have different denominators. A single refused cabin can affect several passengers in the queue. [Five-seed results and ranges](scenarios/flesser-bus-mdg/results/sensitivity/cells.csv) · [Download the twelve-page figure atlas](scenarios/flesser-bus-mdg/results/sensitivity/sensitivitaet.pdf)
 
@@ -211,7 +214,7 @@ With **225 transfers per metro**, increasing β from 0 to the example value of 1
 <details>
 <summary><b>Explore all nine operating points, parameter interactions and reproducible runs</b></summary>
 
-The full design crosses **α = 1.6 / 2.6 / 3.6**, **β = 0 / 1.4 / 2.8** and **γ = 3 / 4 / 5**. Each of the 27 combinations runs with five common seeds per operating point. Nine deterministic references and thirty additional metro runs bring the total to **1,254 runs and 1,124,120 completed transfers**, including 99 reused benchmark runs. In the five-minute metro, P95 spanned **4.08–56.55 minutes** across α and γ at β = 0 and **3.41–3.50 minutes** at β = 1.4. This interaction matters when estimating the coefficients from observations.
+The full design crosses **α = 1.6 / 2.6 / 3.6**, **β = 0 / 1.4 / 2.8** and **γ = 3 / 4 / 5**. Each of the 27 combinations runs with five common seeds per operating point. Nine deterministic references and thirty additional metro runs bring the total to **1,254 runs and 1,124,120 completed transfers**, including 99 reused benchmark runs. The nine additional FIFO controls in the figures come from the feeder benchmark and sit outside the coefficient grid. In the five-minute metro, P95 spanned **4.08–56.55 minutes** across α and γ at β = 0 and **3.41–3.50 minutes** at β = 1.4. This interaction matters when estimating the coefficients from observations.
 
 | Explore | Results |
 |---|---|

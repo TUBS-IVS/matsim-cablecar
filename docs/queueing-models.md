@@ -22,12 +22,20 @@ Boarding requires a free place and enough time to finish. If the cabin closes at
 
 | Setting | Who takes an available place? | Configuration |
 |---|---|---|
-| Capacity only (default) | The front passenger boards whenever there is time. | Omit both sharing settings. |
+| FIFO · capacity only (default) | The front passenger boards whenever there is time. | Omit both sharing settings. |
 | Step rule | The passenger boards if current occupancy is below the fill limit *L(q)*. | Define a `sharingRule` in `cablecar.xml` and reference its ID on a boarding route stop. |
 | Random, no pressure | Willingness to share varies between cabin visits and is independent of queue length. | In the MATSim `config.xml`, add `stochasticSharing` to the `cablecar` module and set `beta` to zero. |
 | Random, with pressure | Each additional passenger behind the front passenger increases the chance that the place is accepted. | Use the same parameter set with a positive `beta`. |
 
 A local step rule takes precedence over global stochastic sharing at that stop. Both rules represent the tendency to share a cabin with strangers. The model tracks individual passengers without assigning them to named travel parties. [Step rule XML](configuration.md#sharing-rule-element) · [Stochastic sharing XML](configuration.md#parameter-set-stochasticsharing)
+
+### Capacity-only FIFO
+
+For the default rule, the fill limit equals cabin capacity at every queue length. Every place is acceptable while someone is waiting, there is space and boarding can finish in time. An empty cabin serving an isolated group of *m* people with sufficient time leaves with min(*m*, *C*) riders. A stochastic setting of β = 0 still draws a sharing threshold for each visit.
+
+[![Queue lengths under capacity-only FIFO and the three sharing rules for bus, BRT and metro arrivals.](img/boarding-queues.png)](img/boarding-queues.png)
+
+In the first BRT wave, 50 passengers have all started boarding **42.7 s** after the feeder arrives under FIFO. With β = 0, the same wave takes **100.5 s** at seed 4711. [Four-rule feeder comparison](../scenarios/flesser-bus-mdg/README.md#bus-brt-and-metro-feeder-benchmark)
 
 ### How the step rule counts demand
 
@@ -66,7 +74,7 @@ Now consider **one empty cabin** with enough boarding time. Everyone is already 
 | Initially waiting | 8 people | 16 people | 24 people |
 |---|---:|---:|---:|
 | Behind the passenger for place eight | 0 | 8 | 16 |
-| Capacity only · people on board | 8 | 8 | 8 |
+| FIFO · people on board | 8 | 8 | 8 |
 | Step rule · people on board | 3 | 6 | 8 |
 | Chance of a full cabin · β = 0 | 19.8% | 19.8% | 19.8% |
 | Chance of a full cabin · β = 1.4 | 19.8% | 50.0% | 80.2% |
@@ -96,10 +104,10 @@ Under the same single-cabin assumptions, at least one person is waiting and *K* 
 
 In the run with seed 4711, twelve BRT vehicles each bring 50 passengers. The first person to board has 49 people behind them, giving a pressure term of 1.4 × 49/8 = **8.575**. Amber dots show that term at each boarding start. Magenta marks show cabin loads at departure. Gondolas continue to run between buses.
 
-| Measure from 07:30 up to 08:30 | Calculation | Result |
-|---|---|---:|
-| Occupied departures that left full | 50 full / 95 occupied cabins | 52.6% |
-| All departures that left full | 50 full / 450 departures | 11.1% |
-| Offered places used | 600 passengers / (450 cabins × 8 places) | 16.7% |
+| Valley, 07:30 up to 08:30 | FIFO · capacity only | Packaged sharing rule · β = 1.4 |
+|---|---:|---:|
+| Occupied departures that left full | 66 / 84 (78.6%) | 50 / 95 (52.6%) |
+| All departures that left full | 66 / 450 (14.7%) | 50 / 450 (11.1%) |
+| Offered places used | 600 / 3,600 (16.7%) | 600 / 3,600 (16.7%) |
 
-The 600 passengers waited an average of **18.4 s** before boarding. The 95th percentile was **42.5 s**. The sensitivity study repeats the comparison with different feeders, headways and sharing coefficients. [Reproduce the hourly plot](visualization.md#one-hour-at-valley) · [Compare boarding settings](../README.md#how-sensitive-are-the-results)
+With FIFO, the 600 passengers waited an average of **17.5 s** and the 95th percentile was **38.5 s**. With the packaged sharing rule, these rose to **18.4 s** and **42.5 s**. The sensitivity study repeats the comparison with different feeders, headways and sharing coefficients. [Reproduce the hourly plot](visualization.md#one-hour-at-valley) · [Compare boarding settings](../README.md#how-sensitive-are-the-results)

@@ -81,14 +81,14 @@ def mechanism():
     return fig
 
 
-def baselines(grid, step):
-    fig = page("Was bewirkt Druck im laufenden Betrieb?",
-               "α = 2,6 und γ = 4. Punkte zeigen die fünf Läufe im Mittel, senkrechte Striche deren Minimum und Maximum.",
-               "Die gestrichelten Linien zeigen die Treppenregel je Takt. Wartezeitachsen sind je Zubringer skaliert.")
+def baselines(grid, step, fifo):
+    fig = page("How queue pressure affects service",
+               "At α = 2.6 and γ = 4, points average five runs. Bars span their range.",
+               "Dashed lines show the step rule at each headway. Waiting-time scales vary by feeder.")
     axes = fig.subplots(2, 3)
     fig.subplots_adjust(left=.09, right=.965, bottom=.15, top=.76, wspace=.3, hspace=.43)
     for col, feeder in enumerate(NAMES):
-        axes[0, col].set_title(f"{NAMES[feeder]}   ·   {DEFAULT_TRANSFERS[feeder]} Umsteiger",
+        axes[0, col].set_title(f"{NAMES[feeder]}   ·   {DEFAULT_TRANSFERS[feeder]} transfers",
                                loc="left", weight="bold", size=14)
         for row, metric in enumerate(("p95_wait_min", "full_pct")):
             ax = axes[row, col]
@@ -96,18 +96,22 @@ def baselines(grid, step):
                 samples = grid[feeder, h][metric][1, :, 1, :]
                 mean = samples.mean(axis=1)
                 ax.axhline(step[feeder, h][metric], color=color, ls="--", lw=.85, alpha=.65)
+                if fifo:
+                    ax.plot(3 + .08 * (i - 1), float(fifo[feeder, h][metric]),
+                            marker=("s", "o", "D")[i], color=color, ms=5)
                 ax.errorbar(np.arange(3) + .055 * (i - 1), mean,
                             yerr=[mean - samples.min(1), samples.max(1) - mean], color=color, lw=2,
-                            marker=("s", "o", "D")[i], ms=5, capsize=3, label=f"{format_h(h)} min")
-            ax.set(xticks=range(3), xticklabels=["0", "1,4", "2,8"], xlim=(-.2, 2.2))
+                            marker=("s", "o", "D")[i], ms=5, capsize=3, label=f"{h:g} min")
+            labels = ["0", "1.4", "2.8"] + (["FIFO"] if fifo else [])
+            ax.set(xticks=range(len(labels)), xticklabels=labels, xlim=(-.2, len(labels)-.75))
             ax.set_ylim(bottom=-2 if row else 0, top=102 if row else None)
             guides(ax)
             if row:
-                ax.set_xlabel("Schlangendruck β")
-    axes[0, 0].set_ylabel("95. Perzentil der Wartezeit (min)")
-    axes[1, 0].set_ylabel("Volle besetzte Kabinen (%)")
+                ax.set_xlabel("Queue pressure β")
+    axes[0, 0].set_ylabel("95th-percentile wait (min)")
+    axes[1, 0].set_ylabel("Full occupied cabins (%)")
     fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper right", bbox_to_anchor=(.965, .866),
-               ncols=3, frameon=False, title="Zubringertakt")
+               ncols=3, frameon=False, title="Feeder headway")
     return fig
 
 
@@ -182,36 +186,39 @@ def drivers(grid):
     return fig
 
 
-def boarding(grid, step):
-    fig = page("Wann bleiben Plätze frei, obwohl Menschen warten?",
-               "Fünf-Minuten-Takt bei α = 2,6 und γ = 4. Oben zählt jede besetzte Kabine, unten jede umsteigende Person.",
-               "Nachgewiesenes Ausweichen ist eine Untergrenze. Wer vorher parallel einsteigt, kann in der Personenaufzeichnung fehlen.")
+def boarding(grid, step, fifo):
+    fig = page("When do cabins leave partly full?",
+               "Five-minute feeder headways. Stochastic runs use α = 2.6 and γ = 4. The upper panels count occupied cabins.",
+               "The lower panels count passengers confirmed to have taken another cabin after a sharing closure.")
     axes = fig.subplots(2, 3)
     fig.subplots_adjust(left=.10, right=.96, top=.75, bottom=.17, hspace=.37, wspace=.26)
     colors = (TEAL, "#E4C798", AMBER)
+    labels = (["FIFO"] if fifo else []) + ["Step", "β = 0", "β = 1.4", "β = 2.8"]
+    x = np.arange(len(labels))
     def values(feeder, metric):
-        return np.r_[step[feeder, 5][metric], grid[feeder, 5][metric][1, :, 1, :].mean(-1)]
+        control = [float(fifo[feeder, 5][metric])] if fifo else []
+        return np.r_[control, step[feeder, 5][metric], grid[feeder, 5][metric][1, :, 1, :].mean(-1)]
     for col, feeder in enumerate(NAMES):
         ax, people = axes[:, col]
         ax.set_title(NAMES[feeder], loc="left", weight="bold")
         full = values(feeder, "full_pct")
         waiting = values(feeder, "partial_wait_pct")
-        bottom = np.zeros(4)
+        bottom = np.zeros(len(labels))
         for band, color in zip((full, 100 - full - waiting, waiting), colors):
-            ax.bar(range(4), band, bottom=bottom, color=color, width=.7)
+            ax.bar(x, band, bottom=bottom, color=color, width=.7)
             bottom += band
         ax.set(ylim=(0, 101), xticks=[], yticks=[0, 50, 100])
         data = values(feeder, "confirmed_deferral_pct")
-        people.bar(range(4), data, color=BLUE, width=.66)
-        for x, val in enumerate(data):
-            people.annotate(number(val, 2), (x, val), xytext=(0, 4), textcoords="offset points", ha="center", size=9)
-        people.set(xticks=range(4), xticklabels=["Treppe", "β = 0", "β = 1,4", "β = 2,8"],
+        people.bar(x, data, color=BLUE, width=.66)
+        for pos, val in enumerate(data):
+            people.annotate(f"{val:.2f}", (pos, val), xytext=(0, 4), textcoords="offset points", ha="center", size=9)
+        people.set(xticks=x, xticklabels=labels,
                    ylim=(0, max(data)*1.24 + .03))
         for inner in (ax, people):
             guides(inner)
-    axes[0, 0].set_ylabel("Anteil der Kabinen (%)")
-    axes[1, 0].set_ylabel("Ausweichende Personen (%)")
-    fig.legend([Patch(color=c) for c in colors], ["voll", "freie Plätze, Schlange leer", "freie Plätze, noch Wartende"],
+    axes[0, 0].set_ylabel("Share of cabins (%)")
+    axes[1, 0].set_ylabel("Confirmed deferrals (%)")
+    fig.legend([Patch(color=c) for c in colors], ["Full", "Partial, queue empty", "Partial, passengers waiting"],
                ncols=3, frameon=False, loc="upper right", bbox_to_anchor=(.965, .86))
     return fig
 
@@ -294,12 +301,18 @@ def main():
     parser.add_argument("results", type=Path)
     directory = parser.parse_args().results
     grid, step = read_design(directory)
+    fifo = {}
+    if (directory / "fifo-reference.csv").is_file():
+        with (directory / "fifo-reference.csv").open(newline="", encoding="utf-8") as stream:
+            fifo = {(r["feeder"], float(r["headway_min"])): rates(r) for r in csv.DictReader(stream)}
+        if set(fifo) != set(step):
+            raise ValueError("FIFO controls must cover the same feeder and headway combinations as the step rule")
     export(directory, grid, step)
     plt.rcParams.update({"figure.facecolor": PAPER, "axes.facecolor": PAPER, "text.color": INK,
                          "axes.labelcolor": INK, "axes.titlecolor": INK, "xtick.color": MUTED, "ytick.color": MUTED,
                          "axes.edgecolor": "#ADBCBB", "font.size": 10, "pdf.fonttype": 42, "savefig.dpi": 175})
-    figures = [("betriebsvergleich", baselines(grid, step)), ("metro-druck", metro_detail(directory, grid)),
-               ("einstieg", boarding(grid, step)), ("einfluss", drivers(grid)), ("modell", mechanism()),
+    figures = [("betriebsvergleich", baselines(grid, step, fifo)), ("metro-druck", metro_detail(directory, grid)),
+               ("einstieg", boarding(grid, step, fifo)), ("einfluss", drivers(grid)), ("modell", mechanism()),
                ("platzverteilung", same_last_place(directory))]
     with PdfPages(directory / "sensitivitaet.pdf") as pdf:
         for h in HEADWAYS:
