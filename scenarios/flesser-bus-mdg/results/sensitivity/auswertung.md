@@ -18,6 +18,10 @@ Bei der Metro im Fünf-Minuten-Takt ergeben die Treppenregel und das aktuelle Dr
 
 Auch das Ausweichen auf eine andere Kabine reagiert auf Druck. Bei der Metro mit fünf Minuten Takt sinkt der Anteil der persönlich nachgewiesenen Fälle von **16,38 %** der Umsteiger bei β = 0 über **0,50 %** bei β = 1,4 auf **0,09 %** bei β = 2,8. Beim Bus sind es **10,67 %, 5,42 % und 2,33 %**, beim BRT **14,67 %, 1,80 % und 0,40 %**. Pro Kabine gemessen ergibt sich ein anderes Bild. Beim Bus fahren selbst unter Standarddruck 33 % der besetzten Gondeln mit freien Plätzen ab, während noch Menschen auf den Beginn ihres Einstiegs warten. [Abfahrten und personenbezogenes Ausweichen](einstieg.png)
 
+## Erreicht der Anteil voller Kabinen 100 Prozent?
+
+Im Fünf-Minuten-Takt erreicht keiner der drei Zubringer die 100-Prozent-Linie. 60 ergänzende Läufe variieren β von 5,6 bis 320 bei α = 2,6 und γ = 4. Am oberen Ende sind durchschnittlich **38,7 %** der besetzten Kabinen beim Bus voll, **67,6 %** beim BRT und **91,9 %** bei der Metro. Bei β = 320 akzeptiert jede Person mit mindestens einem Wartenden hinter sich einen freien Platz. Für die letzte Person ist der Druckterm null. Dazu kommen die begrenzten und überlappenden Einstiegszeiten. In allen 60 Läufen war die Schlange vor dem nächsten Zubringer abgebaut. [Zusatzläufe mit Belegungszahlen](pressure-limit.csv) · [Grafik bis zur Sättigung](../../../../docs/img/boarding-occupancy.png)
+
 ## Wo entsteht Rückstau?
 
 Die folgende Auswertung hält die Grundbereitschaft α bei 2,6 und die Abneigung gegen volle Kabinen γ bei 4. Das 95. Perzentil ist die Zeit, innerhalb derer 95 % der Fahrgäste mit dem Einstieg beginnen. Angegeben ist der Mittelwert der fünf laufweisen Perzentile. Nach der ersten Ankunft gibt es je Lauf elf weitere Metro-Ankünfte, insgesamt also 55 Gelegenheiten für eine Restschlange.

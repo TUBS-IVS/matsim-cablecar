@@ -155,6 +155,13 @@ python scenarios/flesser-bus-mdg/feeder_benchmark_plots.py output/metro160-resul
 
 The full factorial experiment runs all 27 combinations of alpha (1.6, 2.6, 3.6), beta (0, 1.4, 2.8) and gamma (3, 4, 5) on each of the nine feeder timetables above. The five paired MATSim seeds capture variation in the cabin-level draws. Each timetable also has one deterministic step-rule reference. Six additional beta values (0.025, 0.05, 0.1, 0.2, 0.35 and 0.7) resolve the transition to persistent waiting at the five-minute metro with default alpha and gamma. These levels are experimental settings.
 
+The high-pressure supplement adds 60 runs at the five-minute headway with β = 5.6, 11.2, 22.4 and 320. At β = 320, the least favourable positive-pressure case (seven seats occupied and one person behind the head) scores 2.6 − 4 + 320/8 = 38.6. Even the largest representable uniform draw below 1 has log odds below 36.74. Increasing β further therefore gives identical boarding decisions, including for the last person in the queue, where the pressure term is always zero. The supplement uses the same seeds and is separate from the factorial variance analysis. [Run-level results](results/sensitivity/pressure-limit.csv) · [Full-cabin and deferral curves](../../docs/img/boarding-occupancy.png)
+
+```powershell
+python scenarios/flesser-bus-mdg/sharing_sensitivity.py output/boarding-pressure-limit --jar target/cablecar-2026.4-runner.jar --results scenarios/flesser-bus-mdg/results/sensitivity --pressure-limit
+python scripts/figures/boarding_study.py
+```
+
 [Results and interpretation in German](results/sensitivity/auswertung.md) · [Twelve-page figure atlas](results/sensitivity/sensitivitaet.pdf) · [All parameter combinations and seed ranges](results/sensitivity/cells.csv) · [Paired changes between levels](results/sensitivity/paired-effects.csv) · [Main effects and interactions](results/sensitivity/variance.csv)
 
 To reproduce with JDK 25 and the figure dependencies, run the three commands below. The optional `--benchmark output/sharing-feeders` reuses the nine inputs and 99 validated reference runs of the preceding benchmark. Without it, the script generates inputs and runs the references in its own work directory. Existing run outputs can be reanalysed by omitting `--jar`. Each new simulation keeps the passenger file and the raw MATSim events. Graphs, animations and geometry exports for individual simulations are disabled.

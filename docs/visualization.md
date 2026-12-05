@@ -82,7 +82,7 @@ Run `python scripts/figures/boarding_study.py` from the repository root to regen
 | `feeder-queue.png` | This repository, `feeder_queue.py`, from the regular-bus example | The [README](../README.md) |
 | `boarding-queues.png` | `boarding_study.py`, from the bus and metro queue traces | [Boarding rules](../README.md#how-full-will-the-next-cabin-be) |
 | `boarding-sensitivity.png` | `boarding_study.py`, from the pressure sweep and variance shares | [Sensitivity](../README.md#how-sensitive-are-the-results) |
-| `boarding-occupancy.png` | `boarding_study.py`, from the full-cabin and deferral shares at three pressure settings | [Sensitivity](../README.md#how-sensitive-are-the-results) · [2026.4 release notes](releases/2026.4.md) |
+| `boarding-occupancy.png` | `boarding_study.py`, from the original three pressure settings and the [four higher settings](../scenarios/flesser-bus-mdg/results/sensitivity/pressure-limit.csv) through saturation | [Sensitivity](../README.md#how-sensitive-are-the-results) |
 | `sharing-rule.png` | This repository, `make_figures.py` | [Model](model.md#sharing-rule) |
 | `los-scales.png` | This repository, `make_figures.py` | [Analysis](analysis.md#flesser-level-of-service) |
 
