@@ -176,6 +176,12 @@ With the supplied seed **4711**, all **600** passengers boarded at Valley and al
 
 Both stochastic runs use α = 2.6 and γ = 4. In the packaged example, 45 occupied cabins left with free places. The station file `ITERS/it.0/0.cablecar_stations.csv` counts sharing closures. A confirmed deferral counts an individual who later boarded another cabin after a sharing closure. Parallel boarding makes this person-level count a lower bound. Open the vehicle replay just after 07:30 to see the first wave. [Replay instructions](docs/visualization.md#replay-a-grid-run-offline)
 
+### One hour at Valley
+
+[![One hour of BRT transfers at Valley. Twelve waves in queue length and boarding pressure align with cabin departures. A zoom shows the first eight occupied cabins leaving with 6, 8, 8, 7, 8, 3, 8 and 2 riders.](docs/img/grouping-hour.png)](docs/img/grouping-hour.png)
+
+The first BRT arrives at **07:30:00**. Two seconds later, 50 people join the queue and two immediately start boarding parallel cabins. The cyan trace shows the 48 still waiting after those starts. Each amber dot reconstructs the pressure term **β × people behind the head / capacity** immediately before one boarding starts. The first person has 49 behind them (1.4 × 49 / 8 = **8.575**). For the last person the term is **zero**. Magenta marks show the load when each occupied cabin actually departs. Grey ticks include the empty departures between buses. [Figure inputs and reproduction](docs/visualization.md#one-hour-at-valley)
+
 ## How sensitive are the results?
 
 The testbench holds the eight-seat gondola service fixed and varies the feeder. A bus brings **20** transferring passengers, a BRT **50** and a metro **225**, each at **5, 7.5 or 10 minutes**. Halving the feeder interval doubles the hourly demand. Cohorts join the queue together. The transfer counts and coefficients are scenario assumptions.
