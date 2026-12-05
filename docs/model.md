@@ -76,7 +76,7 @@ Once per visit, when the cabin may depart, the stop handler sends the event `cab
 |---|---|
 | `FULL` | The cabin left with every seat taken. |
 | `HEAD_DID_NOT_FIT` | The queue head did not fit into the rest of the boarding window, so nobody behind it started. The head keeps its draw for the next cabin. |
-| `SHARING_LIMIT` | The queue head declined the cabin under the sharing rule, so the cabin left with free seats. The head keeps its draw for the next cabin. |
+| `SHARING_LIMIT` | The queue head declined the cabin under the sharing rule, so the cabin left with free seats. The passenger retains their service-time draw. Each cabin visit has its own stochastic sharing draw. |
 | `QUEUE_EMPTY` | Nobody eligible was waiting when the window closed. |
 | `TERMINUS` | Boarding is off at this stop; only alighting happened. |
 | `WALK_IN` | The queue head was still walking in from the outside queue of a full waiting area and could not start in time, so nobody behind it started and the cabin left with free seats. The head keeps its draw for the next cabin. See [Waiting area limit](#waiting-area-limit). |
@@ -120,9 +120,9 @@ While the queue is short, people often keep a cabin to their own party; as the q
 
 The queue pressure q of a cabin is the number of people who started boarding it in this visit plus the people waiting at the stop who were first seen by the decision time and are not in service. Counting the people who already boarded keeps the limit from falling while the cabin fills: q is the demand present for this cabin. Through passengers do not count.
 
-The head boards only while the cabin's occupancy (through passengers and a boarding in progress included) is below the limit; otherwise it declines the cabin, nobody behind it boards that cabin, and it goes to another boarding cabin if one can take it. Arrivals that raise the limit let boarding resume, but never earlier than they were first seen. A cabin that leaves with free seats for this reason closes with `SHARING_LIMIT`, and the head keeps its draw for the next cabin.
+The head boards while the cabin's occupancy, including through passengers and a boarding in progress, is below the limit. Once the limit is reached, the head can move to another eligible cabin. Passengers behind the head keep their queue positions. New arrivals can raise the limit and allow boarding to resume while the cabin is open. If the cabin leaves with free seats because the head declined, the visit closes with `SHARING_LIMIT`. The passenger retains their service-time draw for the next cabin.
 
-The rule is off by default: without a rule the limit is the capacity and nothing is computed. All values are placeholders until observations are available.
+At a stop without a local step rule, an enabled `stochasticSharing` set in the MATSim config controls boarding. When both settings are absent, the fill limit is the cabin capacity. The example thresholds are illustrative. [Compare the boarding rules](../README.md#how-full-will-the-next-cabin-be)
 
 ### Example
 
@@ -133,6 +133,20 @@ With 6 seats and p = 2, qa = 4, qf = 8 the fill limit is:
 | Fill limit L(q) | 2 | 3 | 4 | 5 | 6 |
 
 A cabin takes 2 of 3 waiting, 4 of 6, and fills up with 9. In the first case the third person rides in the next cabin. With two through passengers on board and three waiting, nobody boards: the queue pressure is 3, because through passengers do not count, so the limit is 2, and the occupancy of 2, where they do count, is not below it. Without a rule all three would board the first cabin.
+
+### Stochastic sharing
+
+The optional `stochasticSharing` set in the MATSim cablecar module supplies a default for boarding stops without a local step rule. For a cabin of capacity *C* and current occupancy *n*, the probability across cabin visits of accepting place *n + 1* at a fixed pressure is
+
+`P = logistic(alpha + beta × Q / C − gamma × n / (C − 1))`.
+
+Here *Q* counts observed passengers waiting behind the head, including sample companions. Anyone already boarding or through-riding contributes no queue pressure. Occupancy includes through passengers, companions and a boarding in progress. The first place is always accepted, including in a single-place cabin. Boarding still requires enough time and space.
+
+Each cabin visit draws one uniform variate *U* from the global MATSim seed and the vehicle, station and scheduled arrival. The next place is acceptable when *U < P*. The same draw applies at every rank and retry, including parallel-cabin comparisons. New arrivals can increase *P* during a visit. Setting beta to zero removes this effect. Alpha is a fixed coefficient shared by visits. The visit threshold log(*U*/(1−*U*)) has a standard logistic distribution. The resulting occupancy represents the aggregate sharing behaviour of the queue. Individual social groups are not tracked.
+
+Observed gondola operations provide evidence for both outcomes. Passengers sometimes choose a different cabin while places remain in the first one, even at high demand. Other operations regularly dispatch full cabins from the first station during peak periods. The equation and its default coefficients are modelling assumptions. To estimate them for a station, record queue length, occupancy and boarding decisions together. Keep decisions from each cabin visit together in the estimation because they share one random draw. Record the time left before closure to distinguish sharing from running out of boarding time. [Winter Simulation Conference study, section 3.2](https://informs-sim.org/wsc22papers/138.pdf#page=4) · [New boarding policies to improve the passenger experience](https://doi.org/10.1504/IJSPM.2022.130317)
+
+[Configuration and defaults](configuration.md#parameter-set-stochasticsharing) · [Paired feeder comparison](../scenarios/flesser-bus-mdg/README.md#stochastic-sharing-comparison) · [Bus, BRT and metro benchmark](../scenarios/flesser-bus-mdg/README.md#bus-brt-and-metro-feeder-benchmark)
 
 ## Waiting area limit
 

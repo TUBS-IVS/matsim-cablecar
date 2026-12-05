@@ -33,6 +33,7 @@ import org.matsim.api.core.v01.population.Person;
 import org.matsim.contrib.cablecar.service.ServiceDurationSource;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
 import org.matsim.contrib.cablecar.service.ServiceTimeRegistry;
+import org.matsim.contrib.cablecar.config.StochasticSharing;
 import org.matsim.contrib.cablecar.specification.CablecarSpecification.SharingRule;
 import org.matsim.vehicles.Vehicle;
 
@@ -65,7 +66,7 @@ final class FakeStopEngine {
 			this.id = id;
 			this.windows = windows;
 			this.service = new CablecarStopService(Id.create(id, Vehicle.class), stationId, capacity, windows, null, null,
-					rule, station, registry, new Port(this));
+					rule, station, registry, new Port(this), stochasticSharing, sharingSeed);
 		}
 	}
 
@@ -176,6 +177,8 @@ final class FakeStopEngine {
 	private final Map<String, Double> firstSeenAtBoardingStart = new HashMap<>();
 	private final List<String> companionsJoined = new ArrayList<>();
 	private SharingRule rule;
+	private StochasticSharing stochasticSharing;
+	private long sharingSeed;
 	private int nextWaiting = 1;
 	private int alighted;
 
@@ -195,6 +198,12 @@ final class FakeStopEngine {
 			throw new IllegalStateException("set the sharing rule before adding cabins");
 		}
 		this.rule = rule;
+		return this;
+	}
+
+	FakeStopEngine withStochasticSharing(StochasticSharing settings, long seed) {
+		this.stochasticSharing = settings;
+		this.sharingSeed = seed;
 		return this;
 	}
 

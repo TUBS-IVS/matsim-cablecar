@@ -27,7 +27,9 @@ import java.util.List;
 import java.util.Optional;
 
 import org.matsim.api.core.v01.Id;
+import org.matsim.contrib.cablecar.config.StochasticSharing;
 import org.matsim.contrib.cablecar.events.CloseReason;
+import org.matsim.contrib.cablecar.service.KeyedRandomDurationSource;
 import org.matsim.contrib.cablecar.service.PassengerServiceTimeModel;
 import org.matsim.contrib.cablecar.service.ServiceKey;
 import org.matsim.contrib.cablecar.service.ServiceProcess;
@@ -67,8 +69,9 @@ public final class CablecarStopService implements BoardingCabin {
 	private final VisitWindows windows;
 	private final PassengerServiceTimeModel alightingModel;
 	private final PassengerServiceTimeModel boardingModel;
-	/** Null at a stop without a sharing rule; the fill limit is then the capacity. */
 	private final SharingRule sharingRule;
+	private final StochasticSharing stochasticSharing;
+	private final double visitLogOdds;
 	private final CablecarStationState station;
 	private final ServiceTimeRegistry registry;
 	private final StopServicePort port;
@@ -91,6 +94,14 @@ public final class CablecarStopService implements BoardingCabin {
 	public CablecarStopService(Id<Vehicle> vehicleId, String stationId, int capacity, VisitWindows windows,
 			PassengerServiceTimeModel alightingModel, PassengerServiceTimeModel boardingModel, SharingRule sharingRule,
 			CablecarStationState station, ServiceTimeRegistry registry, StopServicePort port) {
+		this(vehicleId, stationId, capacity, windows, alightingModel, boardingModel, sharingRule, station, registry,
+				port, null, 0);
+	}
+
+	CablecarStopService(Id<Vehicle> vehicleId, String stationId, int capacity, VisitWindows windows,
+			PassengerServiceTimeModel alightingModel, PassengerServiceTimeModel boardingModel, SharingRule sharingRule,
+			CablecarStationState station, ServiceTimeRegistry registry, StopServicePort port,
+			StochasticSharing stochasticSharing, long seed) {
 		this.vehicleId = vehicleId;
 		this.stationId = stationId;
 		this.capacity = capacity;
@@ -98,6 +109,14 @@ public final class CablecarStopService implements BoardingCabin {
 		this.alightingModel = alightingModel;
 		this.boardingModel = boardingModel;
 		this.sharingRule = sharingRule;
+		this.stochasticSharing = windows.boards() && sharingRule == null ? stochasticSharing : null;
+		if (this.stochasticSharing == null) {
+			this.visitLogOdds = 0;
+		} else {
+			double u = KeyedRandomDurationSource.uniform(seed,
+					"sharing|" + vehicleId + "|" + stationId + "|" + windows.arrival());
+			this.visitLogOdds = Math.log(u) - Math.log1p(-u);
+		}
 		this.station = station;
 		this.registry = registry;
 		this.port = port;
@@ -265,8 +284,11 @@ public final class CablecarStopService implements BoardingCabin {
 	public double earliestStart(PassengerRef head) {
 		double s = Math.max(Math.max(channelFreeAt, windows.boardingOpen()),
 				Math.max(station.eligibleFrom(head), station.lastBoardingStart()));
-		if (sharingRule == null || belowFillLimit(s)) {
+		if ((sharingRule == null && stochasticSharing == null) || belowFillLimit(s)) {
 			return s;
+		}
+		if (stochasticSharing != null && stochasticSharing.getBeta() == 0) {
+			return Double.POSITIVE_INFINITY;
 		}
 		for (double t : station.firstSeenTimesAbove(s)) {
 			if (belowFillLimit(t)) {
@@ -276,8 +298,12 @@ public final class CablecarStopService implements BoardingCabin {
 		return Double.POSITIVE_INFINITY;
 	}
 
-	/** Queue pressure at {@code t}: boardings started in this visit plus people waiting, seen by t, not in service. */
+	/** Local step rules count this visit's starts; stochastic pressure counts only the queue behind the head. */
 	private boolean belowFillLimit(double t) {
+		if (stochasticSharing != null) {
+			int behind = stochasticSharing.getBeta() == 0 ? 0 : station.waitingSeenBy(t) - 1;
+			return stochasticSharing.accepts(occupancy(), capacity, behind, visitLogOdds);
+		}
 		int queuePressure = boardedThisVisit + station.waitingSeenBy(t);
 		return occupancy() < FillLimit.of(sharingRule, queuePressure, capacity);
 	}

@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -252,6 +253,9 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 
 	@Override
 	public ConfigGroup createParameterSet(String type) {
+		if (StochasticSharing.TYPE.equals(type)) {
+			return new StochasticSharing();
+		}
 		if (FareParameterSet.TYPE.equals(type)) {
 			return new FareParameterSet();
 		}
@@ -265,8 +269,7 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 	}
 
 	/**
-	 * Adds the {@code fare} set, of which there may be one, or the {@code evaluation} or {@code dashboard} set, which replaces the one the group has
-	 * (the defaults, or one added before).
+	 * Adds an optional singleton (fare or stochastic sharing), or replaces the built-in evaluation or dashboard set.
 	 */
 	@Override
 	public void addParameterSet(ConfigGroup set) {
@@ -280,15 +283,20 @@ public final class CablecarConfigGroup extends ReflectiveConfigGroup {
 			super.addParameterSet(set);
 			return;
 		}
-		if (!(set instanceof FareParameterSet)) {
+		if (!(set instanceof FareParameterSet || set instanceof StochasticSharing)) {
 			throw new IllegalArgumentException("the config group " + GROUP_NAME + " takes parameter sets of type "
-					+ FareParameterSet.TYPE + ", " + EvaluationParameterSet.TYPE + " and " + DashboardParameterSet.TYPE
-					+ " only, but got " + set.getName());
+					+ FareParameterSet.TYPE + ", " + EvaluationParameterSet.TYPE + ", " + StochasticSharing.TYPE
+					+ " and " + DashboardParameterSet.TYPE + " only, but got " + set.getName());
 		}
-		if (!getParameterSets(FareParameterSet.TYPE).isEmpty()) {
-			throw new IllegalStateException("the config group " + GROUP_NAME + " takes one parameter set of type " + FareParameterSet.TYPE);
+		if (!getParameterSets(set.getName()).isEmpty()) {
+			throw new IllegalStateException("the config group " + GROUP_NAME + " takes one parameter set of type " + set.getName());
 		}
 		super.addParameterSet(set);
+	}
+
+	/** Optional default for boarding stops without an explicit local sharing rule. */
+	public Optional<StochasticSharing> getStochasticSharing() {
+		return getParameterSets(StochasticSharing.TYPE).stream().map(StochasticSharing.class::cast).findFirst();
 	}
 
 	/** The {@code evaluation} parameter set; the group always has one. */

@@ -26,10 +26,10 @@ def write_rows(path, rows):
         writer.writerows(rows)
 
 
-def validate(run, system, feeder, headway, *, arrivals=None):
+def validate(run, system, feeder, headway, *, arrivals=None, transfers_per_arrival=None):
     it = run / "ITERS/it.0"
     seats, interval = SYSTEMS[system]
-    load = FEEDERS[feeder][0]
+    load = FEEDERS[feeder][0] if transfers_per_arrival is None else transfers_per_arrival
     if arrivals is None:
         arrivals = scheduled_arrivals(headway)
     expected = {f"{feeder}_{n:02}": t for n, t in enumerate(arrivals)}
@@ -97,7 +97,7 @@ def validate(run, system, feeder, headway, *, arrivals=None):
                    max_observed_cabin_load=max(cabin_loads.values()),
                    queue_at_60=queue, max_minute_end_queue=end_peak, max_event_queue=int(a["maxWaiting"]),
                    area_minute_end_m2=round(0.3*end_peak, 1), area_event_peak_m2=round(float(a["requiredArea"]), 1),
-                   area_thesis_table6_m2=AREAS[system][list(FEEDERS).index(feeder)],
+                   area_thesis_table6_m2=AREAS[system][list(FEEDERS).index(feeder)] if transfers_per_arrival is None else "",
                    mean_wait_min=float(a["waitMean"])/60, p95_wait_min=float(a["waitP95"])/60,
                    max_wait_min=float(a["waitMax"])/60, waits_at_least_20min=int(a["waitsAtLeast20Min"]),
                    drain_after_hour_min=drain)

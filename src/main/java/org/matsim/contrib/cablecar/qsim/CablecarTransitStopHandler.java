@@ -34,6 +34,7 @@ import org.matsim.api.core.v01.Message;
 import org.matsim.api.core.v01.events.PersonScoreEvent;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.cablecar.config.StochasticSharing;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent;
 import org.matsim.contrib.cablecar.events.CablecarPassengerServiceEvent.Kind;
 import org.matsim.contrib.cablecar.events.CablecarStopVisitClosedEvent;
@@ -80,6 +81,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 	private final double outsideWaitingUtilsPerHour;
 	private final double sampleSize;
 	private final long seed;
+	private final StochasticSharing stochasticSharing;
 	/** The companions on board, by exit stop, each list in boarding order (§11.2). */
 	private final Map<Id<TransitStopFacility>, List<PassengerRef>> companionsByExit = new LinkedHashMap<>();
 	private int companionsOnBoard;
@@ -90,7 +92,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 	CablecarTransitStopHandler(CablecarService service, CablecarStationStates stations, ServiceTimeRegistry registry,
 			EventsManager events, TransitStopAgentTracker tracker,
 			Function<ProfileSpec, PassengerServiceTimeModel> models, double outsideWaitingUtilsPerHour,
-			double sampleSize, long seed) {
+			double sampleSize, long seed, StochasticSharing stochasticSharing) {
 		this.service = service;
 		this.stations = stations;
 		this.registry = registry;
@@ -100,6 +102,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 		this.outsideWaitingUtilsPerHour = outsideWaitingUtilsPerHour;
 		this.sampleSize = sampleSize;
 		this.seed = seed;
+		this.stochasticSharing = stochasticSharing;
 	}
 
 	/**
@@ -199,7 +202,7 @@ final class CablecarTransitStopHandler implements TransitStopHandler {
 			this.stopService = new CablecarStopService(service.vehicleId(), template.stationId(),
 					service.route().capacity(), windows, template.alightingProfile().map(models).orElse(null),
 					template.boardingProfile().map(models).orElse(null), template.sharingRule().orElse(null), station,
-					registry, this);
+					registry, this, stochasticSharing, seed);
 		}
 
 		List<PassengerRef> refs(List<PTPassengerAgent> list) {
