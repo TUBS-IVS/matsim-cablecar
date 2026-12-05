@@ -98,6 +98,8 @@ Under the same single-cabin assumptions, at least one person is waiting and *K* 
 
 **Individual cabins can leave full even at zero pressure.** For a place in a partly occupied cabin, finite coefficients and a finite queue give a theoretical probability below 100%. Every cabin in a finite sample could still depart full. In service, arrival waves, parallel boarding and the time before doors close also affect the observed loads.
 
+The Valisera field comparison uses the **expected load** in the equation above. Divide it by ten to get the mean share of occupied places in a ten-seat cabin. For each assumed initial queue, solve for the β values that give 75% and 80% with α and γ fixed. The probability of a completely full departure is a separate quantity, the probability of reaching place ten. [Valisera data, figure and parameter ranges](../README.md#choosing-the-queue-pressure-coefficient)
+
 ## One hour at Valley
 
 [![Valley from 07:30 to 08:30. The panels show the queue, the pressure at each boarding start and the load of every departing gondola.](img/grouping-hour.png)](img/grouping-hour.png)
