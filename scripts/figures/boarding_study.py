@@ -90,28 +90,45 @@ def sensitivity():
 
 
 def occupancy_and_deferrals():
-    selected = [r for r in rows(RESULTS / "sensitivity/cells.csv")
-                if float(r["headway_min"]) == 5 and float(r["alpha"]) == 2.6 and float(r["gamma"]) == 4]
-    fig = neon.card(11, 5.1, "Who takes the next cabin?",
-                    "Five-minute feeder arrivals. Each point averages five runs with the same timetable and matched seeds.",
-                    "Shading spans the five runs. Deferrals count identified passengers who later boarded another cabin after a sharing closure.")
-    metrics = (("full_pct", "Occupied cabins departing full", "Occupied departures (%)", .09, 100),
-               ("confirmed_deferral_pct", "Passengers taking a later cabin", "Transferring passengers (%)", .57, 25))
-    for metric, title, ylabel, left, limit in metrics:
-        ax = fig.add_axes([left, .26, .37, .44])
+    directory = RESULTS / "sensitivity"
+    records = rows(directory / "runs.csv") + rows(directory / "pressure-limit.csv")
+    selected = [r for r in records if r["model"] != "step" and float(r["headway_min"]) == 5
+                and float(r["alpha"]) == 2.6 and float(r["gamma"]) == 4]
+    betas = sorted({float(r["beta"]) for r in selected})
+    x = np.arange(len(betas))
+    fig = neon.card(7.5, 8.0, "Do all occupied cabins ever leave full?",
+                    "Eight places per cabin. Bus, BRT and metro feeders arrive every five minutes.")
+    metrics = (("full_cabins", "occupied_cabins", "Full cabins among occupied departures", .56, 106),
+               ("confirmed_deferrals", "completed", "Passengers confirmed to have taken another cabin", .20, 25))
+    for numerator, denominator, title, bottom, limit in metrics:
+        ax = fig.add_axes([.11, bottom, .77, .23])
         neon.style_axes(ax)
         ax.set_title(title, fontsize=11, loc="left", weight="bold", pad=10)
-        for feeder, label, colour, marker in (("bus", "Bus · 20 transfers", neon.AMBER, "o"),
+        if numerator == "full_cabins":
+            ax.axhline(100, color=neon.TEXT2, ls="--", lw=1.1)
+            ax.text(.12, 97, "100% · every cabin full", color=neon.TEXT2, va="top", fontsize=9)
+        for feeder, label, colour, marker in (("bus", "Bus · 20 riders", neon.AMBER, "o"),
                                                ("brt", "BRT · 50", neon.CYAN, "s"),
                                                ("metro", "Metro · 225", neon.MAGENTA, "^")):
-            data = sorted((r for r in selected if r["feeder"] == feeder), key=lambda r: float(r["beta"]))
-            beta = [float(r["beta"]) for r in data]
-            ax.fill_between(beta, [float(r[metric + "_min"]) for r in data],
-                            [float(r[metric + "_max"]) for r in data], color=colour, alpha=.12)
-            ax.plot(beta, [float(r[metric]) for r in data], color=colour, marker=marker, lw=2, label=label)
-        ax.set(xticks=[0, 1.4, 2.8], xticklabels=["0", "1.4", "2.8"], xlim=(-.13, 2.93), ylim=(0, limit),
-               ylabel=ylabel, xlabel="Queue pressure β")
-    fig.legend(*ax.get_legend_handles_labels(), loc="lower center", bbox_to_anchor=(.5, .068), ncols=3, fontsize=9)
+            values = []
+            for beta in betas:
+                group = [r for r in selected if r["feeder"] == feeder and float(r["beta"]) == beta]
+                if sorted(int(r["seed"]) for r in group) != list(range(4711, 4716)):
+                    raise ValueError(f"Expected five matched runs for {feeder} at beta={beta}")
+                values.append([100 * int(r[numerator]) / int(r[denominator]) for r in group])
+            means = np.mean(values, axis=1)
+            ax.fill_between(x, np.min(values, axis=1), np.max(values, axis=1), color=colour, alpha=.16)
+            ax.plot(x, means, color=colour, marker=marker, lw=2, label=label)
+            if numerator == "full_cabins":
+                ax.annotate(f"{means[-1]:.1f}%", (x[-1], means[-1]), xytext=(8, 0), textcoords="offset points",
+                            color=colour, va="center", weight="bold", annotation_clip=False)
+        ax.set(xticks=x, xticklabels=[f"{beta:g}" for beta in betas], xlim=(-.15, x[-1]+.13), ylim=(0, limit),
+               ylabel="Share (%)", xlabel="Tested queue pressure β")
+    fig.legend(*ax.get_legend_handles_labels(), loc="center", bbox_to_anchor=(.46, .855), ncols=3, fontsize=9)
+    fig.text(.05, .09, "At β = 320, every place is accepted when someone is waiting behind the queue head.",
+             color=neon.TEXT, fontsize=9)
+    fig.text(.05, .055, "Markers average five runs. Shading spans their range. The β settings are equally spaced on the chart.",
+             color=neon.TEXT2, fontsize=8)
     neon.save(fig, IMAGES / "boarding-occupancy.png", glow=False)
 
 

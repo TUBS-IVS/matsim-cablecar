@@ -19,6 +19,9 @@ from study import read_table, write_rows
 LEVELS = {"alpha": (1.6, ALPHA, 3.6), "beta": (0.0, BETA / 2, BETA), "gamma": (3.0, GAMMA, 5.0)}
 HEADWAYS = (5, 7.5, 10)
 DETAIL_BETAS = (0.025, 0.05, 0.1, 0.2, 0.35, 0.7)
+# At 320 even the last seat with one person behind the head scores 38.6.
+# This exceeds logit(nextDown(1.0)); decisions with nobody behind stay stochastic.
+HIGH_BETAS = (5.6, 11.2, 22.4, 320.0)
 
 
 def departures(run, metrics):
@@ -83,7 +86,9 @@ def main():
     parser.add_argument("--jar", type=Path, help="Omit to reanalyse the existing runs.")
     parser.add_argument("--benchmark", type=Path, help="Reuse inputs and completed default runs from feeder_benchmark.py.")
     parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--metro-detail", action="store_true", help="Resolve the onset of carryover at the five-minute metro.")
+    study = parser.add_mutually_exclusive_group()
+    study.add_argument("--metro-detail", action="store_true", help="Resolve the onset of carryover at the five-minute metro.")
+    study.add_argument("--pressure-limit", action="store_true", help="Extend queue pressure to saturation for all five-minute feeders.")
     args = parser.parse_args()
     if args.workers < 1 or (args.jar and not args.jar.is_file()):
         parser.error("Provide a positive worker count and an existing runner JAR.")
@@ -92,7 +97,18 @@ def main():
     jar = args.jar.resolve() if args.jar else None
     cases = []
     # Begin with the most demanding low-throughput case so its observation horizon is checked up front.
-    operating_points = [("metro", 5)] if args.metro_detail else product(("metro", "bus", "brt"), HEADWAYS)
+    if args.metro_detail:
+        operating_points = [("metro", 5)]
+        settings = list(product([ALPHA], DETAIL_BETAS, [GAMMA]))
+        filename = "metro-detail.csv"
+    elif args.pressure_limit:
+        operating_points = product(("metro", "bus", "brt"), [5])
+        settings = list(product([ALPHA], HIGH_BETAS, [GAMMA]))
+        filename = "pressure-limit.csv"
+    else:
+        operating_points = product(("metro", "bus", "brt"), HEADWAYS)
+        settings = list(product(LEVELS["alpha"], LEVELS["beta"], reversed(LEVELS["gamma"])))
+        filename = "runs.csv"
     for feeder, headway in operating_points:
         key = f"{feeder}-{headway:g}min"
         source = (archive or work) / key / "input"
@@ -101,8 +117,6 @@ def main():
                 parser.error(f"Missing feeder input at {source}")
             generate(source, "MDG", FEEDER_TYPES[feeder], headway, arrivals=arrivals_for(headway),
                      transfers_per_arrival=DEFAULT_TRANSFERS[feeder])
-        settings = (product([ALPHA], DETAIL_BETAS, [GAMMA]) if args.metro_detail else
-                    product(LEVELS["alpha"], LEVELS["beta"], reversed(LEVELS["gamma"])))
         for a, b, g in settings:
             mode = "random" if b == 0 else "pressure"
             for seed in SEEDS:
@@ -110,7 +124,7 @@ def main():
                 if archive and a == ALPHA and g == GAMMA and b in (0, BETA):
                     directory = archive / key / f"{mode}-{seed}"
                 cases.append((directory, source, feeder, headway, a, b, g, mode, seed))
-        if not args.metro_detail:
+        if not (args.metro_detail or args.pressure_limit):
             cases.append(((archive or work) / key / f"step-{SEEDS[0]}", source, feeder, headway,
                           ALPHA, BETA, GAMMA, "step", SEEDS[0]))
 
@@ -133,7 +147,7 @@ def main():
             rows.append(row)
             if len(rows) % 100 == 0:
                 print(f"{len(rows)}/{len(cases)} validated", flush=True)
-    write_rows(args.results / ("metro-detail.csv" if args.metro_detail else "runs.csv"), rows)
+    write_rows(args.results / filename, rows)
     print(f"{len(rows)} runs, {sum(r['completed'] for r in rows):,} completed transfers", flush=True)
 
 
